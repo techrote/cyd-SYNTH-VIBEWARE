@@ -165,8 +165,10 @@ class Engine {
     FormantVoice voice_;
     unsigned phrase_index_ = 0;
     std::uint32_t phrase_remaining_ = 0;
-    std::uint32_t last_sequence_ = 0;
-    Phone previous_phone_ = Phone::AA;
+    std::uint32_t phrase_total_ = 1;
+    std::uint32_t phrase_signature_ = 0;
+    Phone previous_phone_ = Phone::SIL;
+    bool last_autoplay_ = false;
     static float direct_f1(const Control& c) {
         const float aperture = 1.0f - float(std::min<unsigned>(c.y,kFieldBottom-1)) / float(kFieldBottom-1);
         return 280.0f + (1.0f-aperture) * 620.0f;
@@ -178,19 +180,41 @@ class Engine {
     static float semitone(float base, int semis) {
         return base * std::pow(2.0f, float(semis)/12.0f);
     }
+    static std::uint32_t signature(const Phrase& phrase) {
+        std::uint32_t h=2166136261u;
+        h=(h^phrase.count)*16777619u;
+        for(unsigned i=0;i<phrase.count;++i) {
+            const auto& t=phrase.token[i];
+            h=(h^std::uint32_t(t.phone))*16777619u;
+            h=(h^t.ms)*16777619u;
+            h=(h^std::uint8_t(t.pitch))*16777619u;
+            h=(h^t.stress)*16777619u;
+        }
+        return h;
+    }
+    void clear_phrase(bool reset_voice) {
+        if(reset_voice)voice_.reset();
+        phrase_index_=0;phrase_remaining_=0;phrase_total_=1;previous_phone_=Phone::SIL;
+    }
 public:
     void reset() {
-        voice_.reset();phrase_index_=0;phrase_remaining_=0;last_sequence_=0;previous_phone_=Phone::AA;
+        voice_.reset();clear_phrase(false);phrase_signature_=0;last_autoplay_=false;
     }
 
     std::uint32_t snapshot() const { return voice_.snapshot(); }
 
     void render(const Control& c, const Phrase& phrase, std::int16_t* out, std::size_t n) {
+        if (!out) return;
         if (c.panic) {
-            voice_.render({Phone::SIL,0,150,0,0,0,0,false,true},out,n);
-            phrase_index_=0;phrase_remaining_=0;
+            clear_phrase(true);phrase_signature_=signature(phrase);last_autoplay_=false;
+            std::fill(out,out+n,std::int16_t(0));
             return;
         }
+
+        if(c.autoplay!=last_autoplay_) {
+            clear_phrase(true);last_autoplay_=c.autoplay;
+        }
+
         if (!c.autoplay) {
             VoiceControl v{};
             v.phone=c.phone;
@@ -199,15 +223,18 @@ public:
             v.breath=float(c.breath)/255.0f;
             v.gate=c.gate;
             v.panic=false;
-            if (c.phone==Phone::AA || c.phone==Phone::AE || c.phone==Phone::EE ||
-                c.phone==Phone::IH || c.phone==Phone::OO || c.phone==Phone::UH) {
+            if (is_vowel_phone(c.phone)) {
                 v.direct_f1=direct_f1(c);
                 v.direct_f2=direct_f2(c);
             }
             voice_.render(v,out,n);
-            phrase_index_=0;phrase_remaining_=0;
-            last_sequence_=c.sequence;
+            phrase_signature_=signature(phrase);
             return;
+        }
+
+        const auto sig=signature(phrase);
+        if(sig!=phrase_signature_) {
+            clear_phrase(true);phrase_signature_=sig;
         }
 
         std::size_t done=0;
@@ -220,29 +247,43 @@ public:
                 if (phrase_index_>=phrase.count) {
                     if (c.phrase_loop) phrase_index_=0;
                     else {
+                        voice_.reset();previous_phone_=Phone::SIL;
                         std::fill(out+done,out+n,std::int16_t(0));
                         return;
                     }
                 }
-                const auto& t=phrase.token[phrase_index_];
-                phrase_remaining_=std::max<std::uint32_t>(1u, std::uint32_t(t.ms)*kRate/1000u);
-                previous_phone_=t.phone;
+                const auto& token=phrase.token[phrase_index_];
+                phrase_total_=phrase_remaining_=std::max<std::uint32_t>(1u,std::uint32_t(token.ms)*kRate/1000u);
                 ++phrase_index_;
             }
-            const auto& t=phrase.token[(phrase_index_+phrase.count-1u)%phrase.count];
-            const std::size_t chunk=std::min<std::size_t>(n-done,phrase_remaining_);
+            const auto& token=phrase.token[(phrase_index_+phrase.count-1u)%phrase.count];
+            const std::size_t chunk=std::min<std::size_t>({n-done,std::size_t(phrase_remaining_),std::size_t(32u)});
+            const float progress=1.0f-float(phrase_remaining_)/float(std::max(1u,phrase_total_));
+            const auto& from=phone_def(previous_phone_);
+            const auto& target=phone_def(token.phone);
+            float tf1=target.f1,tf2=target.f2;
+            if(token.phone==Phone::AY) {
+                const auto& a=phone_def(Phone::AE);const auto& b=phone_def(Phone::IH);
+                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+            } else if(token.phone==Phone::OW) {
+                const auto& a=phone_def(Phone::AA);const auto& b=phone_def(Phone::OO);
+                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+            }
+            const float coart=std::clamp(progress/0.28f,0.0f,1.0f);
             VoiceControl v{};
-            v.phone=t.phone;
-            v.pitch_hz=semitone(float(c.pitch_hz),t.pitch);
-            v.effort=std::clamp(float(c.effort)/255.0f*(0.55f+float(t.stress)/360.0f),0.0f,1.0f);
-            v.breath=float(c.breath)/255.0f;
-            v.gate=t.phone!=Phone::SIL;
+            v.phone=token.phone;
+            v.pitch_hz=semitone(float(c.pitch_hz),token.pitch);
+            v.effort=std::clamp(float(c.effort)/255.0f*(0.55f+float(token.stress)/360.0f),0.0f,1.0f);
+            v.breath=std::clamp(float(c.breath)/255.0f+target.noise*0.12f,0.0f,1.0f);
+            v.gate=token.phone!=Phone::SIL;
             v.panic=false;
+            v.direct_f1=from.f1+(tf1-from.f1)*coart;
+            v.direct_f2=from.f2+(tf2-from.f2)*coart;
             voice_.render(v,out+done,chunk);
             phrase_remaining_-=std::uint32_t(chunk);
             done+=chunk;
+            if(phrase_remaining_==0)previous_phone_=token.phone;
         }
-        last_sequence_=c.sequence;
     }
 };
 
