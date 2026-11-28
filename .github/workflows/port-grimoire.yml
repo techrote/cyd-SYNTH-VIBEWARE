@@ -84,7 +84,7 @@ jobs:
           $extract = Join-Path $env:RUNNER_TEMP 'grimoire P14 source'
           $root = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $root) { throw "Cannot resolve repository root" }
-          git -C $root archive --format=zip "--output=$archive" $pin platform/dac-lifecycle/clock_sink.hpp
+          git -C $root -c core.autocrlf=false -c core.eol=lf archive --format=zip "--output=$archive" $pin platform/dac-lifecycle/clock_sink.hpp
           if ($LASTEXITCODE -ne 0) { throw "Cannot export P14 source" }
           Expand-Archive -LiteralPath $archive -DestinationPath $extract
           $header = Join-Path $extract 'platform/dac-lifecycle/clock_sink.hpp'
@@ -102,7 +102,7 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror touch_test.cpp -o "owner package/touch-test.exe" -static
           g++ -std=c++17 -O2 -Wall -Wextra -Werror panel_test.cpp -o "owner package/panel-test.exe" -static
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "owner package" audio_owner_test.cpp -o "owner package/audio-owner-test.exe" -static
-          cp core.hpp strip.hpp touch.hpp panel.hpp audio_owner.hpp replay.cpp strip_test.cpp touch_test.cpp panel_test.cpp audio_owner_test.cpp windows.cpp README.md M2.md M3.md M4.md M5.md M5R.md "owner package/"
+          cp core.hpp strip.hpp touch.hpp panel.hpp audio_owner.hpp replay.cpp strip_test.cpp touch_test.cpp panel_test.cpp audio_owner_test.cpp windows.cpp README.md M2.md M3.md M4.md M5.md M5R.md M5R2.md M5R3.md "owner package/"
           g++ --version > "owner package/TOOLCHAIN.txt"
           objdump -p "owner package/Grimoire.exe" | grep 'DLL Name:' > "owner package/IMPORTS.txt"
           objdump -p "owner package/audio-owner-test.exe" | grep 'DLL Name:' > "owner package/AUDIO-OWNER-IMPORTS.txt"

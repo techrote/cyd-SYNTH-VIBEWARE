@@ -52,5 +52,39 @@ int main(){
     s.poll(true,false,0,0,0xfffffff0u);s.poll(true,true,120,80,0xfffffff1u);render(20);assert(s.frame().engine.manual);
     assert(render(100));quiet();assert(!s.frame().engine.manual);
     assert(raw_axis(0,320)==0&&raw_axis(4095,320)==319&&raw_axis(200,240)==0&&raw_axis(3900,240)==239);
+    // Interleave actual audio and one display operation per iteration. Compare
+    // pixels to the old full-frame snapshot and preserve label state mid-frame.
+    BoardSession workSession, reference;
+    PanelWork work; PanelRaster actualRaster, referenceRaster;
+    std::array<std::uint16_t,width*4> a{},b{};
+    std::array<std::int16_t,128> other{};
+    workSession.arm();reference.arm();
+    int strips=0,labels=0,frames=0;std::uint64_t workPixels=0,workSamples=0,workNonzero=0;
+    const char* expectedLabels[]={"Amber","Iron","Abyss","Orbit","Panic","Ribbon","Crown","Pendulum","Sketch","Forward","Speed 1","Digital test only - no DAC"};
+    for(std::uint32_t now=50;now<50+72*12;++now){
+        // The second session is the audio-only control, with identical touch.
+        const bool down=now%17!=0;
+        workSession.poll(true,down,120+int(now%100),100,now);
+        reference.poll(true,down,120+int(now%100),100,now);
+        workSession.audio(now,pcm.data(),pcm.size());reference.audio(now,other.data(),other.size());
+        assert(pcm==other);workSamples+=pcm.size();for(auto v:pcm)workNonzero+=v!=0;
+        int operations=0;
+        assert(work.step(now,workSession,actualRaster,[&](int y,int n){
+            ++operations;assert(n==4&&y==strips*4&&labels==0);
+            if(y==0)referenceRaster.begin(reference.frame());
+            assert(actualRaster.render(y,n,a.data()));assert(referenceRaster.render(y,n,b.data()));
+            assert(a==b);workPixels+=a.size();++strips;return true;
+        },[&](int x,int y,const char* value){
+            ++operations;assert(strips==60&&labels<12);
+            assert(std::string(value)==expectedLabels[labels]);
+            if(labels<5)assert(x==labels*64+2&&y==8);
+            else if(labels<11)assert(x==(labels-5)*width/6+2&&y==215);
+            else assert(x==4&&y==32);
+            if(++labels==12){++frames;labels=0;strips=0;}
+        }));
+        assert(operations==1);
+    }
+    assert(frames==12&&workNonzero>1000);
+    std::cout<<"PASS panel work frames="<<frames<<" pixels="<<workPixels<<" PCM="<<workSamples<<" nonzero="<<workNonzero<<" scheduler_bytes="<<sizeof(PanelWork)<<'\n';
     std::cout<<"PASS panel pixels="<<pixels<<" frames=360 PCM="<<samples<<" nonzero="<<nonzero<<" session_bytes="<<sizeof(BoardSession)<<" raster_bytes="<<sizeof(PanelRaster)<<'\n';
 }

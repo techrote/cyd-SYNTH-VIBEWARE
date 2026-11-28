@@ -86,6 +86,32 @@ public:
     int direction() const { return touch_.direction(); }
     bool editing() const { return touch_.editing(); }
 };
+// Frame-local label state and one display operation per service iteration.
+class PanelWork {
+    int scan_=height, label_=12, speed_=1, direction_=1;
+    bool editing_=false, armed_=false;
+    std::uint32_t frameAt_=0;
+public:
+    template<class Strip, class Label>
+    bool step(std::uint32_t now,const BoardSession& session,PanelRaster& raster,Strip strip,Label label) {
+        if(scan_==height && label_==12) {
+            if(std::uint32_t(now-frameAt_)<50)return true;
+            raster.begin(session.frame());frameAt_=now;scan_=0;label_=0;
+            speed_=session.speed();direction_=session.direction();editing_=session.editing();armed_=session.armed();
+        }
+        if(scan_<height) {
+            if(!strip(scan_,4))return false;
+            scan_+=4;return true;
+        }
+        const char* top[]={"Amber","Iron","Abyss","Orbit","Panic"};
+        const char* bottom[]={"Ribbon","Crown","Pendulum","Sketch",direction_<0?"Reverse":"Forward",speed_==4?"Speed 4":speed_==2?"Speed 2":"Speed 1"};
+        const int i=label_++;
+        if(i<5)label(i*64+2,8,top[i]);
+        else if(i<11)label((i-5)*width/6+2,215,bottom[i-5]);
+        else label(4,32,!armed_?"BOOT to arm digital test":editing_?"Tap 8 points - no DAC":"Digital test only - no DAC");
+        return true;
+    }
+};
 // Candidate raw landscape calibration from the existing compile-qualified
 // Ecophon profile. Actual per-board calibration remains a physical gate.
 inline int raw_axis(int raw,int extent) { return (std::clamp(raw,200,3900)-200)*(extent-1)/3700; }

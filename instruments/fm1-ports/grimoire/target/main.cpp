@@ -33,9 +33,8 @@ std::array<std::int16_t,128> pcm{};
 volatile std::uint32_t digitalWitness=0;
 bool ready=false,buttonReady=false;
 unsigned buttonHistory=7;
-int scan=height,frameSpeed=1,frameDirection=1;
-bool frameEditing=false,frameArmed=false;
-std::uint32_t frameAt=0,touchAt=0,due=0;
+PanelWork panelWork;
+std::uint32_t touchAt=0,due=0;
 unsigned fraction=0;
 void poll(std::uint32_t now){
     const bool boot=digitalRead(0)==LOW;
@@ -63,23 +62,14 @@ void digitalBlock(std::uint32_t now){
     due+=5333u;if(++fraction==3){++due;fraction=0;}
 }
 void present(std::uint32_t now){
-    if(scan==height){
-        if(std::uint32_t(now-frameAt)<50)return;
-        raster.begin(session.frame());frameAt=now;scan=0;
-        frameSpeed=session.speed();frameDirection=session.direction();
-        frameEditing=session.editing();frameArmed=session.armed();
-    }
-    if(!raster.render(scan,rows,pixels.data())){session.disarm();ready=false;return;}
-    for(unsigned i=0;i<pixels.size();++i)transfer[i]=pixels[i];
-    lcd.pushImage(0,scan,width,rows,transfer.data());lcd.waitDMA();scan+=rows;
-    if(scan==height){
-        lcd.setTextColor(0xffff);
-        const char* top[]={"Amber","Iron","Abyss","Orbit","Panic"};
-        const char* bottom[]={"Ribbon","Crown","Pendulum","Sketch",frameDirection<0?"Reverse":"Forward",frameSpeed==4?"Speed 4":frameSpeed==2?"Speed 2":"Speed 1"};
-        for(int i=0;i<5;++i){lcd.setCursor(i*64+2,8);lcd.print(top[i]);}
-        for(int i=0;i<6;++i){lcd.setCursor(i*width/6+2,215);lcd.print(bottom[i]);}
-        lcd.setCursor(4,32);lcd.print(!frameArmed?"BOOT to arm digital test":frameEditing?"Tap 8 points - no DAC":"Digital test only - no DAC");
-    }
+    const bool ok=panelWork.step(now,session,raster,[&](int scan,int count){
+        if(!raster.render(scan,count,pixels.data()))return false;
+        for(unsigned i=0;i<pixels.size();++i)transfer[i]=pixels[i];
+        lcd.pushImage(0,scan,width,count,transfer.data());lcd.waitDMA();return true;
+    },[&](int x,int y,const char* value){
+        lcd.setTextColor(0xffff);lcd.setCursor(x,y);lcd.print(value);
+    });
+    if(!ok){session.disarm();ready=false;return;}
 }
 }
 void setup(){
