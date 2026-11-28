@@ -24,7 +24,8 @@ static void write_ppm(const char* path,const Control& c,std::uint32_t snap){
         f.write(reinterpret_cast<const char*>(rgb),3);
     }}
 }
-static bool all_zero(const std::vector<std::int16_t>& v){return std::all_of(v.begin(),v.end(),[](auto x){return x==0;});}
+template<class Container>
+static bool all_zero(const Container& v){return std::all_of(v.begin(),v.end(),[](auto x){return x==0;});}
 static void require(bool ok,const char* what){if(!ok){std::cerr<<"VOCALIS FAIL: "<<what<<"\n";std::exit(2);}}
 
 int main(int argc,char** argv){
