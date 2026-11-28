@@ -1,0 +1,59 @@
+"""Stage the exact M5R3 display scheduler with P17 DAC, compile-only."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+PIN = '88322674c1bef2692162d9f48402c6171a0c2c94'
+TREE = '4df2dc22a23fb73aef747f1e2489cd81444d60b0'
+
+
+def replace(s, old, new):
+    if s.count(old) != 1:
+        raise ValueError('unexpected source anchor: ' + old)
+    return s.replace(old, new, 1)
+
+
+def panel(s):
+    return replace(s, 'template<class Strip, class Label>\n    bool step(std::uint32_t now,const BoardSession& session',
+                   'template<class Session, class Strip, class Label>\n    bool step(std::uint32_t now,const Session& session')
+
+
+def target(s):
+    s = replace(s, '#include "../panel.hpp"', '#include "../audio_owner.hpp"\n#include "../esp32_timer_dac.hpp"\n#include <cstring>')
+    s = replace(s, 'BoardSession session;', '''DRAM_ATTR cyd_platform::ClockSink sink;
+cyd_platform::Esp32TimerDac driver(sink);
+cyd_platform::TimerLifecycle<cyd_platform::Esp32TimerDac,cyd_platform::ClockSink> lifecycle(driver,sink);
+AudioOwner<cyd_platform::ClockSink> session(sink);''')
+    s = replace(s, 'std::array<std::int16_t,128> pcm{};\nvolatile std::uint32_t digitalWitness=0;\n', '')
+    s = replace(s, 'std::uint32_t touchAt=0,due=0;\nunsigned fraction=0;', 'std::uint32_t touchAt=0;')
+    start, end = s.index('void digitalBlock('), s.index('void present(')
+    s = s[:start] + 'void audioService(std::uint32_t now){session.fill(now);}\n' + s[end:]
+    s = replace(s, 'lcd.setTextColor(0xffff);lcd.setCursor(x,y);lcd.print(value);', '''if(std::strcmp(value,"BOOT to arm digital test")==0)value="BOOT to arm - engineering";
+        else if(std::strcmp(value,"Tap 8 points - no DAC")==0)value="Tap 8 points";
+        else if(std::strcmp(value,"Digital test only - no DAC")==0)value="Timer DAC - engineering";
+        lcd.setTextColor(0xffff);lcd.setCursor(x,y);lcd.print(value);''')
+    s = replace(s, 'session.disarm();ready=false;return;', 'session.disarm();lifecycle.stop();ready=false;return;')
+    s = replace(s, 'due=micros();ready=true;', 'ready=lifecycle.start();')
+    s = replace(s, 'digitalBlock(micros());present(now);delay(1);', 'audioService(millis());present(now);audioService(millis());delay(1);')
+    return '// P18 compile-only engineering comparison; no physical authorization.\n' + s
+
+
+def main():
+    root = Path(sys.argv[1]).resolve()
+    if subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD','HEAD^{tree}'], text=True).split() != [PIN,TREE]:
+        raise SystemExit('wrong consumer commit/tree')
+    p = root / 'instruments/fm1-ports/grimoire'
+    here = Path(__file__).resolve().parent
+    for name in ('clock_sink.hpp','timer_lifecycle.hpp','esp32_timer_dac.hpp'):
+        if (p/name).exists():
+            raise SystemExit('unexpected consumer file: '+name)
+    for name in ('clock_sink.hpp','timer_lifecycle.hpp','esp32_timer_dac.hpp'):
+        shutil.copyfile(here/name,p/name)
+    for name, fn in [('panel.hpp',panel),('target/main.cpp',target)]:
+        path=p/name
+        path.write_text(fn(path.read_text()),encoding='utf-8',newline='\n')
+
+
+if __name__ == '__main__':
+    main()

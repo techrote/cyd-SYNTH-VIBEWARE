@@ -1,4 +1,4 @@
-name: PLATFORM P17 timer-DAC and portable consumer qualification
+name: PLATFORM P18 bounded display and timer-DAC qualification
 on:
   pull_request:
     paths:
@@ -8,6 +8,8 @@ on:
       - 'platform/dac-lifecycle/esp32_timer_dac.hpp'
       - 'platform/dac-lifecycle/direct_irq_test.cpp'
       - 'platform/dac-lifecycle/prepare_p15.py'
+      - 'platform/dac-lifecycle/prepare_p18.py'
+      - 'platform/dac-lifecycle/combined_p18.cpp'
       - 'platform/dac-lifecycle/audit_p15.py'
       - '.github/workflows/platform-timer-dac.yml'
   workflow_dispatch:
@@ -23,7 +25,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/checkout@v4
         with:
-          ref: 9382d8beea9dc259cb148c68f1c2899a857e18d1
+          ref: 88322674c1bef2692162d9f48402c6171a0c2c94
           path: consumer
       - uses: actions/setup-python@v5
         with:
@@ -44,7 +46,16 @@ jobs:
           ./direct-irq-san
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$d" consumer/instruments/fm1-ports/grimoire/audio_owner_test.cpp -o owner
           ./owner
-          python "$d/prepare_p15.py" consumer
+          python "$d/prepare_p18.py" consumer
+          c=consumer/instruments/fm1-ports/grimoire
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$c" "$d/combined_p18.cpp" -o combined-p18
+          ./combined-p18
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$c" "$d/combined_p18.cpp" -o combined-p18-san
+          ./combined-p18-san
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror "$c/panel_test.cpp" -o panel-p18
+          ./panel-p18
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all "$c/panel_test.cpp" -o panel-p18-san
+          ./panel-p18-san
       - name: Build actual combined target and inspect direct callback
         run: |
           set -euo pipefail
@@ -70,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: platform-p17-target-receipts-no-firmware
+          name: platform-p18-target-receipts-no-firmware
           path: target-receipts/
           if-no-files-found: warn
   msvc:
@@ -84,7 +95,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/checkout@v4
         with:
-          ref: 9382d8beea9dc259cb148c68f1c2899a857e18d1
+          ref: 88322674c1bef2692162d9f48402c6171a0c2c94
           path: consumer
       - uses: actions/checkout@v4
         with:
@@ -94,7 +105,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if ((git -C consumer rev-parse HEAD) -ne '9382d8beea9dc259cb148c68f1c2899a857e18d1') { throw 'Wrong Grimoire pin' }
+          if ((git -C consumer rev-parse HEAD) -ne '88322674c1bef2692162d9f48402c6171a0c2c94') { throw 'Wrong Grimoire pin' }
           if ((git -C phosphor-consumer rev-parse HEAD) -ne '287e1054f89fc62c01c8645ee051a7de92a57d34') { throw 'Wrong PHOSPHOR pin' }
           $blob = git rev-parse HEAD:platform/dac-lifecycle/clock_sink.hpp
           if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve ClockSink blob' }
