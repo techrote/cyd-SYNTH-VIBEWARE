@@ -116,7 +116,7 @@ These specimens are comparative synthesis evidence, not intelligibility certific
 
 The current exact PLATFORM dependency is PR #16 head:
 
-d33fbb23e5297871c1e6a8a51c022a6ade453024
+e3152c9127bd0c780f64c244274838fd1d69fec2
 
 The TTS branch consumes two demonstrated contracts from that exact pin:
 
@@ -125,7 +125,7 @@ The TTS branch consumes two demonstrated contracts from that exact pin:
 
 platform_consumer.hpp is an instrument-side producer only. It does not own a timer, DAC, I2S, DMA, display or touch peripheral. Its probe verifies priming, start, starvation fault, fail-closed invalidation, panic-era queue discard and re-acknowledgement for both VOCALIS and PHONOGRID.
 
-The P16 PLATFORM evidence still retains physical/ISR/analogue-audio HOLD. This branch therefore does not start the P16 timer/DAC driver or claim physical audio qualification.
+PLATFORM P17 hosted target/MSVC qualification passed at this head, while its own evidence explicitly retains physical/ISR/analogue-audio HOLD. The P17 ClockSink remains byte-identical to P16; this branch consumes that contract but does not start the P17 timer/DAC driver or claim physical audio qualification.
 
 ## CYD front-panel engineering profile
 
@@ -134,7 +134,7 @@ target/ is no longer a portable-core-only specimen. It compiles a real ESP32-243
 - LovyanGFX 1.2.32;
 - XPT2046 Touchscreen 1.4;
 - espressif32 7.1.3;
-- shared P16 typed four-row strip;
+- shared qualified PLATFORM typed four-row strip;
 - actual VOCALIS and PHONOGRID core synthesis;
 - bounded 128-sample production cadence;
 - BOOT-button instrument switching;
@@ -164,13 +164,13 @@ The dedicated workflow performs:
 - GCC/Clang replay and ASan/UBSan coverage;
 - concurrent exchange test;
 - common-corpus rendering;
-- exact P16 ClockSink consumer probe;
+- exact qualified PLATFORM P17-head ClockSink consumer probe;
 - Windows MSVC static-runtime build and CTest;
 - packaged and extracted GDI smoke;
 - packaged and extracted production waveOut path probes;
 - PE runtime-import inspection;
 - manifest/checksum verification;
-- classic ESP32 CYD front-panel target build against exact P16 headers.
+- classic ESP32 CYD front-panel target build against exact qualified P17-head headers.
 
 Native artifacts contain individual WAV/PPM specimens plus both common-corpus WAVs. The Windows audition package contains the interactive programs, replay programs, individual specimens, common-corpus specimens, source receipts, dependency inspection and waveOut endpoint receipt.
 
@@ -185,8 +185,8 @@ Native artifacts contain individual WAV/PPM specimens plus both common-corpus WA
 | Expanded phonetic inventory/coarticulation | Implemented; compact/approximate, not linguistic certification |
 | VOCALIS articulation/gesture/phrase replacement | Implemented |
 | PHONOGRID banks/pages/restart/mutation | Implemented |
-| Shared ClockSink consumer | Implemented against exact P16 pin |
-| Shared typed RGB565 strip | Implemented against exact P16 pin |
+| Shared ClockSink consumer | Implemented against exact qualified P17 head |
+| Shared typed RGB565 strip | Implemented against exact qualified P17 head |
 | Windows production waveOut probe | Implemented; endpoint-dependent |
 | Common first-wave comparative specimens | Implemented |
 | CYD touch/display target build | Qualification required on final 002 head |
