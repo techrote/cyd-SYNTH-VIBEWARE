@@ -135,26 +135,40 @@ inline Phrase parse_text(const char* text) {
 template <typename T>
 class Exchange {
     static_assert(std::atomic<std::uint32_t>::is_always_lock_free, "32-bit atomics required");
-    alignas(4) std::array<T, 2> slot_{};
+    static constexpr std::uint32_t kNone = 3u;
+    alignas(4) std::array<T, 3> slot_{};
+    std::atomic<std::uint32_t> published_{0};
+    mutable std::atomic<std::uint32_t> hazard_{kNone};
     std::atomic<std::uint32_t> generation_{0};
 public:
+    // Single control/UI writer. With three slots there is always one slot that
+    // is neither published nor protected by the audio reader's hazard.
     void publish(const T& value) {
-        const auto next = generation_.load(std::memory_order_relaxed) + 1u;
-        slot_[next & 1u] = value;
-        std::atomic_thread_fence(std::memory_order_release);
-        generation_.store(next, std::memory_order_release);
+        const auto pub = published_.load(std::memory_order_acquire);
+        const auto haz = hazard_.load(std::memory_order_acquire);
+        std::uint32_t free = 0;
+        while (free == pub || free == haz) ++free;
+        slot_[free] = value;
+        published_.store(free, std::memory_order_release);
+        generation_.fetch_add(1u, std::memory_order_release);
     }
+    // Single audio reader. Publish the hazard before dereferencing, then
+    // validate that the published slot did not change. A writer may retire an
+    // old slot before the hazard appears, but validation prevents dereference.
     bool read(T& out, std::uint32_t* generation = nullptr) const {
-        for (unsigned tries=0; tries<3; ++tries) {
-            auto a = generation_.load(std::memory_order_acquire);
-            out = slot_[a & 1u];
-            std::atomic_thread_fence(std::memory_order_acquire);
-            auto b = generation_.load(std::memory_order_acquire);
-            if (a == b) {
-                if (generation) *generation = a;
-                return true;
+        for (unsigned tries=0; tries<8; ++tries) {
+            const auto p = published_.load(std::memory_order_acquire);
+            hazard_.store(p, std::memory_order_release);
+            if (published_.load(std::memory_order_acquire) != p) {
+                hazard_.store(kNone, std::memory_order_release);
+                continue;
             }
+            out = slot_[p];
+            if (generation) *generation = generation_.load(std::memory_order_acquire);
+            hazard_.store(kNone, std::memory_order_release);
+            return true;
         }
+        hazard_.store(kNone, std::memory_order_release);
         return false;
     }
 };
