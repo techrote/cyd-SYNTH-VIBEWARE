@@ -381,7 +381,7 @@ class FormantVoice {
     }
 public:
     void reset() {
-        phase_ = 0; env_ = hp_in_ = hp_out_ = 0.0f;
+        phase_ = 0; noise_ = 0x9e3779b9u; env_ = hp_in_ = hp_out_ = 0.0f;
         f1_.reset(); f2_.reset(); f3_.reset();
         snapshot_.store(0, std::memory_order_release);
     }
