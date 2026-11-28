@@ -17,7 +17,9 @@ constexpr unsigned kHeight = 240;
 constexpr float kTau = 6.2831853071795864769f;
 
 enum class Phone : std::uint8_t {
-    SIL, AA, AE, EE, IH, OO, UH, MM, NN, FF, SS, SH, TT, KK, RR, HH, COUNT
+    SIL, AA, AE, EH, EE, IH, OO, UH, ER, AY, OW,
+    MM, NN, PP, BB, TT, DD, KK, GG, FF, VV, SS, ZZ, SH, CH, JH,
+    RR, LL, WW, YY, HH, COUNT
 };
 
 struct PhoneDef {
@@ -33,18 +35,33 @@ inline constexpr std::array<PhoneDef, static_cast<unsigned>(Phone::COUNT)> kPhon
     {"_",    400, 1400, 2400, 120, 0.00f, 0.00f, 0x2104},
     {"AA",   760, 1150, 2500, 105, 1.00f, 0.02f, 0xfca8},
     {"AE",   660, 1700, 2450, 100, 1.00f, 0.02f, 0xfb06},
+    {"EH",   530, 1850, 2500, 100, 1.00f, 0.02f, 0xfcc8},
     {"EE",   300, 2350, 3000,  90, 1.00f, 0.01f, 0x9fe7},
     {"IH",   430, 2000, 2850,  95, 1.00f, 0.02f, 0x6fdc},
     {"OO",   330,  900, 2250,  95, 1.00f, 0.01f, 0x667f},
     {"UH",   520, 1200, 2400, 110, 1.00f, 0.02f, 0x8d9b},
+    {"ER",   490, 1350, 1700, 110, 0.96f, 0.03f, 0xad7f},
+    {"AY",   680, 1500, 2550, 105, 1.00f, 0.02f, 0xfd4a},
+    {"OW",   500, 1050, 2350, 105, 1.00f, 0.02f, 0x75ff},
     {"MM",   260, 1000, 2100, 135, 0.75f, 0.05f, 0xbdf7},
     {"NN",   300, 1450, 2350, 130, 0.72f, 0.06f, 0xa55f},
+    {"PP",   650, 1900, 3300, 190, 0.00f, 0.72f, 0xfaa0},
+    {"BB",   650, 1900, 3300, 185, 0.48f, 0.45f, 0xfb60},
+    {"TT",   700, 2600, 3900, 170, 0.00f, 0.78f, 0xf986},
+    {"DD",   700, 2500, 3800, 165, 0.50f, 0.44f, 0xfa46},
+    {"KK",   550, 1700, 3300, 190, 0.00f, 0.82f, 0xd99f},
+    {"GG",   550, 1650, 3200, 185, 0.52f, 0.46f, 0xda5f},
     {"FF",   500, 1800, 3100, 180, 0.00f, 0.90f, 0xefe0},
+    {"VV",   500, 1800, 3100, 175, 0.58f, 0.58f, 0xd7e0},
     {"SS",  1000, 3000, 4700, 220, 0.00f, 1.00f, 0xff80},
+    {"ZZ",   950, 2900, 4500, 210, 0.55f, 0.62f, 0xfec0},
     {"SH",   650, 2200, 3400, 200, 0.00f, 0.92f, 0xfdc0},
-    {"TT",   700, 2600, 3900, 170, 0.08f, 0.78f, 0xf986},
-    {"KK",   550, 1700, 3300, 190, 0.08f, 0.82f, 0xd99f},
+    {"CH",   720, 2400, 3600, 190, 0.00f, 0.88f, 0xfc8c},
+    {"JH",   720, 2350, 3500, 185, 0.46f, 0.58f, 0xe4ec},
     {"RR",   450, 1500, 2300, 110, 0.92f, 0.08f, 0xd5ff},
+    {"LL",   400, 1350, 2600, 120, 0.86f, 0.08f, 0xb67f},
+    {"WW",   330,  850, 2200, 125, 0.88f, 0.05f, 0x6dbf},
+    {"YY",   300, 2200, 2900, 110, 0.88f, 0.04f, 0x9fdf},
     {"HH",   700, 1600, 2700, 240, 0.00f, 0.75f, 0xc638}
 }};
 
@@ -65,14 +82,54 @@ struct Phrase {
     std::uint8_t count = 0;
 };
 
+enum class ParseOutcome : std::uint8_t {
+    Valid,
+    Empty,
+    UnsupportedCharacters,
+    UnsupportedLanguage,
+    InvalidPhonetic,
+    Truncated,
+    AcceptedPartial
+};
+
+struct ParseResult {
+    Phrase phrase{};
+    ParseOutcome outcome = ParseOutcome::Empty;
+    std::uint8_t unsupported = 0;
+    bool partial = false;
+};
+
+inline const char* parse_outcome_name(ParseOutcome outcome) {
+    switch (outcome) {
+        case ParseOutcome::Valid: return "valid";
+        case ParseOutcome::Empty: return "empty";
+        case ParseOutcome::UnsupportedCharacters: return "unsupported-characters";
+        case ParseOutcome::UnsupportedLanguage: return "unsupported-language";
+        case ParseOutcome::InvalidPhonetic: return "invalid-phonetic";
+        case ParseOutcome::Truncated: return "truncated";
+        case ParseOutcome::AcceptedPartial: return "accepted-partial";
+    }
+    return "unknown";
+}
+
 inline bool is_vowel(char c) {
     return c=='a'||c=='e'||c=='i'||c=='o'||c=='u'||c=='y';
+}
+
+inline bool is_vowel_phone(Phone p) {
+    switch (p) {
+        case Phone::AA: case Phone::AE: case Phone::EH: case Phone::EE:
+        case Phone::IH: case Phone::OO: case Phone::UH: case Phone::ER:
+        case Phone::AY: case Phone::OW:
+            return true;
+        default: return false;
+    }
 }
 
 inline Phone vowel_phone(char c) {
     switch(c) {
         case 'a': return Phone::AE;
-        case 'e': return Phone::EE;
+        case 'e': return Phone::EH;
         case 'i': return Phone::IH;
         case 'o': return Phone::OO;
         case 'u': return Phone::UH;
@@ -83,13 +140,23 @@ inline Phone vowel_phone(char c) {
 
 inline Phone consonant_phone(char c) {
     switch(c) {
-        case 'm': case 'b': case 'p': return Phone::MM;
-        case 'n': case 'd': return Phone::NN;
-        case 'f': case 'v': return Phone::FF;
-        case 's': case 'z': case 'c': case 'x': return Phone::SS;
-        case 't': case 'j': return Phone::TT;
-        case 'k': case 'g': case 'q': return Phone::KK;
-        case 'r': case 'l': case 'w': return Phone::RR;
+        case 'm': return Phone::MM;
+        case 'n': return Phone::NN;
+        case 'p': return Phone::PP;
+        case 'b': return Phone::BB;
+        case 't': return Phone::TT;
+        case 'd': return Phone::DD;
+        case 'k': case 'q': case 'c': return Phone::KK;
+        case 'g': return Phone::GG;
+        case 'f': return Phone::FF;
+        case 'v': return Phone::VV;
+        case 's': return Phone::SS;
+        case 'z': return Phone::ZZ;
+        case 'j': return Phone::JH;
+        case 'r': return Phone::RR;
+        case 'l': return Phone::LL;
+        case 'w': return Phone::WW;
+        case 'y': return Phone::YY;
         case 'h': return Phone::HH;
         default: return Phone::SIL;
     }
@@ -99,38 +166,132 @@ inline char lower_ascii(char c) {
     return c >= 'A' && c <= 'Z' ? char(c + ('a' - 'A')) : c;
 }
 
-inline Phrase parse_text(const char* text) {
-    Phrase out{};
-    if (!text) return out;
-    unsigned word_index = 0;
-    for (std::size_t i = 0; text[i] && out.count < out.token.size(); ++i) {
-        char c = lower_ascii(text[i]);
-        if (c == ' ' || c == '\t' || c == '-' || c == '/') {
-            if (out.count && out.token[out.count-1].phone != Phone::SIL) {
-                out.token[out.count++] = {Phone::SIL, 70, 0, 0};
-            }
-            ++word_index;
-            continue;
-        }
-        Phone p = Phone::SIL;
-        if (c == 's' && lower_ascii(text[i+1]) == 'h') {
-            p = Phone::SH; ++i;
-        } else if (c == 't' && lower_ascii(text[i+1]) == 'h') {
-            p = Phone::TT; ++i;
-        } else if (is_vowel(c)) {
-            p = vowel_phone(c);
-        } else {
-            p = consonant_phone(c);
-        }
-        if (p == Phone::SIL) continue;
-        const bool vowel = is_vowel(c);
+inline bool append_token(ParseResult& out, Phone phone, std::uint16_t ms,
+                         std::int8_t pitch, std::uint8_t stress) {
+    if (out.phrase.count >= out.phrase.token.size()) return false;
+    out.phrase.token[out.phrase.count++] = {phone, ms, pitch, stress};
+    return true;
+}
+
+inline ParseResult parse_text_detailed(const char* text, bool allow_partial=false) {
+    ParseResult out{};
+    if (!text || !*text) return out;
+    bool saw_input=false, unsupported=false, foreign=false, truncated=false;
+    unsigned word_index=0;
+    auto append_phone=[&](Phone p, bool vowel) {
         const std::uint16_t dur = vowel ? 145 : 82;
         const std::int8_t contour = std::int8_t((int(word_index % 5) - 2) * 2);
         const std::uint8_t stress = std::uint8_t(vowel ? 185 : 118);
-        out.token[out.count++] = {p, dur, contour, stress};
+        if (!append_token(out,p,dur,contour,stress)) truncated=true;
+    };
+    auto append_pause=[&]() {
+        if (out.phrase.count && out.phrase.token[out.phrase.count-1].phone!=Phone::SIL &&
+            !append_token(out,Phone::SIL,70,0,0)) truncated=true;
+    };
+
+    for (std::size_t i=0;text[i];++i) {
+        const auto uc=static_cast<unsigned char>(text[i]);
+        if (uc>=0x80u) { saw_input=true;foreign=true;continue; }
+        const char c=lower_ascii(text[i]);
+        if (c==' '||c=='\t'||c=='\r'||c=='\n'||c=='-'||c=='/'||c=='\''||
+            c=='.'||c==','||c=='!'||c=='?'||c==';'||c==':') {
+            append_pause();
+            if (c==' '||c=='\t'||c=='\r'||c=='\n'||c=='-'||c=='/') ++word_index;
+            continue;
+        }
+        if (c<'a'||c>'z') { saw_input=true;unsupported=true;continue; }
+        saw_input=true;
+        const char next=lower_ascii(text[i+1]);
+        Phone p=Phone::SIL;
+        bool vowel=false;
+        if (c=='s'&&next=='h') { p=Phone::SH;++i; }
+        else if (c=='c'&&next=='h') { p=Phone::CH;++i; }
+        else if (c=='t'&&next=='h') { p=Phone::TT;++i; }
+        else if (c=='p'&&next=='h') { p=Phone::FF;++i; }
+        else if (c=='n'&&next=='g') { p=Phone::NN;++i; }
+        else if (c=='e'&&next=='e') { p=Phone::EE;vowel=true;++i; }
+        else if (c=='o'&&next=='o') { p=Phone::OO;vowel=true;++i; }
+        else if (c=='a'&&(next=='i'||next=='y')) { p=Phone::AY;vowel=true;++i; }
+        else if (c=='o'&&(next=='w'||next=='u')) { p=Phone::OW;vowel=true;++i; }
+        else if (c=='e'&&next=='r') { p=Phone::ER;vowel=true;++i; }
+        else if (c=='x') {
+            append_phone(Phone::KK,false);
+            append_phone(Phone::SS,false);
+            continue;
+        } else if (is_vowel(c)) { p=vowel_phone(c);vowel=true; }
+        else p=consonant_phone(c);
+        if (p!=Phone::SIL) append_phone(p,vowel||is_vowel_phone(p));
+        else unsupported=true;
     }
-    if (out.count == 0) out.token[out.count++] = {Phone::AA, 180, 0, 160};
+
+    while (out.phrase.count && out.phrase.token[out.phrase.count-1].phone==Phone::SIL) --out.phrase.count;
+    if (!out.phrase.count) {
+        if (!saw_input) out.outcome=ParseOutcome::Empty;
+        else if (foreign) out.outcome=ParseOutcome::UnsupportedLanguage;
+        else if (unsupported) out.outcome=ParseOutcome::UnsupportedCharacters;
+        else out.outcome=ParseOutcome::Empty;
+        return out;
+    }
+    if (truncated) { out.outcome=ParseOutcome::Truncated;out.partial=true;return out; }
+    if (foreign||unsupported) {
+        out.unsupported=std::uint8_t(std::min<unsigned>(255u,unsigned(foreign)+unsigned(unsupported)));
+        if (allow_partial) { out.outcome=ParseOutcome::AcceptedPartial;out.partial=true;return out; }
+        out.phrase.count=0;
+        out.outcome=foreign?ParseOutcome::UnsupportedLanguage:ParseOutcome::UnsupportedCharacters;
+        return out;
+    }
+    out.outcome=ParseOutcome::Valid;
     return out;
+}
+
+inline bool phone_name_equal(const char* begin, std::size_t n, const char* name) {
+    std::size_t i=0;
+    for (;i<n&&name[i];++i) if (lower_ascii(begin[i])!=lower_ascii(name[i])) return false;
+    return i==n && name[i]=='\0';
+}
+
+inline ParseResult parse_phonetic_detailed(const char* text, bool allow_partial=false) {
+    ParseResult out{};
+    if (!text || !*text) return out;
+    bool invalid=false,foreign=false,truncated=false,saw=false;
+    for (std::size_t i=0;text[i];) {
+        while (text[i]==' '||text[i]=='\t'||text[i]=='\r'||text[i]=='\n'||text[i]=='/') ++i;
+        if (!text[i]) break;
+        const std::size_t start=i;
+        while (text[i]&&text[i]!=' '&&text[i]!='\t'&&text[i]!='\r'&&text[i]!='\n'&&text[i]!='/') {
+            if (static_cast<unsigned char>(text[i])>=0x80u) foreign=true;
+            ++i;
+        }
+        const std::size_t n=i-start;saw=true;
+        Phone found=Phone::COUNT;
+        if (!foreign) {
+            for (unsigned p=0;p<unsigned(Phone::COUNT);++p) {
+                if (phone_name_equal(text+start,n,kPhones[p].name)) { found=Phone(p);break; }
+            }
+        }
+        if (found==Phone::COUNT) { invalid=true;continue; }
+        const bool vowel=is_vowel_phone(found);
+        if (!append_token(out,found,vowel?145:82,0,vowel?185:118)) truncated=true;
+    }
+    if (!out.phrase.count) {
+        if (!saw) out.outcome=ParseOutcome::Empty;
+        else if (foreign) out.outcome=ParseOutcome::UnsupportedLanguage;
+        else out.outcome=ParseOutcome::InvalidPhonetic;
+        return out;
+    }
+    if (truncated) { out.outcome=ParseOutcome::Truncated;out.partial=true;return out; }
+    if (invalid||foreign) {
+        if (allow_partial) { out.outcome=ParseOutcome::AcceptedPartial;out.partial=true;return out; }
+        out.phrase.count=0;
+        out.outcome=foreign?ParseOutcome::UnsupportedLanguage:ParseOutcome::InvalidPhonetic;
+        return out;
+    }
+    out.outcome=ParseOutcome::Valid;
+    return out;
+}
+
+inline Phrase parse_text(const char* text) {
+    return parse_text_detailed(text,true).phrase;
 }
 
 template <typename T>
