@@ -23,6 +23,11 @@ jobs:
           ctest --test-dir build --output-on-failure
           ./build/tts_resource_probe > build/resource.txt
           ./build/tts_corpus_replay > build/common-corpus.txt
+          {
+            echo "workflow_sha=${{ github.sha }}"
+            echo "event_head_sha=${{ github.event.pull_request.head.sha }}"
+            echo "event_base_sha=${{ github.event.pull_request.base.sha }}"
+          } > build/source-receipt.txt
           (cd build && sha256sum vocalis.wav phonogrid.wav vocalis.ppm phonogrid.ppm vocalis-common-corpus.wav phonogrid-common-corpus.wav > media.sha256)
       - name: Clang sanitizers
         run: |
@@ -67,6 +72,7 @@ jobs:
             build/media.sha256
             build/resource.txt
             build/common-corpus.txt
+            build/source-receipt.txt
           if-no-files-found: warn
 
   windows:
@@ -99,6 +105,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Source commit receipt failed" }
           git rev-parse 'HEAD^{tree}' | Set-Content -Encoding ascii package/source-tree.txt
           if ($LASTEXITCODE -ne 0) { throw "Source tree receipt failed" }
+          "workflow_sha=${{ github.sha }}" | Set-Content -Encoding ascii package/workflow-receipt.txt
+          "event_head_sha=${{ github.event.pull_request.head.sha }}" | Add-Content -Encoding ascii package/workflow-receipt.txt
+          "event_base_sha=${{ github.event.pull_request.base.sha }}" | Add-Content -Encoding ascii package/workflow-receipt.txt
 
           $vswhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -192,6 +201,11 @@ jobs:
           pio pkg list -d "$d" > target-receipts/packages.txt
           cp target-build.log target-receipts/
           grep -E '(^|[[:space:]])(RAM:|Flash:)' target-build.log > target-receipts/footprint.txt || true
+          {
+            echo "workflow_sha=${{ github.sha }}"
+            echo "event_head_sha=${{ github.event.pull_request.head.sha }}"
+            echo "event_base_sha=${{ github.event.pull_request.base.sha }}"
+          } > target-receipts/source-receipt.txt
           cp "$d/.pio/build/cyd-tts-frontpanel/firmware.elf" target-receipts/
           cp "$d/.pio/build/cyd-tts-frontpanel/firmware.map" target-receipts/
           sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
