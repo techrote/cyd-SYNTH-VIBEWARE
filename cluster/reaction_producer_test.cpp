@@ -1,4 +1,5 @@
 #include "reaction_producer.hpp"
+#include "reaction_digital_test.hpp"
 #include "clock_sink.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -65,5 +66,6 @@ int main(){
     check(producer.pump(3003)==R::queued&&producer.pump(3003)==R::started,"reprime");
     check(!producer.refresh(word,3123)&&!producer.armed(),"late refresh cannot renew expired lease");
     check(sink.tick()==128&&sink.queued()==0,"late refresh flush");
+    digital_clock_test<Sink>(check);
     std::printf("PASS producer checks=%u ordered_samples=51200 nonmid=%u producer_bytes=%zu sink_bytes=%zu\n",checks,nonmid,sizeof(producer),sizeof(sink));
 }

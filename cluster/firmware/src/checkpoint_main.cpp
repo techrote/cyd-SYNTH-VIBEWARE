@@ -11,6 +11,10 @@
 #if CLUSTER_CHECKPOINT_PANEL
 #include "field_panel.hpp"
 #include <optional>
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+#include "../../reaction_digital.hpp"
+#include "clock_sink.hpp"
+#endif
 #endif
 using namespace cluster;
 namespace sf=cluster::spatial;
@@ -43,15 +47,44 @@ sf::Pixels snapshot{};
 std::array<uint16_t,320> rgb{};
 std::array<lgfx::rgb565_t,320> line565{};
 const char* frame_label="LOCAL";
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+namespace snd=sf::sound;
+snd::DigitalClock<cyd_platform::ClockSink> digital;
+unsigned focus_x=128,focus_y=128,palette=0,colour=0;
+uint64_t digital_us=0;uint32_t digital_max=0;
+unsigned axis(int raw){return unsigned(std::clamp(raw,200,3900)-200)*256u/3700u;}
+uint32_t digital_word(){return snd::colour_word(snd::focus_word(snd::controls(snapshot,palette,true),focus_x,focus_y),colour);}
+void digital_service(){
+    const auto before=esp_timer_get_time();
+    if(digitalRead(0)==LOW)digital.mute();
+    digital.service(uint32_t(before),millis());
+    record(digital_us,digital_max,before);
+}
+#endif
+bool local_hold(){
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    return false; // touch controls sound focus; serial local selects fallback
+#else
+    return contact;
+#endif
+}
 void panel_begin(){
     pinMode(21,OUTPUT);digitalWrite(21,LOW);
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    pinMode(0,INPUT_PULLUP);
+#endif
     panel=screen.init();
     if(panel){screen.setRotation(5);panel=screen.width()==320&&screen.height()==240;}
     if(panel){screen.fillScreen(uint16_t(0));digitalWrite(21,HIGH);
         touch_bus.begin(25,39,32,33);touch.begin(touch_bus);touch.setRotation(0);}
 }
 void panel_input(uint32_t now){
-    if(panel&&uint32_t(now-last_touch)>=12){last_touch=now;contact=touch.getPoint().z>=400;}
+    if(panel&&uint32_t(now-last_touch)>=12){
+        last_touch=now;const auto p=touch.getPoint();contact=p.z>=400;
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+        if(contact){focus_x=axis(p.y);focus_y=axis(4100-int(p.x));}
+#endif
+    }
 }
 void render(uint32_t now){
     if(!panel)return;
@@ -70,7 +103,11 @@ void render(uint32_t now){
     }
     if(row_y==240){
         screen.fillRect(0,224,320,16,uint16_t(0));screen.setTextColor(uint16_t(0xffff));
-        screen.setTextSize(1);screen.drawString(frame_label,3,227);++frames;
+        screen.setTextSize(1);screen.drawString(frame_label,3,227);
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+        screen.drawString(digital.armed()?"DIGITAL ARMED":"DIGITAL MUTED",90,227);
+#endif
+        ++frames;
     }
     screen.endWrite();record(render_us,render_max,before);
 }
@@ -110,7 +147,7 @@ void receive(){
         const auto sender=address(udp.remoteIP());const auto p=udp.remotePort();
         if(n!=int(sf::bytes)&&n!=int(packet.size())){udp.flush();++rejected;continue;}
         const int got=udp.read(packet.data(),std::size_t(n));udp.flush();
-        if(configured&&enabled&&!contact&&sender==peer.address&&p==port&&got==n&&
+        if(configured&&enabled&&!local_hold()&&sender==peer.address&&p==port&&got==n&&
            viewer->receive(packet.data(),std::size_t(n),millis()))++rx;
         else ++rejected;
     }
@@ -152,12 +189,27 @@ void meter(){
     Serial.printf("CHECKPOINT_PANEL_V1 bytes=%u local_seq=%u remote_seq=%u saved=%u target=%u admitted=%u refused=%u caught_up=%u cold=%u slices=%u frames=%u contact=%u\n",
         unsigned(sizeof(sf::ReactionView)),unsigned(f.local().sequence()),unsigned(f.view().sequence()),unsigned(f.saved_sequence()),
         unsigned(f.catchup_target()),unsigned(f.admitted),unsigned(f.refused),unsigned(f.caught_up),unsigned(f.cold_losses),unsigned(f.slices),unsigned(frames),unsigned(contact));
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    const auto& d=digital.meter;
+    Serial.printf("CHECKPOINT_DIGITAL_V1 ticks=%llu skipped=%llu nonmid=%llu digest=%08x blocks=%u faults=%u expired=%u max_gap_us=%u service_us=%llu service_max_us=%u queued=%u armed=%u palette=%u colour=%u focus_x=%u focus_y=%u\n",
+        (unsigned long long)d.ticks,(unsigned long long)d.skipped,(unsigned long long)d.nonmid,unsigned(d.digest),unsigned(d.blocks),unsigned(d.faults),unsigned(d.expired),unsigned(d.max_gap_us),
+        (unsigned long long)digital_us,unsigned(digital_max),unsigned(digital.queued()),unsigned(digital.armed()),palette,colour,focus_x,focus_y);
+#endif
 #else
     Serial.printf("CHECKPOINT_WORKER_V1 bytes=%u seq=%u starts=%u complete=%u aborted=%u pending=%u\n",
         unsigned(sizeof(field)+sizeof(paced)),unsigned(field.sequence()),unsigned(checkpoint_starts),unsigned(checkpoint_done),unsigned(checkpoint_aborted),unsigned(paced.active()));
 #endif
 }
 void command(const char* s,std::size_t n){
+#if CLUSTER_CHECKPOINT_PANEL && defined(CLUSTER_CHECKPOINT_DIGITAL)
+    if(!std::strcmp(s,"digital on")){
+        const bool ok=panel&&digitalRead(0)!=LOW&&digital.arm(digital_word(),millis());
+        Serial.println(ok?"digital armed (no DAC)":"digital arm rejected");return;
+    }
+    if(!std::strcmp(s,"digital mute")){digital.mute();return;}
+    if(n==9&&std::memcmp(s,"palette ",8)==0&&s[8]>='0'&&s[8]<='3'){palette=unsigned(s[8]-'0');return;}
+    if(n==8&&std::memcmp(s,"colour ",7)==0&&s[7]>='0'&&s[7]<='3'){colour=unsigned(s[7]-'0');return;}
+#endif
     if(n>=5&&std::memcmp(s,"join ",5)==0){
         lan::Credentials c{};
         if(!joined&&lan::parse_join(s,n,c)){
@@ -171,6 +223,9 @@ void command(const char* s,std::size_t n){
         if(online&&!configured&&lan::parse_peer(s,n,p)&&p.address!=address(WiFi.localIP())){
             peer=p;configured=true;
 #if CLUSTER_CHECKPOINT_PANEL
+            #if defined(CLUSTER_CHECKPOINT_DIGITAL)
+            digital.mute();
+            #endif
             viewer.emplace(p.epoch); // explicit new session; no large temporary on task stack
             row_y=240;
 #endif
@@ -202,18 +257,39 @@ void setup(){
 #if CLUSTER_CHECKPOINT_PANEL
     viewer.emplace(0);panel_begin();
 #endif
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    Serial.println("M28 checkpoint DIGITAL ONLY (no DAC), radio off, trusted WPA2 LAN port 42003");
+    Serial.println("digital on/mute; palette 0..3; colour 0..3; touch focus; BOOT mutes");
+#else
     Serial.println("M18 checkpoint visual-only, radio off, trusted WPA2 LAN port 42003");
+#endif
     Serial.println("join <ssidhex> <pskhex>; peer <IPv4> <epoch8>; remote/local/status/meter/reconnect");
 }
 void loop(){
+    #if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    digital_service();
+    #endif
     serial_poll();network_state();const auto now=millis();
 #if CLUSTER_CHECKPOINT_PANEL
     panel_input(now);
     // Keep allow true across network outage, so the controller performs autonomous recovery.
-    viewer->allow_remote(enabled&&!contact);
+    viewer->allow_remote(enabled&&!local_hold());
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    digital_service();
+#endif
     receive();
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    digital_service();
+#endif
     const auto before=esp_timer_get_time();viewer->step(millis());record(work_us,work_max,before);
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    digital_service();
+#endif
     render(millis());
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    digital_service();
+    if(panel)digital.refresh(digital_word(),millis());
+#endif
 #else
     worker_step(now);
 #endif

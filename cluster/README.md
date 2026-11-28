@@ -441,3 +441,45 @@ owns repair and transitive ISR/clock review. No timer/DAC enablement, target
 adoption, physical acceptance or flashing. Next: after reviewed authorization,
 integrate producer with the actual checkpoint panel's local touch/presentation
 loop and measure strip/pump timing and starvation before enabling audio.
+
+## M28: digital-only checkpoint panel coexistence candidate
+
+New isolated profile `cyd-reaction-checkpoint-digital` runs the actual
+checkpoint view, touch, eight-row display transfer, UDP receiver and REACTION
+Voice/Producer together. No DAC, I2S, audio ISR, timer or speaker activation.
+P16 ClockSink is staged read-only at exact d33fbb23e5297871c1e6a8a51c022a6ade453024,
+blob 5bfd4df2805da51e57d17aa7f483e0403389c092. This is experimental software-only
+use of the portable sink, not adoption of the platform backend or its physical
+qualification. CI stages and verifies this header only for the new profile.
+For a local build stage the verified header at cluster/firmware/include/clock_sink.hpp,
+then run `pio run -d cluster/firmware -e cyd-reaction-checkpoint-digital`.
+No flashing authorization. Existing 24 profiles and P14 native producer pin retained.
+
+Radio remains off at boot, digital generation disarmed. Serial `digital on`
+explicitly arms; `digital mute` or BOOT disarms. Touch XY changes local
+musical focus rather than forcing local simulation; serial `local` and
+`remote` select computation mode. `palette 0..3` and `colour 0..3` select
+the existing DSP controls. Audio codes follow the current displayed frame
+snapshot, including its freeze/blend behavior. New peer selection mutes.
+No new radio bytes or remote audio. Existing S3/C3 checkpoint workers unchanged.
+
+The cooperative diagnostic accounts for elapsed wall microseconds at nominal
+24 kHz, including fractional remainder and wrap. At each service boundary it
+consumes at most 257 logical sample codes, counts unserviced elapsed samples
+as skipped, and pumps at most one 128-sample block. Long stalls produce a
+starvation fault and require explicit rearm; there is no burst refill or
+pretended real-time playback. Service boundaries bracket network and simulation
+work and display strips. The CHECKPOINT_DIGITAL_V1 meter includes total
+logical ticks/skips (including muted intervals), non-midpoint count, FNV code
+digest, refill blocks, faults, expiry, max service gap and sum/max service cost.
+Compare separately authorized radio-off, radio-local, S3 and C3 matched arms;
+record arm/mute times and use deltas, not lifetime maxima as percentiles.
+The diagnostic itself adds software consumption/hash overhead and does not
+model asynchronous IRQ interleaving or guarantee DAC deadlines. Existing
+visual capture parser is not a parser for this additional digital meter.
+
+New host fixture uses actual Voice, Producer and the pinned sink with
+synthetic uniform image, 15,360 logical consumed samples and a 50 ms injected
+stall across micros wrap; checks exact code digest, fraction, starvation,
+skipped count, queue flush and explicit rearm. Actual embedded compile/link,
+runtime timing, physical audio and offload benefit are separate gates.
