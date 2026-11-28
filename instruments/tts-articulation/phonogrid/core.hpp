@@ -132,8 +132,7 @@ public:
     Grid grid=factory_grid();
 
     void next_page() {
-        const unsigned pages=std::max<unsigned>(1u,grid.page_count);
-        grid.edit_page=std::uint8_t((unsigned(grid.edit_page)+1u)%pages);
+        grid.edit_page=std::uint8_t((unsigned(grid.edit_page)+1u)%kPages);
         ++c.sequence;
     }
 
