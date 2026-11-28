@@ -20,6 +20,7 @@ static Exchange<Phrase> phrases;
 static std::atomic<bool> stopFlag{false};
 static std::atomic<int> audioStatus{0};
 static std::atomic<unsigned> waveQueued{0};
+static std::atomic<unsigned> waveNonzeroQueued{0};
 static std::atomic<unsigned> phraseOutcome{unsigned(ParseOutcome::Empty)};
 static std::atomic<std::uint32_t> voiceSnapshot{0};
 static std::array<std::uint32_t,kWidth*kHeight> pixels{};
@@ -55,8 +56,10 @@ static void audio_thread(){
         controls.read(c);phrases.read(p);
         for(unsigned i=0;i<hdr.size();++i)if(!(hdr[i].dwFlags&WHDR_INQUEUE)){
             e.render(c,p,pcm[i].data(),kBlock);voiceSnapshot.store(e.snapshot(),std::memory_order_release);
+            const bool has_voice=std::any_of(pcm[i].begin(),pcm[i].end(),[](auto v){return v!=0;});
             if(waveOutWrite(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR){audioStatus=-1;break;}
             waveQueued.fetch_add(1,std::memory_order_release);
+            if(has_voice)waveNonzeroQueued.fetch_add(1,std::memory_order_release);
             queued=true;
         }
         if(!queued)std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -114,7 +117,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
             if(waveoutSmoke){
                 const int audio=audioStatus.load(std::memory_order_acquire);
                 if(audio<0)PostQuitMessage(77);
-                else PostQuitMessage(painted&&waveQueued.load(std::memory_order_acquire)>0?0:2);
+                else PostQuitMessage(painted&&waveQueued.load(std::memory_order_acquire)>0&&waveNonzeroQueued.load(std::memory_order_acquire)>0?0:2);
             }else PostQuitMessage(painted&&sounded?0:2);
         }
         return 0;}
