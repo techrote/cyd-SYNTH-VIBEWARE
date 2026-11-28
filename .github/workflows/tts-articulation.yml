@@ -1,0 +1,223 @@
+name: TTS-ARTICULATION-001
+on:
+  pull_request:
+    paths:
+      - 'instruments/tts-articulation/**'
+      - '.github/workflows/tts-articulation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release build and replay
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation
+          cmake -S "$d" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+          ./build/tts_resource_probe > build/resource.txt
+          ./build/tts_corpus_replay > build/common-corpus.txt
+          {
+            echo "workflow_sha=${{ github.sha }}"
+            echo "event_head_sha=${{ github.event.pull_request.head.sha }}"
+            echo "event_base_sha=${{ github.event.pull_request.base.sha }}"
+          } > build/source-receipt.txt
+          (cd build && sha256sum vocalis.wav phonogrid.wav vocalis.ppm phonogrid.ppm vocalis-common-corpus.wav phonogrid-common-corpus.wav > media.sha256)
+      - name: Clang sanitizers
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            "$d/vocalis/replay.cpp" -o vocalis-san
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            "$d/phonogrid/replay.cpp" -o phonogrid-san
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+            "$d/exchange_test.cpp" -o exchange-san
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            "$d/corpus_replay.cpp" -o corpus-san
+          ASAN_OPTIONS=detect_leaks=1 ./vocalis-san
+          ASAN_OPTIONS=detect_leaks=1 ./phonogrid-san
+          ASAN_OPTIONS=detect_leaks=1 ./exchange-san
+          ASAN_OPTIONS=detect_leaks=1 ./corpus-san
+      - name: Exact shared ClockSink pin
+        uses: actions/checkout@v4
+        with:
+          ref: e3152c9127bd0c780f64c244274838fd1d69fec2
+          path: platform-pin
+      - name: Shared sample-clock compatibility
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            -I"$d" -Iplatform-pin/platform/dac-lifecycle \
+            "$d/platform_probe.cpp" -o platform-probe
+          ./platform-probe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tts-articulation-native-media
+          path: |
+            build/vocalis.wav
+            build/phonogrid.wav
+            build/vocalis.ppm
+            build/phonogrid.ppm
+            build/vocalis-common-corpus.wav
+            build/phonogrid-common-corpus.wav
+            build/media.sha256
+            build/resource.txt
+            build/common-corpus.txt
+            build/source-receipt.txt
+          if-no-files-found: warn
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, smoke and package same-core Windows applications
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $d = "instruments/tts-articulation"
+          cmake -S $d -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure
+
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item build/Release/vocalis_replay.exe package/
+          Copy-Item build/Release/phonogrid_replay.exe package/
+          Copy-Item build/Release/vocalis_windows.exe package/
+          Copy-Item build/Release/phonogrid_windows.exe package/
+          Copy-Item build/vocalis.wav package/
+          Copy-Item build/phonogrid.wav package/
+          Copy-Item build/vocalis.ppm package/
+          Copy-Item build/phonogrid.ppm package/
+          Copy-Item build/vocalis-common-corpus.wav package/
+          Copy-Item build/phonogrid-common-corpus.wav package/
+          Copy-Item "$d/README.md" package/
+          git rev-parse HEAD | Set-Content -Encoding ascii package/source-commit.txt
+          if ($LASTEXITCODE -ne 0) { throw "Source commit receipt failed" }
+          git rev-parse 'HEAD^{tree}' | Set-Content -Encoding ascii package/source-tree.txt
+          if ($LASTEXITCODE -ne 0) { throw "Source tree receipt failed" }
+          "workflow_sha=${{ github.sha }}" | Set-Content -Encoding ascii package/workflow-receipt.txt
+          "event_head_sha=${{ github.event.pull_request.head.sha }}" | Add-Content -Encoding ascii package/workflow-receipt.txt
+          "event_base_sha=${{ github.event.pull_request.base.sha }}" | Add-Content -Encoding ascii package/workflow-receipt.txt
+
+          $vswhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $vs) { throw "Visual Studio discovery failed" }
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dumpbin) { throw "PE dependency inspector unavailable" }
+          foreach ($exe in @(Get-ChildItem package -Filter '*.exe' -File)) {
+            $imports = (& $dumpbin.FullName /dependents $exe.FullName | Out-String)
+            if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') { throw "PE dependency inspection failed: $($exe.Name)" }
+            if ($imports -match '(?im)^\s*(MSVCP\d+[^.\r\n]*|VCRUNTIME\d+[^.\r\n]*|CONCRT\d+[^.\r\n]*|MSVCR\d+[^.\r\n]*)\.dll\s*$') { throw "External MSVC runtime import: $($exe.Name)" }
+            Add-Content -Encoding ascii package/pe-dependencies.txt $exe.Name
+            Add-Content -Encoding ascii package/pe-dependencies.txt $imports
+          }
+
+          & ./package/vocalis_replay.exe
+          if ($LASTEXITCODE -ne 0) { throw "VOCALIS replay failed" }
+          & ./package/phonogrid_replay.exe
+          if ($LASTEXITCODE -ne 0) { throw "PHONOGRID replay failed" }
+          & ./package/vocalis_windows.exe --smoke
+          if ($LASTEXITCODE -ne 0) { throw "VOCALIS GDI smoke failed" }
+          & ./package/phonogrid_windows.exe --smoke
+          if ($LASTEXITCODE -ne 0) { throw "PHONOGRID GDI smoke failed" }
+
+          function Test-WaveOutPath([string]$Exe, [string]$Label, [string]$Receipt) {
+            $proc = Start-Process -FilePath (Resolve-Path $Exe).Path -ArgumentList '--waveout-smoke' -Wait -PassThru
+            if ($proc.ExitCode -eq 77) {
+              "$Label NO_ENDPOINT" | Add-Content -Encoding ascii $Receipt
+            } elseif ($proc.ExitCode -eq 0) {
+              "$Label PASS" | Add-Content -Encoding ascii $Receipt
+            } else {
+              throw "$Label waveOut path failed with exit $($proc.ExitCode)"
+            }
+          }
+          Test-WaveOutPath './package/vocalis_windows.exe' 'VOCALIS' 'package/waveout-probe.txt'
+          Test-WaveOutPath './package/phonogrid_windows.exe' 'PHONOGRID' 'package/waveout-probe.txt'
+
+          $root = (Resolve-Path package).Path
+          $payloads = @(Get-ChildItem package -File -Recurse | Sort-Object FullName)
+          $payloads | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash) $($_.FullName.Substring($root.Length + 1).Replace('\','/'))"
+          } | Set-Content -Encoding ascii package/manifest.sha256
+          Compress-Archive -Path package/* -DestinationPath TTS-Articulation-Windows.zip
+          Expand-Archive TTS-Articulation-Windows.zip 'extracted tts'
+          $lines = @(Get-Content 'extracted tts/manifest.sha256')
+          if ($lines.Count -ne $payloads.Count) { throw "Manifest count mismatch" }
+          $lines | ForEach-Object {
+            if ($_ -notmatch '^([A-Fa-f0-9]{64}) (.+)$') { throw "Malformed manifest" }
+            $expected = $Matches[1]
+            $relative = $Matches[2]
+            if ((Get-FileHash (Join-Path 'extracted tts' $relative) -Algorithm SHA256).Hash -ne $expected) { throw "Checksum failed: $relative" }
+          }
+          & './extracted tts/vocalis_replay.exe'
+          if ($LASTEXITCODE -ne 0) { throw "Extracted VOCALIS replay failed" }
+          & './extracted tts/phonogrid_replay.exe'
+          if ($LASTEXITCODE -ne 0) { throw "Extracted PHONOGRID replay failed" }
+          & './extracted tts/vocalis_windows.exe' --smoke
+          if ($LASTEXITCODE -ne 0) { throw "Extracted VOCALIS GDI smoke failed" }
+          & './extracted tts/phonogrid_windows.exe' --smoke
+          if ($LASTEXITCODE -ne 0) { throw "Extracted PHONOGRID GDI smoke failed" }
+          Test-WaveOutPath './extracted tts/vocalis_windows.exe' 'EXTRACTED VOCALIS' 'waveout-extracted.txt'
+          Test-WaveOutPath './extracted tts/phonogrid_windows.exe' 'EXTRACTED PHONOGRID' 'waveout-extracted.txt'
+          (Get-FileHash TTS-Articulation-Windows.zip -Algorithm SHA256).Hash | Set-Content TTS-Articulation-Windows.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts-articulation-windows-audition
+          path: |
+            TTS-Articulation-Windows.zip
+            TTS-Articulation-Windows.sha256
+          if-no-files-found: error
+
+  esp32-frontpanel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exact shared qualified PLATFORM P17 pin
+        uses: actions/checkout@v4
+        with:
+          ref: e3152c9127bd0c780f64c244274838fd1d69fec2
+          path: platform-pin
+      - name: Compile CYD front-panel engineering profile
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation/target
+          python -m pip install platformio==6.1.18
+          pio run -d "$d" -e cyd-tts-frontpanel 2>&1 | tee target-build.log
+          mkdir -p target-receipts
+          pio pkg list -d "$d" > target-receipts/packages.txt
+          cp target-build.log target-receipts/
+          grep -E '(^|[[:space:]])(RAM:|Flash:)' target-build.log > target-receipts/footprint.txt || true
+          {
+            echo "workflow_sha=${{ github.sha }}"
+            echo "event_head_sha=${{ github.event.pull_request.head.sha }}"
+            echo "event_base_sha=${{ github.event.pull_request.base.sha }}"
+          } > target-receipts/source-receipt.txt
+          cp "$d/.pio/build/cyd-tts-frontpanel/firmware.elf" target-receipts/
+          cp "$d/.pio/build/cyd-tts-frontpanel/firmware.map" target-receipts/
+          sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
+          {
+            echo "CYD touch/display front-panel engineering profile."
+            echo "Actual VOCALIS/PHONOGRID portable cores and exact PLATFORM P17/P16-compatible ClockSink consumer contract are compiled."
+            echo "No physical DAC/timer backend is started; no installable BIN is published."
+            echo "PLATFORM pin: e3152c9127bd0c780f64c244274838fd1d69fec2"
+          } > target-receipts/README.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tts-articulation-cyd-frontpanel-receipts-no-bin
+          path: target-receipts/
+          if-no-files-found: warn
