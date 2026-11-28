@@ -93,8 +93,15 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
         return 0;
     case WM_TIMER:{
         ++ticks;surface.tick(GetTickCount());publish();
-        if(smoke&&ticks==2){
-            surface.c.panic=false;surface.c.autoplay=true;surface.c.gate=true;publish();
+        if(smoke){
+            if(ticks==2)SendMessageA(h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(180,150));
+            else if(ticks==3)SendMessageA(h,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(260,105));
+            else if(ticks==4)SendMessageA(h,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(320,190));
+            else if(ticks==5)SendMessageA(h,WM_LBUTTONUP,0,MAKELPARAM(320,190));
+            else if(ticks==6)SendMessageA(h,WM_CHAR,'a',0);
+            else if(ticks==7){surface.c.panic=false;surface.c.autoplay=true;surface.c.gate=true;publish();}
+            else if(ticks==9)SendMessageA(h,WM_KILLFOCUS,0,0);
+            else if(ticks==10){surface.c.panic=false;surface.c.autoplay=true;surface.c.gate=true;publish();}
         }
         if(smoke&&!waveoutSmoke){
             static Engine e;
