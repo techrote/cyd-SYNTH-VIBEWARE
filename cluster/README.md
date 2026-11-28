@@ -513,3 +513,32 @@ fractions, logical starvation and heap. Keep muted baselines separate.
 Do not combine unsynchronized peer counts into loss or RTT. No flash,
 deployment, audio backend enablement or physical qualification is authorized
 by this tool.
+
+## M30: staged digital meter transmission
+
+At 115200 baud (8N1), a 600-byte text snapshot requires about 52 ms on
+the wire, much longer than the nominal 5.33 ms audio block. The prior
+three synchronous printf calls risk perturbing the very workload being
+measured. The digital-only profile now formats one coherent snapshot into
+a fixed 1152-byte buffer, then drains at most 64 bytes per loop and never
+requests more than UART availableForWrite. A short write retains the
+unsent suffix; a truncated snapshot is rejected before publication.
+No flush or additional wire-format fields. The capture parser is unchanged.
+The visual-only and worker meter paths retain their existing behavior.
+
+While a meter is pending, a first complete serial digital mute command
+is applied immediately without interleaving output; one other complete
+command is held until the meter has been enqueued. BOOT mute and the
+simulation/network/display loop remain active. Do not pipeline commands
+during capture; wait for the complete triplet before issuing another
+command. A stalled UART may defer ordinary serial commands; BOOT remains
+the separate direct mute path. LAN connection announcements are delayed
+until the pending meter is enqueued. Connection/setup prints are still
+synchronous. No assumption about UART driver nonblocking behavior or
+measured physical timing is made. Compare actual target gap, skipped
+samples and service cost before claiming improvement.
+
+The portable fake-port fixture covers zero capacity, zero/short write,
+exact ordered 903-byte drain, 64-byte cap, immutable pending snapshots,
+truncation and clean reuse; it is included in the existing digital clock
+fixture. This is host logic, not UART or physical audio qualification.

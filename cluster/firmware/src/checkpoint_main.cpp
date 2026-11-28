@@ -13,6 +13,7 @@
 #include <optional>
 #if defined(CLUSTER_CHECKPOINT_DIGITAL)
 #include "../../reaction_digital.hpp"
+#include "../../checkpoint_meter_tx.hpp"
 #include "clock_sink.hpp"
 #endif
 #endif
@@ -50,6 +51,8 @@ const char* frame_label="LOCAL";
 #if defined(CLUSTER_CHECKPOINT_DIGITAL)
 namespace snd=sf::sound;
 snd::DigitalClock<cyd_platform::ClockSink> digital;
+sf::MeterTx meter_tx;
+bool deferred_line=false,announce_online=false;
 unsigned focus_x=128,focus_y=128,palette=0,colour=0;
 uint64_t digital_us=0;uint32_t digital_max=0;
 unsigned axis(int raw){return unsigned(std::clamp(raw,200,3900)-200)*256u/3700u;}
@@ -135,7 +138,11 @@ void network_state(){
     }
     if(connected&&!online){
         online=udp.begin(port)==1;
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+        announce_online=online;
+#else
         if(online)Serial.printf("checkpoint LAN IP=%s port=%u\n",WiFi.localIP().toString().c_str(),unsigned(port));
+#endif
     }
 }
 #if CLUSTER_CHECKPOINT_PANEL
@@ -179,26 +186,36 @@ void worker_step(uint32_t now){
 }
 #endif
 void meter(){
-    Serial.printf("CHECKPOINT_METER_V1 uptime_us=%llu work_us=%llu work_max_us=%u net_us=%llu net_max_us=%u export_us=%llu export_max_us=%u render_us=%llu render_max_us=%u tx=%u rx=%u rejected=%u tx_fail=%u heap=%u min_heap=%u largest=%u online=%u enabled=%u\n",
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    if(!meter_tx.begin())return;
+#define METER_PRINT meter_tx.append
+#else
+#define METER_PRINT Serial.printf
+#endif
+    METER_PRINT("CHECKPOINT_METER_V1 uptime_us=%llu work_us=%llu work_max_us=%u net_us=%llu net_max_us=%u export_us=%llu export_max_us=%u render_us=%llu render_max_us=%u tx=%u rx=%u rejected=%u tx_fail=%u heap=%u min_heap=%u largest=%u online=%u enabled=%u\n",
         (unsigned long long)esp_timer_get_time(),(unsigned long long)work_us,unsigned(work_max),
         (unsigned long long)net_us,unsigned(net_max),(unsigned long long)export_us,unsigned(export_max),
         (unsigned long long)render_us,unsigned(render_max),unsigned(tx),unsigned(rx),unsigned(rejected),unsigned(tx_fail),
         unsigned(ESP.getFreeHeap()),unsigned(ESP.getMinFreeHeap()),unsigned(ESP.getMaxAllocHeap()),unsigned(online),unsigned(enabled));
 #if CLUSTER_CHECKPOINT_PANEL
     const auto& f=viewer->follower();
-    Serial.printf("CHECKPOINT_PANEL_V1 bytes=%u local_seq=%u remote_seq=%u saved=%u target=%u admitted=%u refused=%u caught_up=%u cold=%u slices=%u frames=%u contact=%u\n",
+    METER_PRINT("CHECKPOINT_PANEL_V1 bytes=%u local_seq=%u remote_seq=%u saved=%u target=%u admitted=%u refused=%u caught_up=%u cold=%u slices=%u frames=%u contact=%u\n",
         unsigned(sizeof(sf::ReactionView)),unsigned(f.local().sequence()),unsigned(f.view().sequence()),unsigned(f.saved_sequence()),
         unsigned(f.catchup_target()),unsigned(f.admitted),unsigned(f.refused),unsigned(f.caught_up),unsigned(f.cold_losses),unsigned(f.slices),unsigned(frames),unsigned(contact));
 #if defined(CLUSTER_CHECKPOINT_DIGITAL)
     const auto& d=digital.meter;
-    Serial.printf("CHECKPOINT_DIGITAL_V1 ticks=%llu skipped=%llu nonmid=%llu digest=%08x blocks=%u faults=%u expired=%u max_gap_us=%u service_us=%llu service_max_us=%u queued=%u armed=%u palette=%u colour=%u focus_x=%u focus_y=%u\n",
+    METER_PRINT("CHECKPOINT_DIGITAL_V1 ticks=%llu skipped=%llu nonmid=%llu digest=%08x blocks=%u faults=%u expired=%u max_gap_us=%u service_us=%llu service_max_us=%u queued=%u armed=%u palette=%u colour=%u focus_x=%u focus_y=%u\n",
         (unsigned long long)d.ticks,(unsigned long long)d.skipped,(unsigned long long)d.nonmid,unsigned(d.digest),unsigned(d.blocks),unsigned(d.faults),unsigned(d.expired),unsigned(d.max_gap_us),
         (unsigned long long)digital_us,unsigned(digital_max),unsigned(digital.queued()),unsigned(digital.armed()),palette,colour,focus_x,focus_y);
 #endif
 #else
-    Serial.printf("CHECKPOINT_WORKER_V1 bytes=%u seq=%u starts=%u complete=%u aborted=%u pending=%u\n",
+    METER_PRINT("CHECKPOINT_WORKER_V1 bytes=%u seq=%u starts=%u complete=%u aborted=%u pending=%u\n",
         unsigned(sizeof(field)+sizeof(paced)),unsigned(field.sequence()),unsigned(checkpoint_starts),unsigned(checkpoint_done),unsigned(checkpoint_aborted),unsigned(paced.active()));
 #endif
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    if(!meter_tx.commit())Serial.println("meter snapshot rejected");
+#endif
+#undef METER_PRINT
 }
 void command(const char* s,std::size_t n){
 #if CLUSTER_CHECKPOINT_PANEL && defined(CLUSTER_CHECKPOINT_DIGITAL)
@@ -239,12 +256,31 @@ void command(const char* s,std::size_t n){
     if(!std::strcmp(s,"reconnect")&&joined&&!online){WiFi.reconnect();return;}
     Serial.println("unknown command");
 }
+void finish_line(){
+    if(!overflow){line[used]=0;command(line,used);}else Serial.println("line too long");
+    wipe(line,sizeof(line));used=0;overflow=false;
+}
 void serial_poll(){
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+    // Keep any command response out of a partially transmitted meter group.
+    // The first complete mute command can still disarm without a response.
+    if(deferred_line){
+        if(meter_tx.pending())return;
+        deferred_line=false;finish_line();
+    }
+#endif
     for(unsigned i=0;i<64&&Serial.available()>0;++i){
         const int c=Serial.read();
         if(c=='\n'){
-            if(!overflow){line[used]=0;command(line,used);}else Serial.println("line too long");
-            wipe(line,sizeof(line));used=0;overflow=false;
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+            if(meter_tx.pending()){
+                if(!overflow&&used==12&&std::memcmp(line,"digital mute",12)==0){
+                    digital.mute();wipe(line,sizeof(line));used=0;continue;
+                }
+                deferred_line=true;return;
+            }
+#endif
+            finish_line();
         }else if(c!='\r'){
             if(c<32||c>126||used>=sizeof(line)-1)overflow=true;
             else if(!overflow)line[used++]=char(c);
@@ -268,6 +304,11 @@ void setup(){
 void loop(){
     #if defined(CLUSTER_CHECKPOINT_DIGITAL)
     digital_service();
+    meter_tx.pump(Serial);
+    if(announce_online&&!meter_tx.pending()){
+        announce_online=false;
+        if(online)Serial.printf("checkpoint LAN IP=%s port=%u\n",WiFi.localIP().toString().c_str(),unsigned(port));
+    }
     #endif
     serial_poll();network_state();const auto now=millis();
 #if CLUSTER_CHECKPOINT_PANEL
