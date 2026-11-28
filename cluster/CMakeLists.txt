@@ -241,7 +241,20 @@ set_tests_properties(cluster_checkpoint_udp PROPERTIES TIMEOUT 40)
 set(CLUSTER_CLOCK_SINK_INCLUDE "" CACHE PATH "Pinned P14 ClockSink include directory")
 if(CLUSTER_CLOCK_SINK_INCLUDE)
   add_executable(cluster_reaction_producer reaction_producer_test.cpp)
-  target_include_directories(cluster_reaction_producer PRIVATE "${CLUSTER_CLOCK_SINK_INCLUDE}")
+  if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    # P14 uses a GNU-only force-inline annotation for the target callback.
+    # Adapt only the build-directory host fixture; do not edit the pinned
+    # checkout, change the sink logic, or relax /W4 /WX.
+    include("${CMAKE_CURRENT_SOURCE_DIR}/host_clock_sink.cmake")
+    set(host_sink "${CMAKE_CURRENT_BINARY_DIR}/host-clock-sink")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+      "${CLUSTER_CLOCK_SINK_INCLUDE}/clock_sink.hpp")
+    cluster_host_clock_sink("${CLUSTER_CLOCK_SINK_INCLUDE}/clock_sink.hpp"
+      "${host_sink}/clock_sink.hpp")
+    target_include_directories(cluster_reaction_producer PRIVATE "${host_sink}")
+  else()
+    target_include_directories(cluster_reaction_producer PRIVATE "${CLUSTER_CLOCK_SINK_INCLUDE}")
+  endif()
   target_compile_features(cluster_reaction_producer PRIVATE cxx_std_17)
   set_target_properties(cluster_reaction_producer PROPERTIES CXX_EXTENSIONS OFF)
   if(MSVC)
