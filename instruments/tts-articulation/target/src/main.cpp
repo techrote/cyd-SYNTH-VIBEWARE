@@ -9,6 +9,7 @@
 #include <LovyanGFX.hpp>
 #include <XPT2046_Touchscreen.h>
 #include <clock_sink.hpp>
+#include <typed_strip.hpp>
 #include "../../platform_consumer.hpp"
 #include "../../vocalis/core.hpp"
 #include "../../phonogrid/core.hpp"
@@ -45,8 +46,7 @@ ttsart::ClockedBlockProducer<cyd_platform::ClockSink> contract_producer(clock_si
 
 Mode mode=Mode::Vocalis;
 std::array<std::int16_t,ttsart::kBlock> pcm{};
-std::array<std::uint16_t,width*rows> pixels{};
-std::array<lgfx::rgb565_t,width*rows> transfer{};
+cyd::platform::TypedStrip<lgfx::rgb565_t,width,height,rows> display_strip{};
 std::uint32_t voice_snapshot=0,digital_witness=0;
 unsigned playhead=0,scan=height;
 std::uint32_t due=0,touch_at=0,frame_at=0;
@@ -123,15 +123,11 @@ void present(std::uint32_t now){
         if(std::uint32_t(now-frame_at)<50u)return;
         begin_frame(now);
     }
-    const unsigned count=std::min<unsigned>(rows,height-scan);
-    for(unsigned i=0;i<count;++i){
-        auto* line=pixels.data()+i*width;
-        if(mode==Mode::Vocalis)vocalis::row(vocal_frame,snapshot_frame,scan+i,line);
-        else phonogrid::row(grid_control_frame,grid_frame,playhead_frame,snapshot_frame,scan+i,line);
-    }
-    for(unsigned i=0;i<count*width;++i)transfer[i]=pixels[i];
-    lcd.pushImage(0,int(scan),int(width),int(count),transfer.data());
-    lcd.waitDMA();
+    const unsigned count=display_strip.submit(scan,rows,[&](unsigned y,std::uint16_t* line){
+        if(mode==Mode::Vocalis)vocalis::row(vocal_frame,snapshot_frame,y,line);
+        else phonogrid::row(grid_control_frame,grid_frame,playhead_frame,snapshot_frame,y,line);
+    },lcd);
+    if(!count){cancel_all();ready=false;return;}
     scan+=count;
 }
 
