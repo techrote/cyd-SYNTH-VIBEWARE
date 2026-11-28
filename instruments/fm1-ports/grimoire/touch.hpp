@@ -18,7 +18,7 @@ class Touch {
     enum class Contact { None, Pad, Button };
     Contact contact_=Contact::None;
     Path sketch_{};
-    int count_=0, direction_=1, speed_=1, shape_=0;
+    int count_=0, direction_=1, speed_=1, shape_=0, last_material_=-1;
     bool editing_=false;
 public:
     explicit Touch(Engine& e):e_(e) {}
@@ -29,8 +29,9 @@ public:
     int speed() const { return speed_; }
     int shape() const { return shape_; }
     // true means caller must discard already queued PCM as well as muting core.
-    bool cancel() { e_.panic(); contact_=Contact::None; editing_=false; count_=0; return true; }
+    bool cancel() { e_.panic(); contact_=Contact::None; editing_=false; count_=0; last_material_=-1; return true; }
     bool control(Control c) {
+        last_material_=-1;
         switch(c) {
         case Control::Ribbon: case Control::Crown: case Control::Pendulum:
             editing_=false;count_=0;shape_=int(c);
@@ -48,11 +49,18 @@ public:
         contact_=Contact::Button;
         if(y<32) {
             int group=x/64;
-            if(group<3) { e_.material(group);editing_=false;count_=0;return true; }
+            if(group<3) {
+                e_.material(group);editing_=false;count_=0;
+                if(last_material_==group) { e_.toggle_register();last_material_=-1; }
+                else last_material_=group;
+                return true;
+            }
+            last_material_=-1;
             if(group==4||e_.snapshot().auto_on) { e_.panic();editing_=false;count_=0;return true; }
             if(!editing_) e_.start_orbit();
             return false;
         }
+        last_material_=-1;
         if(y>=pad_end) {
             return y<toolbar_end ? control(static_cast<Control>(x*6/width)) : false;
         }

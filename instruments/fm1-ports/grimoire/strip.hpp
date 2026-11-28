@@ -12,7 +12,7 @@ inline bool render_strip(const Snapshot& s,int first,int count,std::uint16_t* ds
         for(int x=0;x<width;++x) {
             if(y<32) {
                 const int g=x/64;
-                line[x]=((g<3&&g==s.material)||(g==3&&s.auto_on)||(g==4&&s.muted))?0x5d8b:0x2104;
+                line[x]=((g<3&&g==s.material)||(g==3&&s.auto_on)||(g==4&&s.muted))?((g<3&&s.reference)?0x03ff:0x5d8b):0x2104;
             } else line[x]=(x%40==0||y%40==0)?0x2945:0x0842;
         }
     }

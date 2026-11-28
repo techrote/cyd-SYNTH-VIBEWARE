@@ -89,21 +89,21 @@ public:
 // Frame-local label state and one display operation per service iteration.
 class PanelWork {
     int scan_=height, label_=12, speed_=1, direction_=1;
-    bool editing_=false, armed_=false;
+    bool editing_=false, armed_=false, reference_=false;
     std::uint32_t frameAt_=0;
 public:
     template<class Strip, class Label>
     bool step(std::uint32_t now,const BoardSession& session,PanelRaster& raster,Strip strip,Label label) {
         if(scan_==height && label_==12) {
             if(std::uint32_t(now-frameAt_)<50)return true;
-            raster.begin(session.frame());frameAt_=now;scan_=0;label_=0;
+            const auto frame=session.frame();raster.begin(frame);reference_=frame.engine.reference;frameAt_=now;scan_=0;label_=0;
             speed_=session.speed();direction_=session.direction();editing_=session.editing();armed_=session.armed();
         }
         if(scan_<height) {
             if(!strip(scan_,4))return false;
             scan_+=4;return true;
         }
-        const char* top[]={"Amber","Iron","Abyss","Orbit","Panic"};
+        const char* top[]={reference_?"Amber Lo":"Amber",reference_?"Iron Lo":"Iron",reference_?"Abyss Lo":"Abyss","Orbit","Panic"};
         const char* bottom[]={"Ribbon","Crown","Pendulum","Sketch",direction_<0?"Reverse":"Forward",speed_==4?"Speed 4":speed_==2?"Speed 2":"Speed 1"};
         const int i=label_++;
         if(i<5)label(i*64+2,8,top[i]);

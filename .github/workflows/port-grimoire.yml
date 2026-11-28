@@ -44,6 +44,17 @@ jobs:
           ./audio-owner-test
           clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$RUNNER_TEMP" audio_owner_test.cpp -o audio-owner-san
           ./audio-owner-san
+          git fetch --no-tags --depth=1 origin 2f38958d2d538726bf09d875847d94375db869a0
+          git show 2f38958d2d538726bf09d875847d94375db869a0:instruments/fm1-ports/grimoire/core.hpp > "$RUNNER_TEMP/predecessor_core.hpp"
+          test "$(git hash-object --no-filters "$RUNNER_TEMP/predecessor_core.hpp")" = 32257b4dd0ca79d2f365c4c6990fd584c7a71a66
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror register_test.cpp -o register-test
+          ./register-test "native media"
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all register_test.cpp -o register-san
+          ./register-san "sanitized media"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$RUNNER_TEMP" register_default_test.cpp -o register-default-test
+          ./register-default-test
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$RUNNER_TEMP" register_default_test.cpp -o register-default-san
+          ./register-default-san
           diff -qr "native media" "sanitized media"
           (cd "native media" && sha256sum *.wav *.ppm) > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
@@ -102,12 +113,14 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror touch_test.cpp -o "owner package/touch-test.exe" -static
           g++ -std=c++17 -O2 -Wall -Wextra -Werror panel_test.cpp -o "owner package/panel-test.exe" -static
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "owner package" audio_owner_test.cpp -o "owner package/audio-owner-test.exe" -static
-          cp core.hpp strip.hpp touch.hpp panel.hpp audio_owner.hpp replay.cpp strip_test.cpp touch_test.cpp panel_test.cpp audio_owner_test.cpp windows.cpp README.md M2.md M3.md M4.md M5.md M5R.md M5R2.md M5R3.md "owner package/"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror register_test.cpp -o "owner package/register-test.exe" -static
+          cp core.hpp strip.hpp touch.hpp panel.hpp audio_owner.hpp replay.cpp strip_test.cpp touch_test.cpp panel_test.cpp audio_owner_test.cpp register_test.cpp register_default_test.cpp windows.cpp README.md M2.md M3.md M4.md M5.md M5R.md M5R2.md M5R3.md M6R.md "owner package/"
           g++ --version > "owner package/TOOLCHAIN.txt"
           objdump -p "owner package/Grimoire.exe" | grep 'DLL Name:' > "owner package/IMPORTS.txt"
           objdump -p "owner package/audio-owner-test.exe" | grep 'DLL Name:' > "owner package/AUDIO-OWNER-IMPORTS.txt"
           if grep -Ei 'DLL Name: (libgcc|libstdc\+\+|libwinpthread)' "owner package/IMPORTS.txt" "owner package/AUDIO-OWNER-IMPORTS.txt"; then exit 1; fi
           "owner package/replay.exe" "owner package/media"
+          "owner package/register-test.exe" "owner package/media"
           (cd "owner package" && sha256sum *.exe *.hpp *.cpp *.md SOURCE.txt P14-SOURCE.txt TOOLCHAIN.txt IMPORTS.txt AUDIO-OWNER-IMPORTS.txt media/* > SHA256SUMS.txt)
       - name: Archive and extract in spaced path
         shell: pwsh
@@ -122,6 +135,7 @@ jobs:
           cd "fresh extracted package"
           sha256sum -c SHA256SUMS.txt
           ./replay.exe "reproduced media"
+          ./register-test.exe "reproduced media"
           diff -qr media "reproduced media"
           ./strip-test.exe
           ./touch-test.exe
