@@ -45,8 +45,9 @@ static void import_text(){
     importedPages.store(imported.pages,std::memory_order_release);
     if(surface.c.play&&!surface.c.panic)++surface.c.restart_revision;
     publish();
+    invalidate_audio();
 }
-static void cancel(){held=false;surface.cancel();publish();}
+static void cancel(){held=false;surface.cancel();publish();invalidate_audio();}
 
 static void audio_thread(){
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=kRate;
