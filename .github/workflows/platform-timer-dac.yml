@@ -1,10 +1,11 @@
-name: PLATFORM P15 timer-DAC compile-only comparison
+name: PLATFORM P15R timer-DAC compile-only comparison
 on:
   pull_request:
     paths:
       - 'platform/dac-lifecycle/timer_lifecycle*'
       - 'platform/dac-lifecycle/esp32_timer_dac.hpp'
       - 'platform/dac-lifecycle/prepare_p15.py'
+      - 'platform/dac-lifecycle/audit_p15.py'
       - '.github/workflows/platform-timer-dac.yml'
   workflow_dispatch:
 permissions:
@@ -55,15 +56,8 @@ jobs:
           sha256sum "$elf" > target-receipts/elf.sha256
           objdump="$HOME/.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-objdump"
           "$objdump" -t "$elf" > target-receipts/symbols.txt
-          "$objdump" -d --disassemble=p15_sample_tick "$elf" > target-receipts/callback.txt
           "$objdump" -d -j .iram0.text "$elf" > target-receipts/iram-disassembly.txt
-          grep -E '\.iram0\.text.*[[:space:]]p15_sample_tick$' target-receipts/symbols.txt
-          grep -E '\.dram[[:alnum:]_.]*[[:space:]].*4sinkE$' target-receipts/symbols.txt
-          grep -F '<p15_sample_tick>:' target-receipts/callback.txt
-          if grep -E '[[:space:]]call(x)?[04812]+[[:space:]]' target-receipts/callback.txt; then
-            echo "Direct callback contains an out-of-line call; review required"
-            exit 1
-          fi
+          python platform/dac-lifecycle/audit_p15.py target-receipts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
