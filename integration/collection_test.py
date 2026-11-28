@@ -33,6 +33,12 @@ class CollectionTests(unittest.TestCase):
                 verify(bad, 'sum')
         self.assertEqual(verify(dict(files, sum=(sha(b'a') + ' a\n').encode()),
                                 'sum', single=True), 1)
+        dot = dict(files, sum=(sha(b'a') + ' *./a\n').encode())
+        self.assertEqual(verify(dot, 'sum', dot=True), 1)
+        with self.assertRaises(ValueError):
+            verify(dot, 'sum')
+        with self.assertRaises(ValueError):
+            verify(dict(dot, sum=dot['sum'] + files['sum']), 'sum', dot=True)
 
     def test_pinned_outer(self):
         with tempfile.TemporaryDirectory() as tmp:

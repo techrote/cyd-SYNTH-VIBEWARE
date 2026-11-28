@@ -75,6 +75,20 @@ class FetchTests(unittest.TestCase):
             acquire(self.pins, root, self.request)
             self.assertEqual(len(list(root.iterdir())), 7)
 
+    def test_eight_application_collection(self):
+        for i in (7, 8, 9):
+            data = f'archive {i}'.encode()
+            self.pins['apps'].append(dict(run=100+i, artifact=i, sha256=sha(data)))
+            self.responses[f'runs/{100+i}'] = dict(id=100+i, head_sha=self.head,
+                head_repository={'full_name': REPO}, status='completed', conclusion='success')
+            self.responses[f'artifacts/{i}'] = dict(id=i, expired=False, digest='sha256:'+sha(data),
+                workflow_run=dict(id=100+i, head_sha=self.head))
+            self.responses[f'artifacts/{i}/zip'] = data
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            acquire(self.pins, root, self.request)
+            self.assertEqual(len(list(root.iterdir())), 9)
+
     def test_corrupted_download(self):
         self.responses['artifacts/1/zip'] = b'wrong'
         with tempfile.TemporaryDirectory() as tmp:

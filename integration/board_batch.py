@@ -75,7 +75,7 @@ def main():
     parser.add_argument('--repo', type=Path, default=Path.cwd())
     parser.add_argument('--head', required=True)
     parser.add_argument('--tree', required=True)
-    parser.add_argument('--build', type=Path, metavar='NEW_EVIDENCE_DIRECTORY', help='explicitly compile all seven; omit for source/profile preflight only')
+    parser.add_argument('--build', type=Path, metavar='NEW_EVIDENCE_DIRECTORY', help='explicitly compile all nine; omit for source/profile preflight only')
     args = parser.parse_args()
     if any(not re.fullmatch('[0-9a-f]{40}', s) for s in (args.head, args.tree)):
         parser.error('exact full lowercase commit and tree required')
@@ -96,7 +96,7 @@ def main():
             out = args.build.resolve()
             out.mkdir(parents=True, exist_ok=False)
             build(source, scratch, out, profiles, args.head, args.tree)
-            (out / 'COMPLETE.txt').write_text('Seven compile/link profiles completed; physical HOLD. No installable images included.\n', encoding='ascii')
+            (out / 'COMPLETE.txt').write_text('Nine compile/link profiles completed; two digital-only frontpanels; physical HOLD. No installable images included.\n', encoding='ascii')
 
 
 if __name__ == '__main__':

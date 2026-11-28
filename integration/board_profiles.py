@@ -8,7 +8,11 @@ PROFILES = (
     ('instruments/fm1-ports/chronomorph', 'cyd-port-chrono', '7.1.3'),
     ('instruments/fm1-ports/ecophon', 'cyd-port-ecophon', '7.1.3'),
     ('instruments/fm1-ports/ecophon', 'cyd-port-ecophon-timer', '7.1.3'),
+    ('instruments/phosphor', 'cyd-phosphor-frontpanel', '7.1.3'),
+    ('instruments/fm1-ports/grimoire', 'cyd-grimoire-frontpanel', '7.1.3'),
 )
+
+DIGITAL_ONLY = frozenset(('cyd-phosphor-frontpanel', 'cyd-grimoire-frontpanel'))
 
 
 def plan(source):
@@ -31,5 +35,8 @@ def plan(source):
                     'framework': 'arduino', 'board_build.partitions': 'huge_app.csv'}
         if config['platformio']['default_envs'] != default or any(section.get(k) != v for k, v in expected.items()):
             raise ValueError('unexpected profile configuration: ' + profile)
-        result.append(dict(directory=directory, profile=profile, **expected))
+        entry = dict(directory=directory, profile=profile, **expected)
+        if profile in DIGITAL_ONLY:
+            entry['target_audio'] = 'digital-only; no analogue DAC backend'
+        result.append(entry)
     return result

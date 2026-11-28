@@ -74,13 +74,21 @@ def assemble(pins, directory, output):
         if receipt:
             require(outer[receipt].decode('ascii').strip().lower() == sha(inner), 'inner ZIP hash')
         files = read_zip(inner)
-        count = verify(files, pin['manifest'], pin.get('single', False))
+        count = verify(files, pin['manifest'], pin.get('single', False), dot=pin.get('dot', False))
         if 'SOURCE.txt' in files:
             require(files['SOURCE.txt'].decode('ascii').splitlines() == [head, tree], 'source identity')
         else:
             for key, value in [('source-commit.txt', head), ('source-tree.txt', tree)]:
                 require(files[key].decode('ascii').strip() == value, 'source identity')
         require(pin['exe'] in files, 'missing application executable')
+        if pin.get('target_audio') == 'digital-only':
+            require(files['P14-SOURCE.txt'].decode('ascii').splitlines() == [
+                'b7ad6410eca359603195634059cb2e9b2cabc4ec',
+                '0cc9887b6325cf79b414d5ef026c4c20946bfbf8',
+                'platform/dac-lifecycle/clock_sink.hpp'], 'P14 source receipt')
+            sink = files['clock_sink.hpp']
+            require(hashlib.sha1(b'blob %d\0' % len(sink) + sink).hexdigest() ==
+                    '0cc9887b6325cf79b414d5ef026c4c20946bfbf8', 'P14 source blob')
         for name, data in files.items():
             payload[f'{pin["name"]}/{name}'] = data
         receipts.append(dict(pin, inner_sha256=sha(inner), payload_checks=count))
@@ -102,7 +110,9 @@ def assemble(pins, directory, output):
         indent=2, sort_keys=True) + '\n').encode()
     payload['START.txt'] = ('AUTHOR-QUALIFIED PREVIEW - Draft/HOLD\nExtract once; launch the individual Windows applications below.\n'
         + '\n'.join(f'{p["name"]}/{p["exe"]}' for p in pins['apps'])
-        + '\nRead each application README before use. Board evidence is compile-only; no firmware or flash authorization.\n').encode()
+        + '\nRead each application README before use. Board evidence is compile-only; no firmware or flash authorization.\n'
+        + ('PHOSPHOR and Grimoire CYD profiles are digital-only frontpanels; no analogue audio backend.\n'
+           if any(p.get('target_audio') == 'digital-only' for p in pins['apps']) else '')).encode()
     payload['SHA256SUMS.txt'] = ''.join(f'{sha(b)}  {n}\n' for n, b in sorted(payload.items())).encode()
     with ZipFile(output, 'x', compression=ZIP_DEFLATED, compresslevel=6) as archive:
         for name, data in sorted(payload.items()):

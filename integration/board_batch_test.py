@@ -32,7 +32,10 @@ class BoardBatch(unittest.TestCase):
                         f.write('\n[env:cyd-port-ecophon-timer]\nextends = env:cyd-port-ecophon\nbuild_flags = ${env:cyd-port-ecophon.build_flags} -DECO_TIMER_DAC\n')
                     continue
                 target.write_text('[platformio]\ndefault_envs = ' + profile + '\n[env:' + profile + ']\nplatform = espressif32 @ ' + platform + '\nboard = esp32dev\nframework = arduino\nboard_build.partitions = huge_app.csv\n', encoding='utf-8')
-            self.assertEqual(len(plan(repo)), 7)
+            self.assertEqual(len(plan(repo)), 9)
+            digital = [p['profile'] for p in plan(repo) if 'target_audio' in p]
+            self.assertEqual(digital, ['cyd-phosphor-frontpanel', 'cyd-grimoire-frontpanel'])
+            target = repo / 'instruments/fm1-ports/ecophon/platformio.ini'
             valid_ini = target.read_text()
             for bad in (valid_ini + 'board = wrong-board\n',
                         valid_ini.replace('extends = env:cyd-port-ecophon', 'extends = env:unknown'),
@@ -54,6 +57,9 @@ class BoardBatch(unittest.TestCase):
             valid = subprocess.run(command + [tree], capture_output=True, text=True, check=True)
             self.assertIn('cyd-port-chrono', valid.stdout)
             self.assertIn('cyd-port-ecophon-timer', valid.stdout)
+            self.assertIn('cyd-phosphor-frontpanel', valid.stdout)
+            self.assertIn('cyd-grimoire-frontpanel', valid.stdout)
+            self.assertIn('digital-only', valid.stdout)
             self.assertIn('HOLD', valid.stdout)
             invalid = subprocess.run(command + ['0' * 40], capture_output=True, text=True)
             self.assertNotEqual(invalid.returncode, 0)
