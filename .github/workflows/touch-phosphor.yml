@@ -33,7 +33,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Cannot fetch P14 source" }
           $archive = Join-Path $env:RUNNER_TEMP 'phosphor-p14.zip'
           $extract = Join-Path $env:RUNNER_TEMP 'phosphor P14 source'
-          git archive --format=zip "--output=$archive" $pin platform/dac-lifecycle/clock_sink.hpp
+          # git archive applies working-tree newline conversion. Export LF bytes and keep the raw blob gate.
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip "--output=$archive" $pin platform/dac-lifecycle/clock_sink.hpp
           if ($LASTEXITCODE -ne 0) { throw "Cannot export P14 source" }
           Expand-Archive -LiteralPath $archive -DestinationPath $extract
           $header = Join-Path $extract 'platform/dac-lifecycle/clock_sink.hpp'
@@ -61,7 +62,7 @@ jobs:
           "$stage/desktop-test.exe"
           "$stage/board-test.exe"
           "$stage/audio-owner-test.exe"
-          cp core.hpp split.hpp replay.cpp split_test.cpp desktop_session.hpp desktop_test.cpp desktop.cpp board_session.hpp board_test.cpp audio_owner.hpp audio_owner_test.cpp README.md M2.md M3.md M4.md M5.md M5R.md platformio.ini "$stage/"
+          cp core.hpp split.hpp replay.cpp split_test.cpp desktop_session.hpp desktop_test.cpp desktop.cpp board_session.hpp board_test.cpp panel_work.hpp audio_owner.hpp audio_owner_test.cpp README.md M2.md M3.md M4.md M5.md M5R.md platformio.ini "$stage/"
           mkdir -p "$stage/target"
           cp target/main.cpp "$stage/target/"
           g++ --version > "$stage/TOOLCHAIN.txt"

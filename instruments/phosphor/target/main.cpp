@@ -1,5 +1,6 @@
 // Source-only CYD front panel. No DAC/I2S/amp configuration or output.
 #include "../board_session.hpp"
+#include "../panel_work.hpp"
 #include <Arduino.h>
 #include <SPI.h>
 #include <esp_timer.h>
@@ -22,13 +23,13 @@ Display lcd;
 SPIClass touchBus(VSPI);
 XPT2046_Touchscreen digitizer(33);
 phosphor::BoardSession session;
-constexpr int rows=4;
+phosphor::PanelWork panelWork;
+constexpr int rows=phosphor::PanelWork::rows;
 std::array<uint16_t,320*rows> pixels{};
 std::array<lgfx::rgb565_t,320*rows> transfer{};
 std::array<int16_t,128> pcm{};
 volatile uint32_t digitalWitness=0;
-uint64_t pollAt=0,frameAt=0;
-int scan=240;
+uint64_t pollAt=0;
 bool ready=false;
 int axis(int raw,int span){return std::clamp((raw-200)*span/3700,0,span-1);}
 void poll(uint64_t now){
@@ -38,16 +39,13 @@ void poll(uint64_t now){
  session.poll(valid,contact,axis(p.y,320),axis(4100-int(p.x),240),now);
 }
 void present(uint64_t now){
- if(scan==240){if(now-frameAt<66667)return;session.capture();scan=0;frameAt=now;}
- if(!session.strip(scan,rows,pixels.data())){ready=false;return;}
- for(unsigned i=0;i<pixels.size();++i)transfer[i]=pixels[i];
- lcd.pushImage(0,scan,320,rows,transfer.data());lcd.waitDMA();scan+=rows;
- if(scan==240){
-  lcd.setTextColor(0xffff,0x2945);
-  const char* names[]={"Ember","Glacial","Orchid","Verdure","Brass","After"};
-  for(int i=0;i<6;++i){lcd.setCursor((i*320+5)/6+2,5);lcd.print(names[i]);}
-  lcd.setCursor(4,225);lcd.print("Freeze");lcd.setCursor(124,225);lcd.print("Clear");lcd.setCursor(244,225);lcd.print("Panic");
- }
+ if(!panelWork.step(now,[]{session.capture();},[](int y,int n){
+  if(!session.strip(y,n,pixels.data()))return false;
+  for(unsigned i=0;i<pixels.size();++i)transfer[i]=pixels[i];
+  lcd.pushImage(0,y,320,n,transfer.data());lcd.waitDMA();return true;
+ },[](phosphor::PanelLabel label){
+  lcd.setTextColor(0xffff,0x2945);lcd.setCursor(label.x,label.y);lcd.print(label.text);
+ }))ready=false;
 }
 }
 void setup(){
