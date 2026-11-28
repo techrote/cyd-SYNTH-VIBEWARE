@@ -1,0 +1,143 @@
+name: TOUCH MEMBRANE
+on:
+  pull_request:
+    paths:
+      - 'instruments/membrane/**'
+      - '.github/workflows/touch-membrane.yml'
+permissions:
+  contents: read
+concurrency:
+  group: touch-membrane-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.event.pull_request.head.ref == 'touch/membrane-001'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 diffutils
+      - name: Exact source, native tests and Windows application
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          stage="$PWD/owner package"
+          mkdir -p "$stage/media" "$stage/notices"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=tar HEAD instruments/membrane | tar -xf - --strip-components=2 -C "$stage"
+          for f in core.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md; do
+            test "$(git hash-object --no-filters "$stage/$f")" = "$(git rev-parse "HEAD:instruments/membrane/$f")"
+          done
+          git rev-parse HEAD HEAD^{tree} > "$stage/SOURCE.txt"
+          cd "$stage"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror replay.cpp -o replay.exe -static
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror board_test.cpp -o board-test.exe -static
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I/ucrt64/include/SDL2 desktop.cpp -o MEMBRANE.exe -lSDL2 -static-libgcc -static-libstdc++
+          ./replay.exe media
+          ./board-test.exe
+          g++ --version > TOOLCHAIN.txt
+          pacman -Q mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 >> TOOLCHAIN.txt
+          queue=(MEMBRANE.exe replay.exe board-test.exe)
+          : > IMPORTS.txt
+          : > notices/PACKAGES.txt
+          for ((i=0;i<${#queue[@]};i++)); do
+            obj="${queue[i]}"
+            printf '%s\n' "$obj" >> IMPORTS.txt
+            objdump -p "$obj" | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r' > imports.tmp
+            cat imports.tmp >> IMPORTS.txt
+            while IFS= read -r dll; do
+              path=$(find /ucrt64/bin -maxdepth 1 -iname "$dll" -print -quit)
+              if [[ -n "$path" && ! -f "$dll" ]]; then
+                cp "$path" "$dll"
+                queue+=("$dll")
+                pkg=$(pacman -Qoq "$path")
+                pacman -Q "$pkg" >> notices/PACKAGES.txt
+                mkdir -p "notices/$pkg"
+                count=0
+                while IFS= read -r license; do
+                  if [[ -f "$license" ]]; then cp "$license" "notices/$pkg/"; count=$((count+1)); fi
+                done < <(pacman -Qlq "$pkg" | grep '/share/licenses/' || true)
+                test "$count" -gt 0
+              fi
+            done < imports.tmp
+          done
+          rm imports.tmp
+          test -f SDL2.dll
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - name: Archive and extract with spaces
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "owner package/*" -DestinationPath "MEMBRANE Windows.zip"
+          Expand-Archive -Path "MEMBRANE Windows.zip" -DestinationPath "extracted owner package"
+      - name: Verify extracted manifest and media
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cd "extracted owner package"
+          sha256sum -c SHA256SUMS.txt
+          mkdir -p "reproduced media"
+          ./replay.exe "reproduced media"
+          diff -qr media "reproduced media"
+          ./board-test.exe
+      - name: Extracted actual graphical smoke without compiler PATH
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Set-Location "extracted owner package"
+          & ".\board-test.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Board fixture failed" }
+          & ".\MEMBRANE.exe" --smoke
+          if ($LASTEXITCODE -ne 0) { throw "Graphical smoke failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: membrane-windows-owner-candidate
+          path: MEMBRANE Windows.zip
+          if-no-files-found: error
+  target:
+    if: github.event.pull_request.head.ref == 'touch/membrane-001'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: instruments/membrane
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fresh native tests and actual compile-only target
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          mkdir -p gcc-media clang-media target-receipts
+          git rev-parse HEAD HEAD^{tree} > target-receipts/source.txt
+          cp platformio.ini target-receipts/
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror replay.cpp -o replay-gcc
+          ./replay-gcc gcc-media | tee target-receipts/replay-gcc.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror board_test.cpp -o board-gcc
+          ./board-gcc | tee target-receipts/board-gcc.log
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all replay.cpp -o replay-clang
+          ./replay-clang clang-media | tee target-receipts/replay-clang.log
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all board_test.cpp -o board-clang
+          ./board-clang | tee target-receipts/board-clang.log
+          diff -qr gcc-media clang-media
+          python -m pip install platformio==6.1.18 intelhex==2.3.0
+          pio --version > target-receipts/toolchain.txt
+          pio run -e cyd-membrane-digital 2>&1 | tee target-receipts/build.log
+          pio pkg list > target-receipts/packages.txt
+          find .pio/libdeps -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) -print0 | sort -z | xargs -0 -r sha256sum > target-receipts/notice-hashes.txt
+          cp .pio/build/cyd-membrane-digital/firmware.map target-receipts/
+          sha256sum .pio/build/cyd-membrane-digital/firmware.elf > target-receipts/elf.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: membrane-target-receipts-no-firmware
+          path: instruments/membrane/target-receipts/
+          if-no-files-found: error
