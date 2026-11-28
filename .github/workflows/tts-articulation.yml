@@ -38,7 +38,7 @@ jobs:
       - name: Exact shared ClockSink pin
         uses: actions/checkout@v4
         with:
-          ref: 6623e3b4fd26513f7d516f513d024b397245818e
+          ref: d33fbb23e5297871c1e6a8a51c022a6ade453024
           path: platform-pin
       - name: Shared sample-clock compatibility
         run: |
@@ -147,22 +147,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Compile portable cores for classic ESP32 toolchain
+      - name: Exact shared PLATFORM P16 pin
+        uses: actions/checkout@v4
+        with:
+          ref: d33fbb23e5297871c1e6a8a51c022a6ade453024
+          path: platform-pin
+      - name: Compile CYD front-panel engineering profile
         run: |
           set -euo pipefail
           d=instruments/tts-articulation/target
           python -m pip install platformio==6.1.18
-          pio run -d "$d" -e cyd-tts-core-probe 2>&1 | tee target-build.log
+          pio run -d "$d" -e cyd-tts-frontpanel 2>&1 | tee target-build.log
           mkdir -p target-receipts
           pio pkg list -d "$d" > target-receipts/packages.txt
           cp target-build.log target-receipts/
-          cp "$d/.pio/build/cyd-tts-core-probe/firmware.elf" target-receipts/
-          cp "$d/.pio/build/cyd-tts-core-probe/firmware.map" target-receipts/
+          cp "$d/.pio/build/cyd-tts-frontpanel/firmware.elf" target-receipts/
+          cp "$d/.pio/build/cyd-tts-frontpanel/firmware.map" target-receipts/
           sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
-          echo "Compile-only portable-core probe. No audio/display/touch peripheral is owned; no installable BIN is published." > target-receipts/README.txt
+          {
+            echo "CYD touch/display front-panel engineering profile."
+            echo "Actual VOCALIS/PHONOGRID portable cores and exact PLATFORM P16 ClockSink consumer contract are compiled."
+            echo "No physical DAC/timer backend is started; no installable BIN is published."
+            echo "PLATFORM pin: d33fbb23e5297871c1e6a8a51c022a6ade453024"
+          } > target-receipts/README.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tts-articulation-esp32-core-receipts-no-bin
+          name: tts-articulation-cyd-frontpanel-receipts-no-bin
           path: target-receipts/
           if-no-files-found: warn
