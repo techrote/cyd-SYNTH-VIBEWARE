@@ -63,8 +63,8 @@ int main(){
     require(empty.outcome==ParseOutcome::Empty&&empty.phrase.count==0,"empty text must remain silent");
     const auto unsupported=parse_text_detailed("@@@",true);
     require(unsupported.outcome==ParseOutcome::UnsupportedCharacters&&unsupported.phrase.count==0,"unsupported text outcome");
-    const char foreign_text[]{char(0xc3),char(0xa9),0};
-    const auto foreign=parse_text_detailed(foreign_text,true);
+    const std::array<unsigned char,3> foreign_text{{0xc3u,0xa9u,0u}};
+    const auto foreign=parse_text_detailed(reinterpret_cast<const char*>(foreign_text.data()),true);
     require(foreign.outcome==ParseOutcome::UnsupportedLanguage&&foreign.phrase.count==0,"unsupported language outcome");
     const auto bad_phonetic=parse_phonetic_detailed("AA NOPE",false);
     require(bad_phonetic.outcome==ParseOutcome::InvalidPhonetic&&bad_phonetic.phrase.count==0,"invalid phonetic input outcome");
@@ -98,7 +98,7 @@ int main(){
     explicit_restart.render(onec,one,first.data(),first.size());
     require(explicit_restart.playback_state()==PlaybackState::Completed,"explicit restart setup completed");
     ++onec.restart_revision;
-    std::fill(again.begin(),again.end(),0);
+    std::fill(again.begin(),again.end(),std::int16_t(0));
     explicit_restart.render(onec,one,again.data(),again.size());
     require(!all_zero(again),"explicit restart revision restarts without stop cycle");
 
