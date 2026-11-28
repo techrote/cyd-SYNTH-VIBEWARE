@@ -11,7 +11,8 @@ static bool pushButton(Uint32 type,int x,int y){
 }
 static bool pushMotion(int x,int y){SDL_Event e{};e.type=SDL_MOUSEMOTION;e.motion.state=SDL_BUTTON_LMASK;e.motion.x=x;e.motion.y=y;return SDL_PushEvent(&e)==1;}
 int main(int argc,char** argv){
- const bool smoke=argc==2&&std::string(argv[1])=="--smoke";
+ const bool rubSmoke=argc==2&&std::string(argv[1])=="--rub-smoke";
+ const bool smoke=rubSmoke||(argc==2&&std::string(argv[1])=="--smoke");
  SDL_SetMainReady();if(smoke)SDL_setenv("SDL_AUDIODRIVER","dummy",1);
  if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_AUDIO|SDL_INIT_TIMER)!=0){std::cerr<<SDL_GetError()<<'\n';return 1;}
  SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"0");
@@ -28,7 +29,7 @@ int main(int argc,char** argv){
  auto clear=[&](){engine.panic();SDL_ClearQueuedAudio(audio);};
  auto point=[&](int x,int y){const int px=x/2,py=y/2;if(x<0||y<0){engine.touch(false,true,0,0);return;}engine.touch(true,true,px,py);if(py<20||py>=height-20)SDL_ClearQueuedAudio(audio);};
  while(running){
-  if(smoke){if(loops==0)failed|=!pushButton(SDL_MOUSEBUTTONUP,160,140)||!pushButton(SDL_MOUSEBUTTONDOWN,160,140);if(loops==25)failed|=!pushMotion(400,220);if(loops==45)failed|=!pushButton(SDL_MOUSEBUTTONUP,400,220);if(loops==65)failed|=!pushButton(SDL_MOUSEBUTTONDOWN,400,460);if(loops==66)failed|=!pushButton(SDL_MOUSEBUTTONUP,400,460);if(loops==100)running=false;}
+  if(smoke){if(loops==0){failed|=!pushButton(SDL_MOUSEBUTTONUP,160,140);if(rubSmoke)failed|=!pushButton(SDL_MOUSEBUTTONDOWN,52,20)||!pushButton(SDL_MOUSEBUTTONUP,52,20);failed|=!pushButton(SDL_MOUSEBUTTONDOWN,160,140);}if(loops==25)failed|=!pushMotion(400,220);if(loops==45)failed|=!pushButton(SDL_MOUSEBUTTONUP,400,220);if(loops==65)failed|=!pushButton(SDL_MOUSEBUTTONDOWN,400,460);if(loops==66)failed|=!pushButton(SDL_MOUSEBUTTONUP,400,460);if(loops==100)running=false;}
   SDL_Event e{};while(SDL_PollEvent(&e)){
    if(e.type==SDL_QUIT)running=false;
    if(e.type==SDL_KEYDOWN){if(e.key.keysym.sym==SDLK_q)running=false;if(e.key.keysym.sym==SDLK_ESCAPE){clear();down=false;}}
@@ -46,15 +47,15 @@ int main(int argc,char** argv){
   if(!started){SDL_PauseAudioDevice(audio,0);started=true;}
   const Uint32 now=SDL_GetTicks();const bool witness=smoke&&(loops==10||loops==90);
   if(now-lastFrame>=16||witness){lastFrame=now;const auto s=engine.snapshot();panel.capture(s);for(int y=0;y<height;++y)if(!panel.row(y,frame.data()+y*width))failed=true;
-   if(s.scene!=shown){shown=s.scene;const std::string title=std::string("MEMBRANE | ")+materials[shown].name+" | top: Skin Bronze Glass Wood Silk Tension | red / Esc: panic | Q: quit";SDL_SetWindowTitle(window,title.c_str());}
+   if(s.scene*2+int(s.rub)!=shown){shown=s.scene*2+int(s.rub);const std::string title=std::string("MEMBRANE | ")+materials[s.scene].name+(s.rub?" RUB":" STRIKE")+" | tap selected material to toggle | red / Esc: panic | Q: quit";SDL_SetWindowTitle(window,title.c_str());}
    if(SDL_UpdateTexture(texture,nullptr,frame.data(),width*2)!=0||SDL_RenderClear(renderer)!=0||SDL_RenderCopy(renderer,texture,nullptr,nullptr)!=0){failed=true;running=false;}
-   if(witness){if(SDL_RenderReadPixels(renderer,nullptr,SDL_PIXELFORMAT_RGB565,readback.data(),width*4)!=0)failed=true;uint64_t h=1469598103934665603ull;for(auto c:readback){h^=c;h*=1099511628211ull;}if(loops==10)activeHash=h;else quietHash=h;}
+   if(witness){if(s.rub!=rubSmoke)failed=true;if(SDL_RenderReadPixels(renderer,nullptr,SDL_PIXELFORMAT_RGB565,readback.data(),width*4)!=0)failed=true;uint64_t h=1469598103934665603ull;for(auto c:readback){h^=c;h*=1099511628211ull;}if(loops==10)activeHash=h;else quietHash=h;}
    SDL_RenderPresent(renderer);++frames;
   }
   if(failed)running=false;
   ++loops;SDL_Delay(2);
  }
  clear();engine.render(pcm.data(),pcm.size());for(auto s:pcm)if(s)failed=true;
- if(smoke){std::cout<<"graphical frames="<<frames<<" nonzero_pcm="<<nonzero<<" post_panic_nonzero="<<afterPanic<<" active_hash="<<activeHash<<" quiet_hash="<<quietHash<<" empty_queue_observations="<<empty<<'\n';if(frames<2||nonzero<100||afterPanic||!activeHash||!quietHash||activeHash==quietHash)failed=true;}
+ if(smoke){std::cout<<"graphical rub="<<rubSmoke<<" frames="<<frames<<" nonzero_pcm="<<nonzero<<" post_panic_nonzero="<<afterPanic<<" active_hash="<<activeHash<<" quiet_hash="<<quietHash<<" empty_queue_observations="<<empty<<'\n';if(frames<2||nonzero<100||afterPanic||!activeHash||!quietHash||activeHash==quietHash)failed=true;}
  return finish(failed?3:0);
 }

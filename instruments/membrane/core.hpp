@@ -15,11 +15,17 @@ inline constexpr std::array<Material,6> materials{{
  {"Silk",65,.60f,.56f,.27f,.36f},{"Tension",205,.28f,2.0f,.39f,.33f}
 }};
 struct Mode { float x=0,y=0,c=1,s=0,pickup=0; };
-struct Snapshot { std::array<float,modes> displacement{}; int px=0,py=0,scene=0; bool contact=false; };
+struct Snapshot { std::array<float,modes> displacement{}; int px=0,py=0,scene=0; bool contact=false, rub=false; };
 class Engine {
  std::array<Mode,modes> bank_{};
  int scene_=0,px_=0,py_=0; bool contact_=false, armed_=true;
  unsigned lease_=0, refractory_=0;
+ bool rub_=false; uint32_t noise_=0x6d2b79f5u;
+ std::array<float,modes> rubShape_{};
+ void shape(int px,int py){
+  const float u=float(px)/float(width-1),v=float(py-20)/float(height-41);
+  for(int i=0;i<modes;++i)rubShape_[i]=std::sin(pi*(i/4+1)*u)*std::sin(pi*(i%4+1)*v);
+ }
  void strike(int px,int py,float strength){
   const float u=float(px)/float(width-1),v=float(py-20)/float(height-41);
   for(int i=0;i<modes;++i){
@@ -31,10 +37,10 @@ class Engine {
  }
 public:
  Engine(){select(0);}
- void panic(){for(auto& q:bank_)q.x=q.y=0;contact_=false;armed_=false;lease_=refractory_=0;}
+ void panic(){for(auto& q:bank_)q.x=q.y=0;contact_=false;armed_=false;lease_=refractory_=0;noise_=0x6d2b79f5u;}
  void select(unsigned scene){
   if(scene>=materials.size())return;
-  panic();scene_=int(scene);const auto& p=materials[scene];
+  panic();rub_=false;scene_=int(scene);const auto& p=materials[scene];
   for(int i=0;i<modes;++i){
    const int m=i/4+1,n=i%4+1;
    const float f=p.hz*std::sqrt((m*m+p.aspect*p.aspect*n*n)/(1+p.aspect*p.aspect));
@@ -49,9 +55,18 @@ public:
   if(!down){contact_=false;armed_=true;lease_=0;return;}
   if(x<0||x>=width||y<0||y>=height){contact_=false;armed_=false;lease_=0;return;}
   if(!armed_)return;
-  if(y<20){select(unsigned(x)*materials.size()/width);return;}
+  if(y<20){
+   const unsigned next=unsigned(x)*materials.size()/width;
+   const bool rub=next==unsigned(scene_)&&!rub_;
+   select(next);rub_=rub;return;
+  }
   if(y>=height-20){panic();return;}
   lease_=rate/8;
+  if(rub_){
+   if(!contact_){strike(x,y,.12f);shape(x,y);}
+   else if(x!=px_||y!=py_)shape(x,y);
+   contact_=true;px_=x;py_=y;return;
+  }
   if(!contact_){strike(x,y,.22f);contact_=true;refractory_=rate/125;}
   else if(!refractory_){
    const int d=std::abs(x-px_)+std::abs(y-py_);
@@ -64,6 +79,12 @@ public:
   if(lease_&&!--lease_){contact_=false;armed_=false;}
   if(refractory_)--refractory_;
   float sum=0;
+  if(rub_&&contact_){
+   // Deterministic friction-like excitation, cached spatial coupling, bounded state.
+   noise_^=noise_<<13;noise_^=noise_>>17;noise_^=noise_<<5;
+   const float force=.0025f*(int(noise_&0xffffu)-32768)/32768.f;
+   for(int i=0;i<modes;++i)bank_[i].y=std::clamp(bank_[i].y+force*rubShape_[i],-.75f,.75f);
+  }
   for(auto& q:bank_){
    const float x=q.c*q.x-q.s*q.y,y=q.s*q.x+q.c*q.y;
    q.x=std::fabs(x)<1e-18f?0:x;q.y=std::fabs(y)<1e-18f?0:y;
@@ -73,7 +94,7 @@ public:
   return int16_t(std::clamp(sum*.16f,-.72f,.72f)*32767.f);
  }
  void render(int16_t* out,unsigned count){for(unsigned i=0;i<count;++i)out[i]=sample();}
- Snapshot snapshot()const{Snapshot s;for(int i=0;i<modes;++i)s.displacement[i]=bank_[i].x;s.px=px_;s.py=py_;s.scene=scene_;s.contact=contact_;return s;}
+ Snapshot snapshot()const{Snapshot s;for(int i=0;i<modes;++i)s.displacement[i]=bank_[i].x;s.px=px_;s.py=py_;s.scene=scene_;s.contact=contact_;s.rub=rub_;return s;}
 };
 // 40x25 signed displacement grid from the same modes as audio; immutable per frame.
 // Each display row expands the coarse grid without a full RGB565 framebuffer.
@@ -90,7 +111,7 @@ public:
   if(y<0||y>=height||!out)return false;
   for(int x=0;x<width;++x){
    uint16_t c;
-   if(y<20){const int p=x*6/width;c=p==state_.scene?0x6fba:0x2104;if(x==((p*width+5)/6))c=0xffff;}
+   if(y<20){const int p=x*6/width;c=p==state_.scene?(state_.rub?0x07ff:0x6fba):0x2104;if(x==((p*width+5)/6))c=0xffff;}
    else if(y>=height-20)c=0x7800;
    else {const int h=field_[(y-20)*25/(height-40)*40+x*40/width];const unsigned a=unsigned(std::abs(h));c=uint16_t(h>=0?((a/5)<<11)|((a/3)<<5)|4:((a/12)<<11)|((a/4)<<5)|(a/5));
     if(state_.contact&&std::abs(x-state_.px)+std::abs(y-state_.py)<6)c=0xffff;}

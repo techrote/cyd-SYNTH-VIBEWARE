@@ -5,9 +5,9 @@ Draft/HOLD, issue #28. Original TOUCH instrument; not an FM-1 port or a full fin
 ## Controls
 
 - Tap or drag inside the central membrane, changing location and gesture displacement to excite different modes. Lift to let the surface ring out.
-- Top six cells, left to right: Skin (95 Hz), Bronze (145 Hz), Glass (260 Hz), Wood (118 Hz), Silk (65 Hz), Tension (205 Hz). Selecting a material clears the previous surface; lift before playing it.
+- Top six cells, left to right: Skin (95 Hz), Bronze (145 Hz), Glass (260 Hz), Wood (118 Hz), Silk (65 Hz), Tension (205 Hz). Selecting a different material clears the previous surface and selects STRIKE; lift before playing it. Tap the already-selected material to toggle RUB/STRIKE. Cyan selection means RUB: hold or drag to sustain resonant friction-like excitation, lift to stop the excitation and let the resonances decay. The desktop title states the active mode.
 - Bottom red strip or Escape is panic. On desktop Q quits. Focus loss clears the desktop audio queue and panics; a valid release is required before a new strike. Single contact only, no pressure or multitouch assumption.
-- Native SDL candidate window uses 2× nearest-neighbour 320×240 geometry. Dummy-audio smoke uses synthetic SDL mouse events, actual renderer readback and real core PCM; no speaker or physical touch claim.
+- Native SDL candidate window uses 2× nearest-neighbour 320×240 geometry. Dummy-audio smoke (--smoke and --rub-smoke) uses synthetic SDL mouse events, actual renderer readback and real core PCM; no speaker or physical touch claim.
 - Target is digital-only: LCD/touch and PCM calculation, no GPIO26/DAC/I2S/amp activation. Do not flash or install. Physical board ID/calibration/backup and independent qualification remain separate owner gates.
 
 ## Reproduce local author tests
@@ -40,3 +40,7 @@ SDL2 runtime present locally, development headers unavailable; direct retrieval 
 Original implementation: no code from external reference repositories adopted. Read-only Diviner main 7b1b37eec6ac126f334a0b008d91135071ea60fa (platformio.ini, hal_cyd.cpp), Diviner #8 candidate 52f96340bc9ce9821ee26516149c056186472abe and #8 physical evidence on programme issue 8; hardware candidate constants independently expressed, not proof of this board revision. CYD-MHAC #2 6db2b302034d4253d7f1f115de7e41b923560449 audio-021 modal-cost and #4 dbbb9eec2ce71efdd526be5c68db5590abe91e1f visual-001 reviewed as design/measurement inspiration only. No upstream writes or asserted external reuse rights. Same-repo PHOSPHOR 287e1054f89fc62c01c8645ee051a7de92a57d34 confirmed candidate GPIO, calibration/orientation, pinned toolchain and bounded strip pattern; new target adapter independently expressed. External library use limited to declared SDL2/LovyanGFX/XPT2046 dependencies; inspect/retain actual resolved package notices and rights before distribution. No repository-wide license asserted.
 
 Next: close exact-head hosted Windows and target gates, correct actual failures, then independent QA. PHOSPHOR remains separate active HOLD while PLATFORM #16 resolves actual audio driver detach and transitive ISR safety. No third TOUCH WIP or hardware audio adoption before those gates.
+
+## M2 successor
+
+See [M2.md](M2.md) for the optional sustained-contact instrument, exact M1R author qualification pin, native comparisons and new qualification limits. The original six STRIKE specimens are retained; six Rub- WAVs and six Rub- PPMs add stationary hold, moving contact and release examples. No pressure, multitouch, hardware audio or install approval is implied.

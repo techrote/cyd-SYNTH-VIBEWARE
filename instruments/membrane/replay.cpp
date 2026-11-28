@@ -47,4 +47,25 @@ int main(int argc,char** argv){
  // Repeated maximum-rate gesture changes, followed by decay to silence and panic.
  e.select(1);e.touch(true,false,0,0);for(int i=0;i<rate*30;++i){if(i%192==0)e.touch(true,true,20+(i/192*71)%280,30+(i/192*43)%180);assert(std::abs(int(e.sample()))<=23592);}e.panic();assert(e.sample()==0);
  std::cout<<"PASS scenes="<<signatures.size()<<" pcm_exact="<<compared<<" checked_pixels="<<pixels<<" location_diff="<<diff<<" engine_bytes="<<sizeof(Engine)<<" panel_bytes="<<sizeof(Panel)<<'\n';
+ // Sustained friction mode: exact block partition, meaningful late excitation and spatial variation.
+ std::set<uint64_t> rubSignatures;unsigned rubCount=0;
+ for(unsigned scene=0;scene<materials.size();++scene){
+  Engine a,b,c;for(auto* q:{&a,&b,&c}){q->select(scene);q->touch(true,false,0,0);q->touch(true,true,int((2*scene+1)*width/12),10);assert(q->snapshot().rub);q->touch(true,false,0,0);}
+  std::vector<int16_t> sound(rate*4),split(rate*4);Snapshot witness{};int peak=0;uint64_t stationary=0,energy=0,tail=0;unsigned spatial=0;
+  for(unsigned pos=0;pos<sound.size();pos+=120){
+   const unsigned k=pos/120;const bool down=k<600;const int x=k<400?100:100+int((k-400)*7%180),y=110;
+   a.touch(true,down,x,y);b.touch(true,down,x,y);c.touch(true,down,170,145);
+   a.render(sound.data()+pos,120);b.render(split.data()+pos,17);b.render(split.data()+pos+17,103);
+   for(unsigned j=0;j<120;++j){const int v=sound[pos+j];peak=std::max(peak,std::abs(v));spatial+=v!=c.sample();if(k>=200&&k<400)stationary+=uint64_t(v*v);if(k>=400&&k<600)energy+=uint64_t(v*v);if(k>=750)tail+=uint64_t(v*v);}
+   if(k==550)witness=a.snapshot();
+  }
+  assert(sound==split&&peak>100&&peak<=23592&&stationary>24000&&energy>24000&&energy>4*tail&&spatial>10000);assert(rubSignatures.insert(hash(sound)).second);rubCount+=sound.size();
+  assert(witness.rub&&witness.contact);Panel p;p.capture(witness);std::array<uint16_t,width> row{};assert(p.row(5,row.data()));assert(row[(2*scene+1)*width/12]==0x07ff);
+  wav(dir+"/Rub-"+materials[scene].name+".wav",sound);ppm(dir+"/Rub-"+materials[scene].name+".ppm",witness);
+  a.touch(true,true,100,110);for(int i=0;i<rate/8;++i)a.sample();assert(!a.snapshot().contact);a.touch(true,true,110,120);assert(!a.snapshot().contact);
+  a.touch(true,false,0,0);a.touch(true,true,110,120);assert(a.snapshot().contact);a.touch(false,true,110,120);assert(!a.snapshot().contact);a.touch(true,true,110,120);assert(!a.snapshot().contact);
+  a.panic();for(int i=0;i<rate;++i)assert(a.sample()==0);a.touch(true,false,0,0);a.touch(true,true,int((2*scene+1)*width/12),10);assert(!a.snapshot().rub&&!a.snapshot().contact);
+  std::cout<<"Rub-"<<materials[scene].name<<" peak="<<peak<<" stationary_energy="<<stationary<<" sustained_energy="<<energy<<" tail_energy="<<tail<<" spatial_diff="<<spatial<<'\n';
+ }
+ std::cout<<"PASS rub_scenes="<<rubSignatures.size()<<" rub_pcm_exact="<<rubCount<<'\n';
 }

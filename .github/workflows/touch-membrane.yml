@@ -95,6 +95,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Board fixture failed" }
           & ".\MEMBRANE.exe" --smoke
           if ($LASTEXITCODE -ne 0) { throw "Graphical smoke failed" }
+          & ".\MEMBRANE.exe" --rub-smoke
+          if ($LASTEXITCODE -ne 0) { throw "Rub graphical smoke failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: membrane-windows-owner-candidate
