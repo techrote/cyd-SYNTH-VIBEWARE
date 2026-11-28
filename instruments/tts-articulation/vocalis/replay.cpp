@@ -51,6 +51,28 @@ int main(int argc,char** argv){
     Control panic=s.c;panic.panic=true;panic.autoplay=false;panic.gate=false;
     std::vector<std::int16_t> muted(511,123);e.render(panic,phrase,muted.data(),muted.size());require(all_zero(muted),"panic not immediately silent");
 
+    const auto empty=parse_text_detailed("",true);
+    require(empty.outcome==ParseOutcome::Empty&&empty.phrase.count==0,"empty text must not synthesize a vowel");
+
+    Control auto_control=s.c;auto_control.panic=false;auto_control.autoplay=true;auto_control.gate=true;auto_control.phrase_loop=false;
+    const auto phrase_a=parse_text("alpha voice");
+    const auto phrase_b=parse_text("zoo wave");
+    Engine replaced,fresh_phrase;
+    std::array<std::int16_t,17> prefix{};replaced.render(auto_control,phrase_a,prefix.data(),prefix.size());
+    std::array<std::int16_t,256> changed{},reference{};
+    replaced.render(auto_control,phrase_b,changed.data(),changed.size());
+    fresh_phrase.render(auto_control,phrase_b,reference.data(),reference.size());
+    require(changed==reference,"phrase replacement must reset stale articulation state");
+
+    Engine interrupted,fresh_restart;
+    std::array<std::int16_t,19> dirty{};interrupted.render(auto_control,phrase_a,dirty.data(),dirty.size());
+    Control inhibit=auto_control;inhibit.panic=true;std::array<std::int16_t,41> killed{};
+    interrupted.render(inhibit,phrase_a,killed.data(),killed.size());require(all_zero(killed),"panic interruption silent");
+    std::array<std::int16_t,256> restarted{},fresh_audio{};
+    interrupted.render(auto_control,phrase_a,restarted.data(),restarted.size());
+    fresh_restart.render(auto_control,phrase_a,fresh_audio.data(),fresh_audio.size());
+    require(restarted==fresh_audio,"panic restart must begin from clean speech state");
+
     Surface g;
     g.touch(true,90,220);g.touch(false,0,0);
     g.touch(true,80,90);
