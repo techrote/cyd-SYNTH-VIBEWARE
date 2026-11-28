@@ -262,11 +262,20 @@ public:
             const auto& from=phone_def(previous_phone_);
             const auto& target=phone_def(token.phone);
             float tf1=target.f1,tf2=target.f2;
-            if(token.phone==Phone::AY) {
+            if(token.phone==Phone::EY) {
+                const auto& a=phone_def(Phone::EH);const auto& b=phone_def(Phone::EE);
+                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+            } else if(token.phone==Phone::AY) {
                 const auto& a=phone_def(Phone::AE);const auto& b=phone_def(Phone::IH);
                 tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
             } else if(token.phone==Phone::OW) {
                 const auto& a=phone_def(Phone::AA);const auto& b=phone_def(Phone::OO);
+                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+            } else if(token.phone==Phone::OY) {
+                const auto& a=phone_def(Phone::OO);const auto& b=phone_def(Phone::IH);
+                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+            } else if(token.phone==Phone::AW) {
+                const auto& a=phone_def(Phone::AA);const auto& b=phone_def(Phone::WW);
                 tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
             }
             const float coart=std::clamp(progress/0.28f,0.0f,1.0f);
