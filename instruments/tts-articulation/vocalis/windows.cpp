@@ -159,7 +159,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
 int main(int argc,char** argv){
     if(argc>1&&std::strcmp(argv[1],"--smoke")==0)smoke=true;
     else if(argc>1&&std::strcmp(argv[1],"--waveout-smoke")==0){smoke=true;waveoutSmoke=true;}
-    std::strcpy(textbuf.data(),"hello cyber sand");textlen=std::strlen(textbuf.data());publish_phrase();publish();
+    std::snprintf(textbuf.data(),textbuf.size(),"%s","hello cyber sand");textlen=static_cast<unsigned>(std::strlen(textbuf.data()));publish_phrase();publish();
     WNDCLASSA wc{};wc.lpfnWndProc=wnd;wc.hInstance=GetModuleHandleA(nullptr);wc.lpszClassName="VocalisWindow";wc.hCursor=LoadCursor(nullptr,IDC_CROSS);
     if(!RegisterClassA(&wc))return 1;
     HWND h=CreateWindowA(wc.lpszClassName,"VOCALIS",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,660,520,nullptr,nullptr,wc.hInstance,nullptr);
