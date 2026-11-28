@@ -1,4 +1,4 @@
-name: PLATFORM P16 timer-DAC and portable consumer qualification
+name: PLATFORM P17 timer-DAC and portable consumer qualification
 on:
   pull_request:
     paths:
@@ -6,6 +6,7 @@ on:
       - 'platform/dac-lifecycle/clock_sink.hpp'
       - 'platform/dac-lifecycle/msvc/**'
       - 'platform/dac-lifecycle/esp32_timer_dac.hpp'
+      - 'platform/dac-lifecycle/direct_irq_test.cpp'
       - 'platform/dac-lifecycle/prepare_p15.py'
       - 'platform/dac-lifecycle/audit_p15.py'
       - '.github/workflows/platform-timer-dac.yml'
@@ -35,6 +36,12 @@ jobs:
           ./lifecycle
           clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all "$d/timer_lifecycle_test.cpp" -o lifecycle-san
           ./lifecycle-san
+          mkdir -p irq-mock/driver irq-mock/soc
+          touch irq-mock/{Arduino.h,esp_intr_alloc.h,esp_pm.h,driver/dac.h,driver/timer.h,soc/rtc_io_reg.h,soc/soc.h}
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq
+          ./direct-irq
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq-san
+          ./direct-irq-san
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$d" consumer/instruments/fm1-ports/grimoire/audio_owner_test.cpp -o owner
           ./owner
           python "$d/prepare_p15.py" consumer
@@ -59,11 +66,11 @@ jobs:
           objdump="$HOME/.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-objdump"
           "$objdump" -t "$elf" > target-receipts/symbols.txt
           "$objdump" -d -j .iram0.text "$elf" > target-receipts/iram-disassembly.txt
-          python platform/dac-lifecycle/audit_p15.py target-receipts
+          python platform/dac-lifecycle/audit_p15.py target-receipts --direct-handler
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: platform-p15-target-receipts-no-firmware
+          name: platform-p17-target-receipts-no-firmware
           path: target-receipts/
           if-no-files-found: warn
   msvc:

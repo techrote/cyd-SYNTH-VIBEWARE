@@ -56,7 +56,7 @@ def literal(disassembly, address):
     return int.from_bytes(bytes.fromhex(matches[0]), 'little')
 
 
-def audit(table, disassembly):
+def audit(table, disassembly, direct=False):
     require(re.findall(r'^Disassembly of section (.*):$', disassembly, re.M) == ['.iram0.text'],
             'expected complete IRAM section only')
     name = 'p15_sample_tick'
@@ -76,9 +76,16 @@ def audit(table, disassembly):
             require(m is not None, 'unresolved callback literal')
             literals.add(literal(disassembly, int(m[1], 16)))
     require(literals == {0x3ff48488, 0xf807ffff}, 'unexpected GPIO26 register/mask literals')
-    wrapper = instructions(disassembly, 'timer_isr_default', symbol(table, 'timer_isr_default', 'F', '.iram0.text'))
+    wrapper_name = 'p17_timer_irq' if direct else 'timer_isr_default'
+    wrapper = instructions(disassembly, wrapper_name, symbol(table, wrapper_name, 'F', '.iram0.text'))
+    wrapper_starts = {a for a, op, _, _ in wrapper if op != '.byte'}
     calls = []
     for _, op, args, _ in wrapper:
+        if direct:
+            require(not op.startswith(('callx', 'jx', 'ill', 'loop')), 'unexpected direct handler opcode: ' + op)
+            if op.startswith('b') or op == 'j':
+                m = re.search(r'\b([0-9a-f]{8})\s+<', args)
+                require(m is not None and int(m[1], 16) in wrapper_starts, 'direct handler branch escapes code or enters data')
         if op.startswith('callx'):
             calls.append('indirect ' + args)
         elif op.startswith('call'):
@@ -88,6 +95,11 @@ def audit(table, disassembly):
             require(target[0] == int(m[1], 16), 'wrapper call address mismatch')
             calls.append(m[2])
     require(calls, 'wrapper calls missing')
+    if direct:
+        require(set(calls) == {'timer_spinlock_take', 'timer_group_get_intr_status_in_isr',
+                               'timer_group_clr_intr_status_in_isr', 'p15_sample_tick',
+                               'timer_group_enable_alarm_in_isr', 'timer_spinlock_give'},
+                'unexpected direct handler call targets')
     summary = (f'Direct callback PASS: {span[1]-span[0]} bytes, {len(code)} decoded rows, '
                f'zero call/jx; sink {sink[0]:08x}, 540 bytes; DAC literals verified.\n'
                f'Wrapper first-level targets: {", ".join(calls)}\n'
@@ -95,7 +107,7 @@ def audit(table, disassembly):
     return summary, f'{span[0]:08x} <{name}>:\n' + '\n'.join(row[3] for row in code)+'\n', '\n'.join(row[3] for row in wrapper)+'\n'
 
 
-def negative_controls(table, disassembly):
+def negative_controls(table, disassembly, direct=False):
     span = symbol(table, 'p15_sample_tick', 'F', '.iram0.text')
     code = instructions(disassembly, 'p15_sample_tick', span)
     label = f'{span[0]:08x} <p15_sample_tick>:'
@@ -111,7 +123,7 @@ def negative_controls(table, disassembly):
     ]
     for i, (bad_table, bad_disassembly) in enumerate(controls, 1):
         try:
-            audit(bad_table, bad_disassembly)
+            audit(bad_table, bad_disassembly, direct)
         except AuditError:
             continue
         raise AuditError(f'negative control {i} accepted')
@@ -121,11 +133,12 @@ def negative_controls(table, disassembly):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('receipts', type=Path)
+    parser.add_argument('--direct-handler', action='store_true')
     args = parser.parse_args()
     table = (args.receipts/'symbols.txt').read_text()
     disassembly = (args.receipts/'iram-disassembly.txt').read_text()
-    summary, callback, wrapper = audit(table, disassembly)
-    count = negative_controls(table, disassembly)
+    summary, callback, wrapper = audit(table, disassembly, args.direct_handler)
+    count = negative_controls(table, disassembly, args.direct_handler)
     summary += f'Negative controls rejected: {count}/{count}\n'
     (args.receipts/'callback.txt').write_text(callback)
     (args.receipts/'timer-wrapper.txt').write_text(wrapper)
