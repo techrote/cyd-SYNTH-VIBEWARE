@@ -21,11 +21,13 @@ jobs:
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 diffutils
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 diffutils git
       - name: Exact source, native tests and Windows application
         shell: msys2 {0}
         run: |
           set -euo pipefail
+          # MSYS2 has an isolated PATH; install its Git rather than relying on checkout's host Git.
+          command -v git
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
           stage="$PWD/owner package"
           mkdir -p "$stage/media" "$stage/notices"
