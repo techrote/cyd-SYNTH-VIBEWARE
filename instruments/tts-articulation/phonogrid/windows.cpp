@@ -40,6 +40,7 @@ static void import_text(){
     inputOutcome.store(unsigned(parsed.outcome),std::memory_order_release);
     importedCount.store(imported.accepted,std::memory_order_release);
     importedPages.store(imported.pages,std::memory_order_release);
+    if(surface.c.play&&!surface.c.panic)++surface.c.restart_revision;
     publish();
 }
 static void cancel(){held=false;surface.cancel();publish();}
