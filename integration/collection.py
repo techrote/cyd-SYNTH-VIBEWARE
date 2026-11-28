@@ -18,13 +18,15 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def read_zip(data):
+def read_zip(data, *, phosphor_outer=False):
     files, seen = {}, {}
     with ZipFile(io.BytesIO(data)) as archive:
         for info in archive.infolist():
             name = info.filename.rstrip('/')
             parts = name.split('/')
-            require(all(re.fullmatch(r'[A-Za-z0-9_.-]+', p) and p not in ('.', '..')
+            # The pinned PHOSPHOR wrapper is read in memory, never extracted.
+            wrapper = phosphor_outer and info.filename == 'PHOSPHOR Windows.zip'
+            require(wrapper or all(re.fullmatch(r'[A-Za-z0-9_.-]+', p) and p not in ('.', '..')
                         and not p.endswith('.') and not re.fullmatch(
                             r'(?i)(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\..*)?', p)
                         for p in parts), f'unsafe ZIP path: {name}')
@@ -60,7 +62,7 @@ def verify(files, manifest, single=False, dot=False):
 def load_outer(directory, pin):
     data = (directory / f'github-actions-artifact-{pin["artifact"]}.zip').read_bytes()
     require(sha(data) == pin['sha256'], f'outer digest mismatch: {pin["artifact"]}')
-    return read_zip(data)
+    return read_zip(data, phosphor_outer=pin.get('zip') == 'PHOSPHOR Windows.zip')
 
 
 def assemble(pins, directory, output):

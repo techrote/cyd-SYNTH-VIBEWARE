@@ -49,6 +49,25 @@ class CollectionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_outer(root, {'artifact': 1, 'sha256': '0' * 64})
 
+    def test_phosphor_outer_wrapper(self):
+        name = 'PHOSPHOR Windows.zip'
+        payload = zipdata([(name, b'inner')])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'github-actions-artifact-1.zip').write_bytes(payload)
+            pin = {'artifact': 1, 'sha256': sha(payload), 'zip': name}
+            self.assertEqual(load_outer(root, pin), {name: b'inner'})
+            with self.assertRaises(ValueError):
+                load_outer(root, dict(pin, zip='other.zip'))
+        with self.assertRaises(ValueError):
+            read_zip(payload)
+        for invalid in ('../' + name, 'dir/' + name, name + '/',
+                        'other file.zip', name.lower(), name + ' '):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                read_zip(zipdata([(invalid, b'a')]), phosphor_outer=True)
+        with self.assertRaises(ValueError):
+            read_zip(zipdata([(name, b'a'), (name, b'b')]), phosphor_outer=True)
+
 
 if __name__ == '__main__':
     unittest.main()
