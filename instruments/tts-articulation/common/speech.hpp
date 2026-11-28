@@ -17,8 +17,8 @@ constexpr unsigned kHeight = 240;
 constexpr float kTau = 6.2831853071795864769f;
 
 enum class Phone : std::uint8_t {
-    SIL, AA, AE, EH, EE, IH, OO, UH, ER, AY, OW,
-    MM, NN, PP, BB, TT, DD, KK, GG, FF, VV, SS, ZZ, SH, CH, JH,
+    SIL, AA, AE, EH, EE, IH, OO, UH, ER, EY, AY, OW, OY, AW,
+    MM, NN, NG, PP, BB, TT, DD, KK, GG, FF, VV, TH, DH, SS, ZZ, SH, ZH, CH, JH,
     RR, LL, WW, YY, HH, COUNT
 };
 
@@ -41,10 +41,14 @@ inline constexpr std::array<PhoneDef, static_cast<unsigned>(Phone::COUNT)> kPhon
     {"OO",   330,  900, 2250,  95, 1.00f, 0.01f, 0x667f},
     {"UH",   520, 1200, 2400, 110, 1.00f, 0.02f, 0x8d9b},
     {"ER",   490, 1350, 1700, 110, 0.96f, 0.03f, 0xad7f},
+    {"EY",   520, 1900, 2600, 100, 1.00f, 0.02f, 0xbfe8},
     {"AY",   680, 1500, 2550, 105, 1.00f, 0.02f, 0xfd4a},
     {"OW",   500, 1050, 2350, 105, 1.00f, 0.02f, 0x75ff},
+    {"OY",   470, 1250, 2450, 105, 1.00f, 0.02f, 0x86df},
+    {"AW",   700, 1250, 2500, 110, 1.00f, 0.03f, 0xf54a},
     {"MM",   260, 1000, 2100, 135, 0.75f, 0.05f, 0xbdf7},
     {"NN",   300, 1450, 2350, 130, 0.72f, 0.06f, 0xa55f},
+    {"NG",   300, 1150, 2300, 140, 0.70f, 0.08f, 0x9d5f},
     {"PP",   650, 1900, 3300, 190, 0.00f, 0.72f, 0xfaa0},
     {"BB",   650, 1900, 3300, 185, 0.48f, 0.45f, 0xfb60},
     {"TT",   700, 2600, 3900, 170, 0.00f, 0.78f, 0xf986},
@@ -53,9 +57,12 @@ inline constexpr std::array<PhoneDef, static_cast<unsigned>(Phone::COUNT)> kPhon
     {"GG",   550, 1650, 3200, 185, 0.52f, 0.46f, 0xda5f},
     {"FF",   500, 1800, 3100, 180, 0.00f, 0.90f, 0xefe0},
     {"VV",   500, 1800, 3100, 175, 0.58f, 0.58f, 0xd7e0},
+    {"TH",   620, 2350, 3600, 205, 0.00f, 0.86f, 0xeec8},
+    {"DH",   620, 2300, 3500, 195, 0.52f, 0.55f, 0xd6c8},
     {"SS",  1000, 3000, 4700, 220, 0.00f, 1.00f, 0xff80},
     {"ZZ",   950, 2900, 4500, 210, 0.55f, 0.62f, 0xfec0},
     {"SH",   650, 2200, 3400, 200, 0.00f, 0.92f, 0xfdc0},
+    {"ZH",   650, 2150, 3350, 195, 0.50f, 0.60f, 0xe5c0},
     {"CH",   720, 2400, 3600, 190, 0.00f, 0.88f, 0xfc8c},
     {"JH",   720, 2350, 3500, 185, 0.46f, 0.58f, 0xe4ec},
     {"RR",   450, 1500, 2300, 110, 0.92f, 0.08f, 0xd5ff},
@@ -120,7 +127,7 @@ inline bool is_vowel_phone(Phone p) {
     switch (p) {
         case Phone::AA: case Phone::AE: case Phone::EH: case Phone::EE:
         case Phone::IH: case Phone::OO: case Phone::UH: case Phone::ER:
-        case Phone::AY: case Phone::OW:
+        case Phone::EY: case Phone::AY: case Phone::OW: case Phone::OY: case Phone::AW:
             return true;
         default: return false;
     }
@@ -205,14 +212,18 @@ inline ParseResult parse_text_detailed(const char* text, bool allow_partial=fals
         Phone p=Phone::SIL;
         bool vowel=false;
         if (c=='s'&&next=='h') { p=Phone::SH;++i; }
+        else if (c=='z'&&next=='h') { p=Phone::ZH;++i; }
         else if (c=='c'&&next=='h') { p=Phone::CH;++i; }
-        else if (c=='t'&&next=='h') { p=Phone::TT;++i; }
+        else if (c=='t'&&next=='h') { p=Phone::TH;++i; }
         else if (c=='p'&&next=='h') { p=Phone::FF;++i; }
-        else if (c=='n'&&next=='g') { p=Phone::NN;++i; }
+        else if (c=='n'&&next=='g') { p=Phone::NG;++i; }
         else if (c=='e'&&next=='e') { p=Phone::EE;vowel=true;++i; }
         else if (c=='o'&&next=='o') { p=Phone::OO;vowel=true;++i; }
+        else if (c=='e'&&next=='y') { p=Phone::EY;vowel=true;++i; }
         else if (c=='a'&&(next=='i'||next=='y')) { p=Phone::AY;vowel=true;++i; }
         else if (c=='o'&&(next=='w'||next=='u')) { p=Phone::OW;vowel=true;++i; }
+        else if (c=='o'&&(next=='i'||next=='y')) { p=Phone::OY;vowel=true;++i; }
+        else if (c=='a'&&(next=='u'||next=='w')) { p=Phone::AW;vowel=true;++i; }
         else if (c=='e'&&next=='r') { p=Phone::ER;vowel=true;++i; }
         else if (c=='x') {
             append_phone(Phone::KK,false);
@@ -250,6 +261,23 @@ inline bool phone_name_equal(const char* begin, std::size_t n, const char* name)
     return i==n && name[i]=='\0';
 }
 
+inline Phone phonetic_phone(const char* begin, std::size_t n) {
+    while(n && begin[n-1]>='0' && begin[n-1]<='2') --n;
+    for (unsigned p=0;p<unsigned(Phone::COUNT);++p)
+        if (phone_name_equal(begin,n,kPhones[p].name)) return Phone(p);
+    struct Alias { const char* name; Phone phone; };
+    static constexpr Alias aliases[]{
+        {"PAU",Phone::SIL},{"IY",Phone::EE},{"UW",Phone::OO},{"AO",Phone::AA},
+        {"P",Phone::PP},{"B",Phone::BB},{"T",Phone::TT},{"D",Phone::DD},
+        {"K",Phone::KK},{"G",Phone::GG},{"F",Phone::FF},{"V",Phone::VV},
+        {"S",Phone::SS},{"Z",Phone::ZZ},{"M",Phone::MM},{"N",Phone::NN},
+        {"L",Phone::LL},{"R",Phone::RR},{"W",Phone::WW},{"Y",Phone::YY}
+    };
+    for(const auto& alias:aliases)
+        if(phone_name_equal(begin,n,alias.name))return alias.phone;
+    return Phone::COUNT;
+}
+
 inline ParseResult parse_phonetic_detailed(const char* text, bool allow_partial=false) {
     ParseResult out{};
     if (!text || !*text) return out;
@@ -263,12 +291,7 @@ inline ParseResult parse_phonetic_detailed(const char* text, bool allow_partial=
             ++i;
         }
         const std::size_t n=i-start;saw=true;
-        Phone found=Phone::COUNT;
-        if (!foreign) {
-            for (unsigned p=0;p<unsigned(Phone::COUNT);++p) {
-                if (phone_name_equal(text+start,n,kPhones[p].name)) { found=Phone(p);break; }
-            }
-        }
+        const Phone found=foreign?Phone::COUNT:phonetic_phone(text+start,n);
         if (found==Phone::COUNT) { invalid=true;continue; }
         const bool vowel=is_vowel_phone(found);
         if (!append_token(out,found,vowel?145:82,0,vowel?185:118)) truncated=true;
