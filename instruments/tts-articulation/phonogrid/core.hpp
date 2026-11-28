@@ -372,7 +372,7 @@ inline void row(const Control& c,const Grid& grid,unsigned playhead,std::uint32_
             if(b==1&&y>=226&&y<232) {
                 const unsigned local=x-(kWidth/5u);
                 const unsigned page=std::min(2u,local*3u/(kWidth/5u));
-                if(page<grid.page_count)dst[x]=page==grid.edit_page?0xffff:0x7bef;
+                dst[x]=page==grid.edit_page?0xffff:(page<grid.page_count?0x7bef:0x2945);
             }
             if(b==3&&y>=226&&y<232) {
                 const unsigned x0=3u*kWidth/5u;
