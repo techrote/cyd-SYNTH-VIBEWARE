@@ -22,6 +22,7 @@ static std::atomic<int> audioStatus{0};
 static std::atomic<unsigned> waveQueued{0};
 static std::atomic<unsigned> waveNonzeroQueued{0};
 static std::atomic<unsigned> phraseOutcome{unsigned(ParseOutcome::Empty)};
+static std::atomic<std::uint32_t> audioEpoch{1};
 static std::atomic<std::uint32_t> voiceSnapshot{0};
 static std::array<std::uint32_t,kWidth*kHeight> pixels{};
 static bool held=false,smoke=false,waveoutSmoke=false,painted=false,sounded=false;
@@ -30,12 +31,14 @@ static std::array<char,96> textbuf{};
 static unsigned textlen=0;
 
 static void publish(){controls.publish(surface.c);}
+static void invalidate_audio(){audioEpoch.fetch_add(1u,std::memory_order_acq_rel);}
 static void publish_phrase(){
     const auto parsed=parse_text_detailed(textbuf.data(),true);
     phraseOutcome.store(unsigned(parsed.outcome),std::memory_order_release);
     phrases.publish(parsed.phrase);
+    invalidate_audio();
 }
-static void cancel(){held=false;surface.cancel();publish();}
+static void cancel(){held=false;surface.cancel();publish();invalidate_audio();}
 
 static void audio_thread(){
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=kRate;
@@ -51,11 +54,18 @@ static void audio_thread(){
     }
     if(prepared!=hdr.size()){audioStatus=-1;}
     else audioStatus=1;
+    std::uint32_t seen_epoch=audioEpoch.load(std::memory_order_acquire);
     while(!stopFlag&&audioStatus==1){
         bool queued=false;
+        const auto epoch=audioEpoch.load(std::memory_order_acquire);
+        if(epoch!=seen_epoch){
+            if(waveOutReset(dev)!=MMSYSERR_NOERROR){audioStatus=-1;break;}
+            e.reset();seen_epoch=epoch;
+        }
         controls.read(c);phrases.read(p);
         for(unsigned i=0;i<hdr.size();++i)if(!(hdr[i].dwFlags&WHDR_INQUEUE)){
             e.render(c,p,pcm[i].data(),kBlock);voiceSnapshot.store(e.snapshot(),std::memory_order_release);
+            if(audioEpoch.load(std::memory_order_acquire)!=seen_epoch)continue;
             const bool has_voice=std::any_of(pcm[i].begin(),pcm[i].end(),[](auto v){return v!=0;});
             if(waveOutWrite(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR){audioStatus=-1;break;}
             waveQueued.fetch_add(1,std::memory_order_release);
@@ -73,7 +83,9 @@ static void contact(HWND h,bool down,LPARAM l){
     RECT r{};GetClientRect(h,&r);
     int x=GET_X_LPARAM(l)*int(kWidth)/std::max(1L,r.right);
     int y=GET_Y_LPARAM(l)*int(kHeight)/std::max(1L,r.bottom);
+    const bool was_panic=surface.c.panic;
     surface.touch(down,x,y);publish();
+    if(surface.c.panic&&!was_panic)invalidate_audio();
 }
 
 static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
@@ -89,7 +101,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
         return 0;
     case WM_KEYDOWN:
         if(w==VK_ESCAPE){cancel();ReleaseCapture();}
-        else if(w==VK_SPACE){surface.c.autoplay=!surface.c.autoplay;surface.c.panic=false;surface.c.gate=surface.c.autoplay;publish();}
+        else if(w==VK_SPACE){surface.c.autoplay=!surface.c.autoplay;surface.c.panic=false;surface.c.gate=surface.c.autoplay;publish();invalidate_audio();}
         return 0;
     case WM_TIMER:{
         ++ticks;surface.tick(GetTickCount());publish();
