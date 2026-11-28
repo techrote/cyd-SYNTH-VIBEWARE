@@ -172,6 +172,8 @@ class Engine {
     std::uint32_t phrase_signature_ = 0;
     Phone previous_phone_ = Phone::SIL;
     bool last_autoplay_ = false;
+    std::uint32_t quantum_remaining_ = 0;
+    VoiceControl quantum_control_{};
     static float direct_f1(const Control& c) {
         const float aperture = 1.0f - float(std::min<unsigned>(c.y,kFieldBottom-1)) / float(kFieldBottom-1);
         return 280.0f + (1.0f-aperture) * 620.0f;
@@ -198,6 +200,7 @@ class Engine {
     void clear_phrase(bool reset_voice) {
         if(reset_voice)voice_.reset();
         phrase_index_=0;phrase_remaining_=0;phrase_total_=1;previous_phone_=Phone::SIL;
+        quantum_remaining_=0;quantum_control_={};
     }
 public:
     void reset() {
@@ -260,41 +263,45 @@ public:
                 ++phrase_index_;
             }
             const auto& token=phrase.token[(phrase_index_+phrase.count-1u)%phrase.count];
-            const std::size_t chunk=std::min<std::size_t>({n-done,std::size_t(phrase_remaining_),std::size_t(32u)});
-            const float progress=1.0f-float(phrase_remaining_)/float(std::max(1u,phrase_total_));
-            const auto& from=phone_def(previous_phone_);
-            const auto& target=phone_def(token.phone);
-            float tf1=target.f1,tf2=target.f2;
-            if(token.phone==Phone::EY) {
-                const auto& a=phone_def(Phone::EH);const auto& b=phone_def(Phone::EE);
-                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
-            } else if(token.phone==Phone::AY) {
-                const auto& a=phone_def(Phone::AE);const auto& b=phone_def(Phone::IH);
-                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
-            } else if(token.phone==Phone::OW) {
-                const auto& a=phone_def(Phone::AA);const auto& b=phone_def(Phone::OO);
-                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
-            } else if(token.phone==Phone::OY) {
-                const auto& a=phone_def(Phone::OO);const auto& b=phone_def(Phone::IH);
-                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
-            } else if(token.phone==Phone::AW) {
-                const auto& a=phone_def(Phone::AA);const auto& b=phone_def(Phone::WW);
-                tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+            if(quantum_remaining_==0) {
+                const float progress=1.0f-float(phrase_remaining_)/float(std::max(1u,phrase_total_));
+                const auto& from=phone_def(previous_phone_);
+                const auto& target=phone_def(token.phone);
+                float tf1=target.f1,tf2=target.f2;
+                if(token.phone==Phone::EY) {
+                    const auto& a=phone_def(Phone::EH);const auto& b=phone_def(Phone::EE);
+                    tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+                } else if(token.phone==Phone::AY) {
+                    const auto& a=phone_def(Phone::AE);const auto& b=phone_def(Phone::IH);
+                    tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+                } else if(token.phone==Phone::OW) {
+                    const auto& a=phone_def(Phone::AA);const auto& b=phone_def(Phone::OO);
+                    tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+                } else if(token.phone==Phone::OY) {
+                    const auto& a=phone_def(Phone::OO);const auto& b=phone_def(Phone::IH);
+                    tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+                } else if(token.phone==Phone::AW) {
+                    const auto& a=phone_def(Phone::AA);const auto& b=phone_def(Phone::WW);
+                    tf1=a.f1+(b.f1-a.f1)*progress;tf2=a.f2+(b.f2-a.f2)*progress;
+                }
+                const float coart=std::clamp(progress/0.28f,0.0f,1.0f);
+                quantum_control_={};
+                quantum_control_.phone=token.phone;
+                quantum_control_.pitch_hz=semitone(float(c.pitch_hz),token.pitch);
+                quantum_control_.effort=std::clamp(float(c.effort)/255.0f*(0.55f+float(token.stress)/360.0f),0.0f,1.0f);
+                quantum_control_.breath=std::clamp(float(c.breath)/255.0f+target.noise*0.12f,0.0f,1.0f);
+                quantum_control_.gate=token.phone!=Phone::SIL;
+                quantum_control_.panic=false;
+                quantum_control_.direct_f1=from.f1+(tf1-from.f1)*coart;
+                quantum_control_.direct_f2=from.f2+(tf2-from.f2)*coart;
+                quantum_remaining_=std::min<std::uint32_t>(32u,phrase_remaining_);
             }
-            const float coart=std::clamp(progress/0.28f,0.0f,1.0f);
-            VoiceControl v{};
-            v.phone=token.phone;
-            v.pitch_hz=semitone(float(c.pitch_hz),token.pitch);
-            v.effort=std::clamp(float(c.effort)/255.0f*(0.55f+float(token.stress)/360.0f),0.0f,1.0f);
-            v.breath=std::clamp(float(c.breath)/255.0f+target.noise*0.12f,0.0f,1.0f);
-            v.gate=token.phone!=Phone::SIL;
-            v.panic=false;
-            v.direct_f1=from.f1+(tf1-from.f1)*coart;
-            v.direct_f2=from.f2+(tf2-from.f2)*coart;
-            voice_.render(v,out+done,chunk);
+            const std::size_t chunk=std::min<std::size_t>({n-done,std::size_t(phrase_remaining_),std::size_t(quantum_remaining_)});
+            voice_.render(quantum_control_,out+done,chunk);
             phrase_remaining_-=std::uint32_t(chunk);
+            quantum_remaining_-=std::uint32_t(chunk);
             done+=chunk;
-            if(phrase_remaining_==0)previous_phone_=token.phone;
+            if(phrase_remaining_==0){previous_phone_=token.phone;quantum_remaining_=0;}
         }
     }
 };
