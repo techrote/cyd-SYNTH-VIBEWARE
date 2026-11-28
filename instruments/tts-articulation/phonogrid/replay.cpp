@@ -59,6 +59,60 @@ int main(){
     Control panic=s.c;panic.panic=true;panic.play=false;std::vector<std::int16_t> muted(333,77);
     e.render(panic,g,muted.data(),muted.size());require(all_zero(muted),"panic not immediately silent");
 
+    const auto empty=parse_text_detailed("",true);
+    require(empty.outcome==ParseOutcome::Empty&&empty.phrase.count==0,"empty text must remain silent");
+    const auto unsupported=parse_text_detailed("@@@",true);
+    require(unsupported.outcome==ParseOutcome::UnsupportedCharacters&&unsupported.phrase.count==0,"unsupported text outcome");
+    const char foreign_text[]{char(0xc3),char(0xa9),0};
+    const auto foreign=parse_text_detailed(foreign_text,true);
+    require(foreign.outcome==ParseOutcome::UnsupportedLanguage&&foreign.phrase.count==0,"unsupported language outcome");
+    const auto bad_phonetic=parse_phonetic_detailed("AA NOPE",false);
+    require(bad_phonetic.outcome==ParseOutcome::InvalidPhonetic&&bad_phonetic.phrase.count==0,"invalid phonetic input outcome");
+    const auto partial=parse_text_detailed("speech @ grid",true);
+    require(partial.outcome==ParseOutcome::AcceptedPartial&&partial.phrase.count>0,"accepted partial text outcome");
+
+    const auto long_phrase=parse_phonetic_detailed(
+        "AA EE OO MM FF SS KK RR AA EE OO MM FF SS KK RR AA EE OO MM",false);
+    require(long_phrase.outcome==ParseOutcome::Valid&&long_phrase.phrase.count==20,"long phonetic phrase parse");
+    Grid paged=factory_grid();const auto imported=import_phrase(paged,long_phrase);
+    require(imported.accepted==20&&imported.pages==2&&paged.used_steps==20&&paged.page_count==2,"phrase pages retain beyond sixteen tokens");
+
+    const auto overflow=parse_phonetic_detailed(
+        "AA EE OO MM FF SS KK RR AA EE OO MM FF SS KK RR "
+        "AA EE OO MM FF SS KK RR AA EE OO MM FF SS KK RR "
+        "AA EE OO MM FF SS KK RR AA EE OO MM FF SS KK RR "
+        "AA EE",false);
+    require(overflow.outcome==ParseOutcome::Truncated&&overflow.phrase.count==48,"bounded phrase capacity feedback");
+
+    Grid one=factory_grid();one.used_steps=1;one.page_count=1;one.step[0]=Step{Phone::AA,0,0,220,0};
+    Control onec{};onec.panic=false;onec.play=true;onec.loop=false;onec.base_pitch_hz=145;
+    Engine once;std::vector<std::int16_t> first(9000),silence(64,7),again(512);
+    once.render(onec,one,first.data(),first.size());
+    require(once.playback_state()==PlaybackState::Completed,"one-shot reaches completed");
+    onec.play=false;once.render(onec,one,silence.data(),silence.size());
+    require(all_zero(silence)&&once.playback_state()==PlaybackState::Completed,"completed one-shot pause is silent");
+    onec.play=true;once.render(onec,one,again.data(),again.size());
+    require(!all_zero(again)&&once.playback_state()!=PlaybackState::Completed,"new play request restarts completed one-shot");
+
+    Engine explicit_restart;onec.play=true;onec.restart_revision=0;
+    explicit_restart.render(onec,one,first.data(),first.size());
+    require(explicit_restart.playback_state()==PlaybackState::Completed,"explicit restart setup completed");
+    ++onec.restart_revision;
+    std::fill(again.begin(),again.end(),0);
+    explicit_restart.render(onec,one,again.data(),again.size());
+    require(!all_zero(again),"explicit restart revision restarts without stop cycle");
+
+    Grid articulation=factory_grid();articulation.used_steps=2;articulation.page_count=1;
+    articulation.step[0]=Step{Phone::AA,0,180,220,255};
+    articulation.step[1]=Step{Phone::SS,0,180,180,255};
+    Control ac{};ac.panic=false;ac.play=true;ac.loop=false;ac.restart_revision=1;
+    Engine dirty,fresh;std::array<std::int16_t,17> lead{};dirty.render(ac,articulation,lead.data(),lead.size());
+    Control inhibited=ac;inhibited.panic=true;std::array<std::int16_t,37> killed{};dirty.render(inhibited,articulation,killed.data(),killed.size());
+    require(std::all_of(killed.begin(),killed.end(),[](auto v){return v==0;}),"panic clears articulation quantum output");
+    ac.restart_revision=2;std::array<std::int16_t,256> post{},reference{};
+    dirty.render(ac,articulation,post.data(),post.size());fresh.render(ac,articulation,reference.data(),reference.size());
+    require(post==reference,"panic restart must not restore stale articulation state");
+
     write_wav("phonogrid.wav",pcm);write_ppm("phonogrid.ppm",s.c,g,e.playhead(),e.snapshot());
     const auto us=std::chrono::duration_cast<std::chrono::microseconds>(t1-t0).count();
     std::cout<<"PHONOGRID PASS samples="<<pcm.size()<<" render_us="<<us
