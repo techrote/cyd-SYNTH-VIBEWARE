@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Build same-core replay and graphical audition applications
+      - name: Build, smoke and package same-core Windows applications
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -73,6 +73,7 @@ jobs:
           cmake -S $d -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           cmake --build build --config Release
           ctest --test-dir build -C Release --output-on-failure
+
           New-Item -ItemType Directory -Force package | Out-Null
           Copy-Item build/Release/vocalis_replay.exe package/
           Copy-Item build/Release/phonogrid_replay.exe package/
@@ -91,78 +92,8 @@ jobs:
           if (-not $dumpbin) { throw "PE dependency inspector unavailable" }
           foreach ($exe in @(Get-ChildItem package -Filter '*.exe' -File)) {
             $imports = (& $dumpbin.FullName /dependents $exe.FullName | Out-String)
-            if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tts-articulation-windows-audition
-          path: |
-            TTS-Articulation-Windows.zip
-            TTS-Articulation-Windows.sha256
-          if-no-files-found: error
-
-  esp32-core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Compile portable cores for classic ESP32 toolchain
-        run: |
-          set -euo pipefail
-          d=instruments/tts-articulation/target
-          python -m pip install platformio==6.1.18
-          pio run -d "$d" -e cyd-tts-core-probe 2>&1 | tee target-build.log
-          mkdir -p target-receipts
-          pio pkg list -d "$d" > target-receipts/packages.txt
-          cp target-build.log target-receipts/
-          cp "$d/.pio/build/cyd-tts-core-probe/firmware.elf" target-receipts/
-          cp "$d/.pio/build/cyd-tts-core-probe/firmware.map" target-receipts/
-          sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
-          echo "Compile-only portable-core probe. No audio/display/touch peripheral is owned; no installable BIN is published." > target-receipts/README.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: tts-articulation-esp32-core-receipts-no-bin
-          path: target-receipts/
-          if-no-files-found: warn
-) { throw "PE dependency inspection failed: $($exe.Name)" }
-            if ($imports -match '(?im)^\s*(MSVCP\d+[^.\r\n]*|VCRUNTIME\d+[^.\r\n]*|CONCRT\d+[^.\r\n]*|MSVCR\d+[^.\r\n]*)\.dll\s*
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tts-articulation-windows-audition
-          path: TTS-Articulation-Windows.zip
-          if-no-files-found: error
-
-  esp32-core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Compile portable cores for classic ESP32 toolchain
-        run: |
-          set -euo pipefail
-          d=instruments/tts-articulation/target
-          python -m pip install platformio==6.1.18
-          pio run -d "$d" -e cyd-tts-core-probe 2>&1 | tee target-build.log
-          mkdir -p target-receipts
-          pio pkg list -d "$d" > target-receipts/packages.txt
-          cp target-build.log target-receipts/
-          cp "$d/.pio/build/cyd-tts-core-probe/firmware.elf" target-receipts/
-          cp "$d/.pio/build/cyd-tts-core-probe/firmware.map" target-receipts/
-          sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
-          echo "Compile-only portable-core probe. No audio/display/touch peripheral is owned; no installable BIN is published." > target-receipts/README.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: tts-articulation-esp32-core-receipts-no-bin
-          path: target-receipts/
-          if-no-files-found: warn
-) { throw "External MSVC runtime import: $($exe.Name)" }
+            if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') { throw "PE dependency inspection failed: $($exe.Name)" }
+            if ($imports -match '(?im)^\s*(MSVCP\d+[^.\r\n]*|VCRUNTIME\d+[^.\r\n]*|CONCRT\d+[^.\r\n]*|MSVCR\d+[^.\r\n]*)\.dll\s*$') { throw "External MSVC runtime import: $($exe.Name)" }
             Add-Content -Encoding ascii package/pe-dependencies.txt $exe.Name
             Add-Content -Encoding ascii package/pe-dependencies.txt $imports
           }
@@ -186,42 +117,9 @@ jobs:
           $lines = @(Get-Content 'extracted tts/manifest.sha256')
           if ($lines.Count -ne $payloads.Count) { throw "Manifest count mismatch" }
           $lines | ForEach-Object {
-            if ($_ -notmatch '^([A-Fa-f0-9]{64}) (.+)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tts-articulation-windows-audition
-          path: TTS-Articulation-Windows.zip
-          if-no-files-found: error
-
-  esp32-core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Compile portable cores for classic ESP32 toolchain
-        run: |
-          set -euo pipefail
-          d=instruments/tts-articulation/target
-          python -m pip install platformio==6.1.18
-          pio run -d "$d" -e cyd-tts-core-probe 2>&1 | tee target-build.log
-          mkdir -p target-receipts
-          pio pkg list -d "$d" > target-receipts/packages.txt
-          cp target-build.log target-receipts/
-          cp "$d/.pio/build/cyd-tts-core-probe/firmware.elf" target-receipts/
-          cp "$d/.pio/build/cyd-tts-core-probe/firmware.map" target-receipts/
-          sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
-          echo "Compile-only portable-core probe. No audio/display/touch peripheral is owned; no installable BIN is published." > target-receipts/README.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: tts-articulation-esp32-core-receipts-no-bin
-          path: target-receipts/
-          if-no-files-found: warn
-) { throw "Malformed manifest" }
-            $expected = $Matches[1]; $relative = $Matches[2]
+            if ($_ -notmatch '^([A-Fa-f0-9]{64}) (.+)$') { throw "Malformed manifest" }
+            $expected = $Matches[1]
+            $relative = $Matches[2]
             if ((Get-FileHash (Join-Path 'extracted tts' $relative) -Algorithm SHA256).Hash -ne $expected) { throw "Checksum failed: $relative" }
           }
           & './extracted tts/vocalis_replay.exe'
@@ -236,7 +134,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tts-articulation-windows-audition
-          path: TTS-Articulation-Windows.zip
+          path: |
+            TTS-Articulation-Windows.zip
+            TTS-Articulation-Windows.sha256
           if-no-files-found: error
 
   esp32-core:
