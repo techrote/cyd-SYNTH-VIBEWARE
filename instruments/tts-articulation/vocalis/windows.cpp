@@ -21,6 +21,7 @@ static std::atomic<bool> stopFlag{false};
 static std::atomic<int> audioStatus{0};
 static std::atomic<unsigned> waveQueued{0};
 static std::atomic<unsigned> waveNonzeroQueued{0};
+static std::atomic<unsigned> waveResets{0};
 static std::atomic<unsigned> phraseOutcome{unsigned(ParseOutcome::Empty)};
 static std::atomic<std::uint32_t> audioEpoch{1};
 static std::atomic<std::uint32_t> voiceSnapshot{0};
@@ -60,6 +61,7 @@ static void audio_thread(){
         const auto epoch=audioEpoch.load(std::memory_order_acquire);
         if(epoch!=seen_epoch){
             if(waveOutReset(dev)!=MMSYSERR_NOERROR){audioStatus=-1;break;}
+            waveResets.fetch_add(1,std::memory_order_release);
             e.reset();seen_epoch=epoch;
         }
         controls.read(c);phrases.read(p);
@@ -136,7 +138,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
             if(waveoutSmoke){
                 const int audio=audioStatus.load(std::memory_order_acquire);
                 if(audio<0)PostQuitMessage(77);
-                else PostQuitMessage(painted&&waveQueued.load(std::memory_order_acquire)>0&&waveNonzeroQueued.load(std::memory_order_acquire)>0?0:2);
+                else PostQuitMessage(painted&&waveQueued.load(std::memory_order_acquire)>0&&waveNonzeroQueued.load(std::memory_order_acquire)>0&&waveResets.load(std::memory_order_acquire)>0?0:2);
             }else PostQuitMessage(painted&&sounded?0:2);
         }
         return 0;}
