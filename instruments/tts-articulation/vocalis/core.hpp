@@ -44,12 +44,15 @@ class Surface {
     bool field_down_ = false;
     bool pitch_drag_ = false;
     bool effort_drag_ = false;
-    static Phone ribbon_phone(unsigned x) {
-        constexpr std::array<Phone,8> p{
-            Phone::AA, Phone::EE, Phone::OO, Phone::MM,
-            Phone::FF, Phone::SS, Phone::RR, Phone::HH
+    static Phone ribbon_phone(unsigned x,unsigned y) {
+        constexpr std::array<Phone,8> vowels{
+            Phone::AA,Phone::AE,Phone::EH,Phone::EE,Phone::IH,Phone::OO,Phone::UH,Phone::ER
         };
-        return p[std::min(7u, x * 8u / kWidth)];
+        constexpr std::array<Phone,8> consonants{
+            Phone::PP,Phone::BB,Phone::TT,Phone::DD,Phone::KK,Phone::GG,Phone::FF,Phone::SS
+        };
+        const unsigned col=std::min(7u,x*8u/kWidth);
+        return y<(kPhoneTop+kPhoneBottom)/2u?vowels[col]:consonants[col];
     }
     void apply_field(int x, int y) {
         if (x < 24) {
@@ -88,7 +91,7 @@ public:
                     gesture_[gesture_count_++] = {c.x,c.y,c.pitch_hz,c.effort};
                 }
             } else if (y < int(kPhoneBottom)) {
-                c.phone = ribbon_phone(unsigned(x));
+                c.phone = ribbon_phone(unsigned(x),unsigned(y));
                 c.autoplay = false;
                 c.gesture_playback = false;
                 c.gate = false;
@@ -342,13 +345,17 @@ inline void row(const Control& c, std::uint32_t voice_snapshot, unsigned y, std:
             unsigned x=24+std::min(270u,f2*270u/3200u); if(x<296) dst[x]=0xffe0;
         }
     } else if (y < kPhoneBottom) {
-        constexpr std::array<Phone,8> phones{
-            Phone::AA,Phone::EE,Phone::OO,Phone::MM,Phone::FF,Phone::SS,Phone::RR,Phone::HH
+        constexpr std::array<Phone,8> vowels{
+            Phone::AA,Phone::AE,Phone::EH,Phone::EE,Phone::IH,Phone::OO,Phone::UH,Phone::ER
         };
+        constexpr std::array<Phone,8> consonants{
+            Phone::PP,Phone::BB,Phone::TT,Phone::DD,Phone::KK,Phone::GG,Phone::FF,Phone::SS
+        };
+        const auto& phones=y<(kPhoneTop+kPhoneBottom)/2u?vowels:consonants;
         for (unsigned x=0;x<kWidth;++x) {
             const unsigned b=std::min(7u,x*8u/kWidth);
             const bool sel=phones[b]==c.phone;
-            const bool edge=(x==0)||((x-1)*8u/kWidth != b);
+            const bool edge=(x==0)||((x-1)*8u/kWidth != b)||y==(kPhoneTop+kPhoneBottom)/2u;
             dst[x]=edge?0x0000:dim565(phone_def(phones[b]).colour,sel?7:2);
         }
     } else {
