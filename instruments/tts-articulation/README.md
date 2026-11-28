@@ -1,143 +1,209 @@
-# TTS-ARTICULATION-001 — VOCALIS + PHONOGRID
+# TTS-ARTICULATION-002 — VOCALIS + PHONOGRID
 
-Draft/HOLD implementation family for issue #24. No merge, firmware installation or physical flash is authorized by this branch.
+Draft/HOLD implementation family for issue #24 and principal PR #25. No merge, firmware installation, physical flash, release, or physical-performance claim is authorized by this branch.
 
-This checkpoint deliberately owns only `instruments/tts-articulation/` plus its dedicated workflow. It does not modify shared PLATFORM, TOUCH, HYBRID, QA or integration code.
+The 002 pass corrects lifecycle and text-import defects identified after TTS-ARTICULATION-001, expands the speech model, consumes the qualified shared PLATFORM contracts that are currently usable, adds a real CYD touch/display engineering adapter, and strengthens Windows/live-audio qualification. Physical analogue audio remains gated by PLATFORM evidence.
 
-## Design
+## Evidence boundaries
 
-Both instruments use the same family-local, portable C++17 speech primitive:
+Three evidence classes are kept distinct:
 
-- 24 kHz mono candidate sample rate.
-- Fixed-capacity data structures.
-- No allocation, locks, I/O or display work inside `FormantVoice::render`.
-- Three bounded resonators driven by a deterministic glottal/noise source.
-- 16-phone embedded table plus a small bounded grapheme-to-phone mapper.
-- Text parsing is intentionally approximate and is **not** claimed as a linguistically correct G2P implementation.
-- Immediate panic path resets the voice and emits zero output.
-- Native and target code use the same DSP core.
+- Desktop/native: portable DSP, deterministic replay, RGB565 rendering, Win32 interaction and waveOut where an endpoint exists.
+- Target-build: classic ESP32 compile/map evidence for the real CYD front-panel adapter and the exact shared PLATFORM headers it consumes.
+- Physical-board: timing, heap, touch latency, analogue audio, underrun and frame-coexistence evidence. This is not yet claimed by this branch.
 
-The speech primitive remains inside this family until a second unrelated consumer proves that repository-wide extraction is justified.
+Hosted target compilation or host throughput must not be described as physical CYD performance.
 
-## A — VOCALIS
+## Shared speech core
 
-VOCALIS is a continuous articulatory instrument rather than a parameter panel.
+Both instruments use the same family-local C++17 synthesis primitive at 24 kHz mono:
 
-### Touch surface
+- fixed-capacity state and phrases;
+- no allocation, locks, I/O or display work inside the audio render primitive;
+- three bounded resonators with deterministic glottal/noise excitation;
+- explicit reset of oscillator, resonator, envelope, high-pass and noise-generator state;
+- expanded vowels, diphthongs, nasals, stops, fricatives, affricates, liquids and glides;
+- voiced/unvoiced contrasts including P/B, T/D, K/G, F/V, S/Z and TH/DH;
+- explicit NG, SH/ZH, CH/JH and EY/AY/OW/OY/AW classes;
+- bounded 32-sample articulation/coarticulation quanta;
+- immediate panic silence with complete cached-articulation invalidation.
 
-- Central field: tongue/frontness and aperture. These directly determine F2/F1 for vowel-like phones.
-- Left rail: pitch, approximately 80–400 Hz.
-- Right rail: vocal effort.
-- Phone ribbon: AA, EE, OO, MM, FF, SS, RR, HH.
-- Bottom actions: automatic phrase playback, articulation recording, gesture loop, breath/noise mode, panic.
+The grapheme converter remains intentionally compact and approximate. It is not represented as a linguistically complete English G2P system.
 
-The visual mouth is causal: mouth aperture, tongue marker, current phone colour and displayed formant/level markers derive from actual synthesis control/snapshot state.
+### Explicit input outcomes
 
-`Surface` records up to 128 articulation points. Recording and replay are control-rate operations; the audio callback only consumes published bounded control state.
+Text and phoneme parsing report valid, empty, unsupported characters, unsupported language/non-ASCII, invalid explicit phonetic input, truncated phrase, or deliberately accepted partial phrase.
 
-`Engine` also supports sample-clock automatic phrase playback. Native replay accepts:
+Empty or wholly unsupported text produces no fallback vowel.
 
-    vocalis_replay --text "your phrase"
+The explicit phoneme parser accepts the repository common-corpus notation, including ARPAbet-style stress suffixes and aliases such as IY, UW, AO, P/B/T/D/K/G, TH/DH, ZH, NG and PAU.
 
-The Windows evaluator accepts typed ASCII text while running; Space toggles automatic phrase playback.
+## VOCALIS
 
-## B — PHONOGRID
+VOCALIS is a continuous articulatory instrument.
 
-PHONOGRID is a spatial phonetic composition system, not a generic drum grid.
+### Direct surface
 
-- 16 time cells.
-- Eight visible phone rows for direct painting.
-- Separate expressive edit strip with four layers: pitch, duration, stress and articulation transition.
-- Bottom actions: play, loop, deterministic mutation, edit-layer cycle, panic.
-- Text-derived phrases can be imported into the grid.
-- Sample-clock playback uses per-cell duration and transition semantics.
-- Transition interpolation is partition-invariant: internal 32-sample articulation quanta survive arbitrary host block boundaries.
+- central field — continuous frontness/aperture mapped to the actually applied direct F2/F1 controls for vowel-like articulation;
+- left rail — approximately 80–400 Hz pitch;
+- right rail — vocal effort;
+- two-row phone ribbon — eight directly selectable vowels plus eight directly selectable stop/fricative consonants;
+- bottom actions — automatic phrase playback, gesture recording, gesture replay, breath/noise mode and panic.
 
-The Windows evaluator accepts typed ASCII text and imports it into the spatial sequence on Enter.
+The virtual mouth, resonant-energy markers and level indicator are derived from current applied control/synthesis state rather than a disconnected animation.
 
-## Files
+Gesture recording retains up to 128 bounded points. Manual articulation, automatic speech and gesture replay explicitly cancel conflicting modes so stale automatic state is not reasserted.
 
-- `common/speech.hpp` — phone table, bounded text parser, exchange helper and formant voice.
-- `vocalis/core.hpp` — touchscreen semantics, gesture recorder, phrase player and RGB565 virtual mouth.
-- `phonogrid/core.hpp` — spatial sequence model, edit layers, mutation, sample-clock engine and RGB565 grid.
-- `*/replay.cpp` — deterministic regression, safety checks and WAV/PPM specimen generation.
-- `*/windows.cpp` — Win32 GDI + waveOut same-core audition candidates.
-- `target/` — **compile-only** ESP32 portable-core probe. It intentionally owns no timer, DAC, I2S, display or touch peripheral.
-- `platform_probe.cpp` — compatibility test against the pinned shared PLATFORM `ClockSink`; it does not copy or replace that implementation.
+### Phrase lifecycle
 
-## Shared PLATFORM dependency
+VOCALIS now detects a changed phrase while playback is active, resets previous articulation/excitation state before starting the replacement, resets cleanly across panic, supports bounded onset coarticulation, gives EY/AY/OW/OY/AW explicit formant trajectories, and produces silence after a completed non-looping phrase.
 
-The current main branch does not yet contain the active sample-clock backend. The inspected dependency is:
+The Windows evaluator accepts typed ASCII text while running. Space toggles automatic phrase playback. Editing text during playback publishes a bounded replacement phrase to the production audio worker.
 
-- PLATFORM PR #16: `CYD-PLATFORM-001`
-- inspected head: `6623e3b4fd26513f7d516f513d024b397245818e`
-- `platform/dac-lifecycle/clock_sink.hpp`
+## PHONOGRID
 
-CI checks this exact pin out separately and compiles/runs `platform_probe.cpp` against it. This keeps the TTS branch from creating a competing DAC timer owner.
+PHONOGRID remains a 16-cell spatial instrument at any one time, but the sequence model now retains up to three chained pages (48 steps).
 
-Actual target audio/touch/display integration is therefore a later gated task. The target compile probe only establishes that both portable speech engines fit the ESP32 C++ toolchain; it is not a playable CYD firmware and no installable binary is intentionally published.
+### Direct surface
 
-## Native qualification at author checkpoint
+- 16 visible time cells;
+- five banks of eight directly paintable phoneme classes;
+- expression strip with pitch, duration, stress and transition layers;
+- chained phrase pages without replacing the immediate 16-cell interaction;
+- deterministic mutation;
+- actual applied playhead/voice feedback.
 
-Executed locally on the implementation source before publication:
+The five paint banks cover vowels, diphthongs/sonorants, voiced/unvoiced stops and affricates, voiced/unvoiced fricatives, and liquids/glides/nasals.
 
-    c++ -std=c++17 -O2 -Wall -Wextra -pedantic vocalis/replay.cpp
-    c++ -std=c++17 -O2 -Wall -Wextra -pedantic phonogrid/replay.cpp
-    clang++ -std=c++17 -O1 -g -fsanitize=address,undefined ...
-    cmake -S . -B cmake-build -G Ninja -DCMAKE_BUILD_TYPE=Release
-    cmake --build cmake-build
-    ctest --test-dir cmake-build --output-on-failure
+Bottom controls intentionally use upper/lower halves to avoid a menu hierarchy:
 
-Observed author-host results:
+- Play: upper half pause/play, lower half explicit restart.
+- Loop: upper half loop toggle, lower half phrase-page cycle.
+- Mutate: deterministic mutation.
+- Layer: upper half expression-layer cycle, lower half phoneme-bank cycle.
+- Panic: immediate cancellation and transport invalidation.
 
-| Candidate | Optimized replay | ASan/UBSan replay | PCM specimen | RGB565 specimen |
-|---|---|---|---|---|
-| VOCALIS | PASS, 72,000 samples | PASS | `vocalis.wav` | `vocalis.ppm` |
-| PHONOGRID | PASS, 96,000 samples | PASS | `phonogrid.wav` | `phonogrid.ppm` |
+### Corrected transport lifecycle
 
-Representative optimized host throughput during this checkpoint was about 1,900–2,300× real time; sanitizer throughput was about 1,100–1,400× real time. These are ordinary CI/container CPU measurements and **not CYD performance claims**.
+The engine has explicit Stopped, Playing, Paused, Completed, Looping, Cancelled and Restarted states.
 
-Regression coverage includes:
+A completed non-looping sequence no longer strands its index at the terminal position. A new play request, or explicit restart revision, begins cleanly from the start.
 
-- bounded PCM;
-- immediate panic silence;
-- arbitrary host-block partition parity;
-- deterministic text parsing/mutation;
-- fixed-capacity gesture recording;
-- grid transition continuity;
-- actual RGB565 row rendering from current state;
-- 500,000 concurrent control-snapshot publications with no torn read, using sequence-validated lock-free 32-bit atomic words.
+Panic clears the sequence index, remaining duration, previous phoneme, cached articulation quantum, quantum duration, voice/resonator/excitation state, playhead and transport state.
 
-Initial specimen hashes from the author-host run:
+Regression coverage deliberately interrupts inside a 32-sample articulation quantum, panics, restarts and compares the output against a fresh engine.
 
-- `vocalis.wav` — `0db609c562c40662aece32a32acd2cd202874ad121b143a5ec0ae5f73c485089`
-- `phonogrid.wav` — `30a895a394fe9ffbddbc1bdc335978a937263110a87415aaf6a9a7c42ccf21f6`
-- `vocalis.ppm` — `b7b8d3e436a46024b342241162b2737ad83049f372703313bd40ead8a7603d2f`
-- `phonogrid.ppm` — `563d430f820684dff46dbabebfe4513da44c6812902f94e7965631480e606966`
+### Import capacity
 
-Hosted author CI run 46185240242 reproduced the branch at checkpoint 59453a4936687454b1b16bdfe2dc65ec49af1f8f: native, Windows build/replay and compile-only ESP32 core jobs all PASS. Native CI also PASSed the exact pinned PLATFORM ClockSink compatibility probe. The succeeding workflow amendment adds sanitizer coverage for the concurrent snapshot exchange and hosted GDI smoke/extracted-package execution; the current PR conversation records the final exact-head result. Independent QA remains separate.
+Phrase import reports accepted token count, parse outcome and page count. Up to 48 tokens are retained across three pages. Longer source phrases report truncation rather than silently dropping everything after cell 16.
 
-## Qualification matrix
+The Windows evaluator imports text on Enter, displays input/capacity/page/transport status, uses F5 for explicit restart and Page Down for phrase-page cycling.
 
-| Gate | Status at this checkpoint |
+## Common first-wave TTS corpus
+
+common/corpus.hpp pins the 17-item comparison set currently used by the ESP32-S3 TTS programme (USBaudio-ESP32S3 PR #30, source head observed during 002: 4927113c5d0f58e0ce7f03d45f19bdd5d186cd59).
+
+corpus_replay.cpp runs every item through both actual cores and emits:
+
+- vocalis-common-corpus.wav
+- phonogrid-common-corpus.wav
+
+The corpus includes ordinary text, broad coverage, consonant/vowel contrast, statement/question material, punctuation, long-form speech, explicit phoneme rows, diphthongs and pitched-vowel cases. Bounded truncation is reported rather than hidden.
+
+These specimens are comparative synthesis evidence, not intelligibility certification.
+
+## Shared PLATFORM convergence
+
+The current exact PLATFORM dependency is PR #16 head:
+
+d33fbb23e5297871c1e6a8a51c022a6ade453024
+
+The TTS branch consumes two demonstrated contracts from that exact pin:
+
+1. platform/dac-lifecycle/clock_sink.hpp — bounded sample-clock queue/invalidation contract.
+2. platform/row-batch/typed_strip.hpp — typed synchronous RGB565 strip submission.
+
+platform_consumer.hpp is an instrument-side producer only. It does not own a timer, DAC, I2S, DMA, display or touch peripheral. Its probe verifies priming, start, starvation fault, fail-closed invalidation, panic-era queue discard and re-acknowledgement for both VOCALIS and PHONOGRID.
+
+The P16 PLATFORM evidence still retains physical/ISR/analogue-audio HOLD. This branch therefore does not start the P16 timer/DAC driver or claim physical audio qualification.
+
+## CYD front-panel engineering profile
+
+target/ is no longer a portable-core-only specimen. It compiles a real ESP32-2432S028R front-panel adapter using the same dependency family already demonstrated in the current PORT lane:
+
+- LovyanGFX 1.2.32;
+- XPT2046 Touchscreen 1.4;
+- espressif32 7.1.3;
+- shared P16 typed four-row strip;
+- actual VOCALIS and PHONOGRID core synthesis;
+- bounded 128-sample production cadence;
+- BOOT-button instrument switching;
+- XPT2046 touch mapped into the actual instrument surfaces;
+- no full-frame framebuffer;
+- no timer/DAC/DMA/I2S ownership.
+
+The adapter keeps a digital PCM witness and performs a boot-time shared ClockSink contract probe. That is integration evidence only; it is not an audio-output substitute.
+
+No installable BIN is intentionally published while physical audio remains gated. Target artifacts are ELF/map/build receipts only.
+
+## Windows live path
+
+Both Win32 evaluators retain endpoint-independent GDI/core smoke coverage and add --waveout-smoke.
+
+--waveout-smoke starts the same production waveOut worker used for interactive audition. Success requires the real waveOut device to open, the window to render, buffers to be submitted through waveOut, and at least one submitted buffer to contain non-zero synthesized speech.
+
+Exit code 77 means the hosted machine has no usable audio endpoint. That is recorded as an environmental no-endpoint result rather than a false playback PASS. Other nonzero results are failures.
+
+Interactive builds also retain capture-loss/focus-loss cancellation, live text editing, phrase replacement, rapid pointer interaction and panic/restart paths for owner audition.
+
+## Reproducible qualification
+
+The dedicated workflow performs:
+
+- Linux Release build + CTest;
+- GCC/Clang replay and ASan/UBSan coverage;
+- concurrent exchange test;
+- common-corpus rendering;
+- exact P16 ClockSink consumer probe;
+- Windows MSVC static-runtime build and CTest;
+- packaged and extracted GDI smoke;
+- packaged and extracted production waveOut path probes;
+- PE runtime-import inspection;
+- manifest/checksum verification;
+- classic ESP32 CYD front-panel target build against exact P16 headers.
+
+Native artifacts contain individual WAV/PPM specimens plus both common-corpus WAVs. The Windows audition package contains the interactive programs, replay programs, individual specimens, common-corpus specimens, source receipts, dependency inspection and waveOut endpoint receipt.
+
+## Current gate matrix
+
+| Gate | 002 disposition |
 |---|---|
-| Concept / distinct behavior | PASS — two materially different touch instruments |
-| Linux portable core | PASS — author GCC + Clang ASan/UBSan |
-| Deterministic PCM/render replay | PASS — author checkpoint |
-| Shared sample-clock compatibility | PASS — author exact-copy probe + hosted exact-pin PR #16 ClockSink probe on run 46185240242 |
-| Windows native replay | PASS — hosted MSVC build + CTest on run 46185240242 |
-| Windows graphical audition | BUILD PASS on run 46185240242; hosted GDI smoke added in succeeding exact-head workflow |
-| ESP32 portable-core compile | PASS — hosted PlatformIO compile-only job on run 46185240242; no BIN artifact published |
-| CYD audio/touch/display adapter | BLOCKED intentionally on shared PLATFORM convergence |
-| Physical touch/audio/frame/heap measurements | NOT RUN — hardware required |
-| Wireless S3/C3 offload | NOT APPLICABLE to M1; standalone path retained |
-| Independent QA | NOT RUN |
-| Merge / release / flashing | HOLD |
+| B1 one-shot restart | Implemented + adversarial regression |
+| B2 stale articulation/panic | Implemented + fresh-engine equivalence regression |
+| B3 empty/unsupported text | Implemented + explicit outcomes |
+| B4 >16-token PHONOGRID import | Implemented — three pages / 48 steps + explicit truncation |
+| Expanded phonetic inventory/coarticulation | Implemented; compact/approximate, not linguistic certification |
+| VOCALIS articulation/gesture/phrase replacement | Implemented |
+| PHONOGRID banks/pages/restart/mutation | Implemented |
+| Shared ClockSink consumer | Implemented against exact P16 pin |
+| Shared typed RGB565 strip | Implemented against exact P16 pin |
+| Windows production waveOut probe | Implemented; endpoint-dependent |
+| Common first-wave comparative specimens | Implemented |
+| CYD touch/display target build | Qualification required on final 002 head |
+| Physical analogue audio | HOLD on PLATFORM physical/ISR qualification |
+| Physical timing/heap/underrun/touch/frame evidence | NOT RUN |
+| Auxiliary S3/C3 speech offload | Deferred; standalone CYD remains mandatory |
+| Independent QA | Required |
+| Merge/release/flash | HOLD |
 
-## Next engineering work
+## Outstanding physical dependency
 
-1. Have independent QA reproduce the exact-head native, Windows graphical and target-core evidence.
-2. Consume a frozen qualified PLATFORM sample-clock revision rather than copying timer ownership.
-3. Build the real CYD strip/touch/audio adapter and measure render/audio coexistence on hardware.
-4. Add low-memory editable phoneme dictionaries/rules only if measurements justify them.
-5. Develop XENOLALIA and SPECTRAL MOUTH after the first two candidates have a physically evaluated baseline.
+The precise blocker is not portable speech generation, touch, RGB565 rendering or the sample-clock consumer contract.
+
+The outstanding physical gate is a qualified board-level audio backend with retained ownership/lifecycle evidence: actual timer/DAC (or an explicitly approved alternative), ISR safety, emergency invalidation, analogue output, underrun behavior and coexistence with touch/display on the target board.
+
+Until that evidence exists, this family remains physically unqualified even if hosted native, Windows and target-build jobs pass.
+
+## Next families
+
+XENOLALIA and SPECTRAL MOUTH remain the next instrument families after VOCALIS and PHONOGRID receive final hosted 002 qualification, independent QA and the required owner physical gate.
