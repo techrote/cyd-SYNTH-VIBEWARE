@@ -107,6 +107,19 @@ jobs:
           & ./package/phonogrid_windows.exe --smoke
           if ($LASTEXITCODE -ne 0) { throw "PHONOGRID GDI smoke failed" }
 
+          function Test-WaveOutPath([string]$Exe, [string]$Label, [string]$Receipt) {
+            $proc = Start-Process -FilePath (Resolve-Path $Exe).Path -ArgumentList '--waveout-smoke' -Wait -PassThru
+            if ($proc.ExitCode -eq 77) {
+              "$Label NO_ENDPOINT" | Add-Content -Encoding ascii $Receipt
+            } elseif ($proc.ExitCode -eq 0) {
+              "$Label PASS" | Add-Content -Encoding ascii $Receipt
+            } else {
+              throw "$Label waveOut path failed with exit $($proc.ExitCode)"
+            }
+          }
+          Test-WaveOutPath './package/vocalis_windows.exe' 'VOCALIS' 'package/waveout-probe.txt'
+          Test-WaveOutPath './package/phonogrid_windows.exe' 'PHONOGRID' 'package/waveout-probe.txt'
+
           $root = (Resolve-Path package).Path
           $payloads = @(Get-ChildItem package -File -Recurse | Sort-Object FullName)
           $payloads | ForEach-Object {
@@ -130,6 +143,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Extracted VOCALIS GDI smoke failed" }
           & './extracted tts/phonogrid_windows.exe' --smoke
           if ($LASTEXITCODE -ne 0) { throw "Extracted PHONOGRID GDI smoke failed" }
+          Test-WaveOutPath './extracted tts/vocalis_windows.exe' 'EXTRACTED VOCALIS' 'waveout-extracted.txt'
+          Test-WaveOutPath './extracted tts/phonogrid_windows.exe' 'EXTRACTED PHONOGRID' 'waveout-extracted.txt'
           (Get-FileHash TTS-Articulation-Windows.zip -Algorithm SHA256).Hash | Set-Content TTS-Articulation-Windows.sha256
       - uses: actions/upload-artifact@v4
         with:
@@ -139,7 +154,7 @@ jobs:
             TTS-Articulation-Windows.sha256
           if-no-files-found: error
 
-  esp32-core:
+  esp32-frontpanel:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
