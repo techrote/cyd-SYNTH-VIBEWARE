@@ -27,6 +27,7 @@ static std::atomic<unsigned> playbackState{unsigned(PlaybackState::Stopped)};
 static std::atomic<unsigned> inputOutcome{unsigned(ParseOutcome::Empty)};
 static std::atomic<unsigned> importedCount{0};
 static std::atomic<unsigned> importedPages{1};
+static std::atomic<std::uint32_t> audioEpoch{1};
 static std::array<std::uint32_t,kWidth*kHeight> pixels{};
 static bool held=false,smoke=false,waveoutSmoke=false,painted=false,sounded=false;
 static unsigned ticks=0;
@@ -34,6 +35,7 @@ static std::array<char,96> textbuf{};
 static unsigned textlen=0;
 
 static void publish(){controls.publish(surface.c);grids.publish(surface.grid);}
+static void invalidate_audio(){audioEpoch.fetch_add(1u,std::memory_order_acq_rel);}
 static void import_text(){
     const auto parsed=parse_text_detailed(textbuf.data(),true);
     const auto imported=import_phrase(surface.grid,parsed);
@@ -58,11 +60,19 @@ static void audio_thread(){
         ++prepared;
     }
     audioStatus=prepared==hdr.size()?1:-1;
+    std::uint32_t seen_epoch=audioEpoch.load(std::memory_order_acquire);
     while(!stopFlag&&audioStatus==1){
-        bool queued=false;controls.read(c);grids.read(g);
+        bool queued=false;
+        const auto epoch=audioEpoch.load(std::memory_order_acquire);
+        if(epoch!=seen_epoch){
+            if(waveOutReset(dev)!=MMSYSERR_NOERROR){audioStatus=-1;break;}
+            e.reset();seen_epoch=epoch;
+        }
+        controls.read(c);grids.read(g);
         for(unsigned i=0;i<hdr.size();++i)if(!(hdr[i].dwFlags&WHDR_INQUEUE)){
             e.render(c,g,pcm[i].data(),kBlock);
             voiceSnapshot=e.snapshot();playhead=e.playhead();playbackState=unsigned(e.playback_state());
+            if(audioEpoch.load(std::memory_order_acquire)!=seen_epoch)continue;
             const bool has_voice=std::any_of(pcm[i].begin(),pcm[i].end(),[](auto v){return v!=0;});
             if(waveOutWrite(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR){audioStatus=-1;break;}
             waveQueued.fetch_add(1,std::memory_order_release);
@@ -91,7 +101,11 @@ static void contact(HWND h,bool down,LPARAM l){
     RECT r{};GetClientRect(h,&r);
     int x=GET_X_LPARAM(l)*int(kWidth)/std::max(1L,r.right);
     int y=GET_Y_LPARAM(l)*int(kHeight)/std::max(1L,r.bottom);
+    const bool was_panic=surface.c.panic;
+    const bool was_play=surface.c.play;
+    const auto was_restart=surface.c.restart_revision;
     surface.touch(down,x,y);publish();
+    if((surface.c.panic&&!was_panic)||surface.c.restart_revision!=was_restart||(was_play&&!surface.c.play))invalidate_audio();
 }
 
 static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
@@ -108,8 +122,8 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
         return 0;
     case WM_KEYDOWN:
         if(w==VK_ESCAPE){cancel();ReleaseCapture();}
-        else if(w==VK_SPACE){surface.c.panic=false;surface.c.play=!surface.c.play;publish();}
-        else if(w==VK_F5){surface.c.panic=false;surface.c.play=true;++surface.c.restart_revision;publish();}
+        else if(w==VK_SPACE){surface.c.panic=false;surface.c.play=!surface.c.play;publish();invalidate_audio();}
+        else if(w==VK_F5){surface.c.panic=false;surface.c.play=true;++surface.c.restart_revision;publish();invalidate_audio();}
         else if(w==VK_NEXT){surface.next_page();publish();}
         return 0;
     case WM_TIMER:{
