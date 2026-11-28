@@ -283,7 +283,7 @@ public:
                 total_=remaining_=step_samples(step,c);
                 playhead_.store(index_,std::memory_order_release);
                 ++index_;
-                if(state_value()!=PlaybackState::Restarted)set_state(c.loop?PlaybackState::Looping:PlaybackState::Playing);
+                set_state(c.loop?PlaybackState::Looping:PlaybackState::Playing);
             }
             const unsigned current=index_-1u;
             const auto& step=grid.step[current];
