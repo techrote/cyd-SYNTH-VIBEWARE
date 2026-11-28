@@ -39,6 +39,7 @@ struct Control {
     bool loop = true;
     bool panic = true;
     Layer layer = Layer::Pitch;
+    std::uint8_t phone_bank = 0;
     std::uint16_t base_pitch_hz = 145;
     std::uint16_t tempo = 100;
     std::uint32_t restart_revision = 0;
@@ -92,16 +93,21 @@ inline ImportResult import_phrase(Grid& grid, const ParseResult& parsed) {
     return import_phrase(grid,parsed.phrase,parsed.outcome);
 }
 
+inline constexpr unsigned kPhoneBanks=5;
+inline Phone bank_phone(unsigned bank,unsigned row) {
+    constexpr std::array<std::array<Phone,8>,kPhoneBanks> banks{{
+        {{Phone::AA,Phone::AE,Phone::EH,Phone::EE,Phone::IH,Phone::OO,Phone::UH,Phone::ER}},
+        {{Phone::EY,Phone::AY,Phone::OW,Phone::OY,Phone::AW,Phone::MM,Phone::NN,Phone::NG}},
+        {{Phone::PP,Phone::BB,Phone::TT,Phone::DD,Phone::KK,Phone::GG,Phone::CH,Phone::JH}},
+        {{Phone::FF,Phone::VV,Phone::TH,Phone::DH,Phone::SS,Phone::ZZ,Phone::SH,Phone::ZH}},
+        {{Phone::RR,Phone::LL,Phone::WW,Phone::YY,Phone::HH,Phone::MM,Phone::NN,Phone::NG}}
+    }};
+    return banks[std::min<unsigned>(kPhoneBanks-1,bank)][std::min(7u,row)];
+}
+
 class Surface {
     bool down_=false;
     std::uint32_t rng_=0x514e7a21u;
-    static Phone row_phone(unsigned row) {
-        constexpr std::array<Phone,8> p{
-            Phone::AA,Phone::EE,Phone::OO,Phone::MM,
-            Phone::FF,Phone::SS,Phone::KK,Phone::RR
-        };
-        return p[std::min(7u,row)];
-    }
     static unsigned step_at(int x) { return std::min(15u,unsigned(std::clamp(x,0,319))*16u/320u); }
     unsigned active_index(int x) const { return unsigned(grid.edit_page)*kSteps+step_at(x); }
     void mark_used(unsigned index) {
@@ -156,7 +162,7 @@ public:
             if (y<int(kGridBottom)) {
                 const unsigned index=active_index(x);
                 const unsigned row=std::min(7u,unsigned(y)*8u/kGridBottom);
-                grid.step[index].phone=row_phone(row);
+                grid.step[index].phone=bank_phone(c.phone_bank,row);
                 grid.step[index].stress=std::max<std::uint8_t>(grid.step[index].stress,140);
                 mark_used(index);++grid.generation;
             } else if (y<int(kExpressBottom)) {
@@ -170,8 +176,10 @@ public:
                     if (y<224) c.loop=!c.loop;
                     else next_page();
                 } else if (b==2) mutate();
-                else if (b==3) c.layer=Layer((unsigned(c.layer)+1u)&3u);
-                else { c.panic=true;c.play=false;++c.restart_revision; }
+                else if (b==3) {
+                    if(y<224)c.layer=Layer((unsigned(c.layer)+1u)&3u);
+                    else c.phone_bank=std::uint8_t((unsigned(c.phone_bank)+1u)%kPhoneBanks);
+                } else { c.panic=true;c.play=false;++c.restart_revision; }
             }
         }
         down_=down;
@@ -304,8 +312,6 @@ public:
     }
 };
 
-inline Phone row_phone_for_render(unsigned row);
-
 inline std::uint16_t layer_colour(Layer l) {
     switch(l) {
         case Layer::Pitch:return 0x07ff;
@@ -340,7 +346,7 @@ inline void row(const Control& c,const Grid& grid,unsigned playhead,std::uint32_
             const bool active=(playhead/kSteps)==grid.edit_page&&(playhead%kSteps)==col&&c.play&&!c.panic;
             const bool edge=(x==0)||((x-1)*16u/kWidth!=col)||y==row0||y+1==row1;
             const Phone cellPhone=s.phone;
-            const bool matching=row_phone_for_render(r)==cellPhone;
+            const bool matching=bank_phone(c.phone_bank,r)==cellPhone;
             const auto ink=phone_def(cellPhone).colour;
             dst[x]=edge?0x0000:(matching?dim565(ink,active?8:5):dim565(ink,active?3:1));
         }
@@ -369,16 +375,14 @@ inline void row(const Control& c,const Grid& grid,unsigned playhead,std::uint32_
                 const unsigned page=std::min(2u,local*3u/(kWidth/5u));
                 if(page<grid.page_count)dst[x]=page==grid.edit_page?0xffff:0x7bef;
             }
+            if(b==3&&y>=226&&y<232) {
+                const unsigned x0=3u*kWidth/5u;
+                const unsigned local=x-x0;
+                const unsigned bank=std::min<unsigned>(kPhoneBanks-1,local*kPhoneBanks/(kWidth/5u));
+                dst[x]=bank==c.phone_bank?0xffff:0x39e7;
+            }
         }
     }
-}
-
-inline Phone row_phone_for_render(unsigned row) {
-    constexpr std::array<Phone,8> p{
-        Phone::AA,Phone::EE,Phone::OO,Phone::MM,
-        Phone::FF,Phone::SS,Phone::KK,Phone::RR
-    };
-    return p[std::min(7u,row)];
 }
 
 } // namespace phonogrid
