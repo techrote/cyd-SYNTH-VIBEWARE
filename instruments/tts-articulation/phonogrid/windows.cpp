@@ -138,7 +138,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
                 (smoke?"graphical smoke":(audioStatus==1?"audio active":(audioStatus<0?"audio unavailable":"audio opening")));
             char title[320];
             std::snprintf(title,sizeof(title),
-                "PHONOGRID | Enter imports: %s | input=%s %u tokens/%u pages | page %u/%u | %s | %s",
+                "PHONOGRID | Enter imports: %s | input=%s %u tokens/%u imported pages | edit page %u/3 used=%u | %s | %s",
                 textbuf.data(),parse_outcome_name(outcome),
                 importedCount.load(std::memory_order_acquire),importedPages.load(std::memory_order_acquire),
                 unsigned(surface.grid.edit_page)+1u,unsigned(surface.grid.page_count),
