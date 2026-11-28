@@ -113,9 +113,16 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
         return 0;
     case WM_TIMER:{
         ++ticks;
-        if(smoke&&ticks==2){
-            surface.c.panic=false;surface.c.play=true;
-            surface.touch(true,25,25);surface.touch(false,0,0);publish();
+        if(smoke){
+            if(ticks==2)SendMessageA(h,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(40,50));
+            else if(ticks==3)SendMessageA(h,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(180,95));
+            else if(ticks==4)SendMessageA(h,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(300,135));
+            else if(ticks==5)SendMessageA(h,WM_LBUTTONUP,0,MAKELPARAM(300,135));
+            else if(ticks==6)SendMessageA(h,WM_CHAR,'z',0);
+            else if(ticks==7)SendMessageA(h,WM_CHAR,13,0);
+            else if(ticks==8)SendMessageA(h,WM_KEYDOWN,VK_F5,0);
+            else if(ticks==9)SendMessageA(h,WM_KILLFOCUS,0,0);
+            else if(ticks==10)SendMessageA(h,WM_KEYDOWN,VK_F5,0);
         }
         if(smoke&&!waveoutSmoke){
             static Engine e;std::array<std::int16_t,kBlock> b{};
