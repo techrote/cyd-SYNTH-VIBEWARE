@@ -3,6 +3,7 @@
 #include <windowsx.h>
 #include <mmsystem.h>
 #include "core.hpp"
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdio>
@@ -18,15 +19,21 @@ static Exchange<Control> controls;
 static Exchange<Phrase> phrases;
 static std::atomic<bool> stopFlag{false};
 static std::atomic<int> audioStatus{0};
+static std::atomic<unsigned> waveQueued{0};
+static std::atomic<unsigned> phraseOutcome{unsigned(ParseOutcome::Empty)};
 static std::atomic<std::uint32_t> voiceSnapshot{0};
 static std::array<std::uint32_t,kWidth*kHeight> pixels{};
-static bool held=false,smoke=false,painted=false,sounded=false;
+static bool held=false,smoke=false,waveoutSmoke=false,painted=false,sounded=false;
 static unsigned ticks=0;
 static std::array<char,96> textbuf{};
 static unsigned textlen=0;
 
 static void publish(){controls.publish(surface.c);}
-static void publish_phrase(){phrases.publish(parse_text(textbuf.data()));}
+static void publish_phrase(){
+    const auto parsed=parse_text_detailed(textbuf.data(),true);
+    phraseOutcome.store(unsigned(parsed.outcome),std::memory_order_release);
+    phrases.publish(parsed.phrase);
+}
 static void cancel(){held=false;surface.cancel();publish();}
 
 static void audio_thread(){
@@ -35,7 +42,7 @@ static void audio_thread(){
     HWAVEOUT dev=nullptr;
     if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){audioStatus=-1;return;}
     std::array<std::array<std::int16_t,kBlock>,4> pcm{};
-    std::array<WAVEHDR,4> hdr{};unsigned prepared=0;Engine e;Control c{};Phrase p=parse_text("hello cyber sand");
+    std::array<WAVEHDR,4> hdr{};unsigned prepared=0;Engine e;Control c{};Phrase p{};
     for(unsigned i=0;i<hdr.size();++i){
         hdr[i].lpData=reinterpret_cast<LPSTR>(pcm[i].data());hdr[i].dwBufferLength=sizeof(pcm[i]);
         if(waveOutPrepareHeader(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)break;
@@ -49,11 +56,14 @@ static void audio_thread(){
         for(unsigned i=0;i<hdr.size();++i)if(!(hdr[i].dwFlags&WHDR_INQUEUE)){
             e.render(c,p,pcm[i].data(),kBlock);voiceSnapshot.store(e.snapshot(),std::memory_order_release);
             if(waveOutWrite(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR){audioStatus=-1;break;}
+            waveQueued.fetch_add(1,std::memory_order_release);
             queued=true;
         }
         if(!queued)std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    waveOutReset(dev);for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&hdr[i],sizeof(WAVEHDR));waveOutClose(dev);
+    waveOutReset(dev);
+    for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&hdr[i],sizeof(WAVEHDR));
+    waveOutClose(dev);
 }
 
 static void contact(HWND h,bool down,LPARAM l){
@@ -62,6 +72,7 @@ static void contact(HWND h,bool down,LPARAM l){
     int y=GET_Y_LPARAM(l)*int(kHeight)/std::max(1L,r.bottom);
     surface.touch(down,x,y);publish();
 }
+
 static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
     switch(m){
     case WM_LBUTTONDOWN: held=true;SetCapture(h);contact(h,true,l);return 0;
@@ -79,19 +90,33 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
         return 0;
     case WM_TIMER:{
         ++ticks;surface.tick(GetTickCount());publish();
-        if(smoke){
-            static Engine e;Control c=surface.c;Phrase p=parse_text("vocalis smoke");
-            if(ticks==2){surface.c.panic=false;surface.c.autoplay=true;surface.c.gate=true;publish();c=surface.c;}
+        if(smoke&&ticks==2){
+            surface.c.panic=false;surface.c.autoplay=true;surface.c.gate=true;publish();
+        }
+        if(smoke&&!waveoutSmoke){
+            static Engine e;
+            Control c=surface.c;Phrase p=parse_text("vocalis smoke");
             std::array<std::int16_t,kBlock> b{};e.render(c,p,b.data(),b.size());voiceSnapshot=e.snapshot();
             if(std::any_of(b.begin(),b.end(),[](auto v){return v!=0;}))sounded=true;
         }
         InvalidateRect(h,nullptr,FALSE);UpdateWindow(h);
         if(ticks%20==0){
-            char title[200];std::snprintf(title,sizeof(title),"VOCALIS | text: %s | %s",textbuf.data(),
-              smoke?"graphical smoke":(audioStatus==1?"audio active":(audioStatus<0?"audio unavailable":"audio opening")));
+            const auto outcome=ParseOutcome(phraseOutcome.load(std::memory_order_acquire));
+            const char* status=waveoutSmoke?"waveOut path probe":
+                (smoke?"graphical smoke":(audioStatus==1?"audio active":(audioStatus<0?"audio unavailable":"audio opening")));
+            char title[256];
+            std::snprintf(title,sizeof(title),"VOCALIS | text: %s | input=%s | %s",
+                          textbuf.data(),parse_outcome_name(outcome),status);
             SetWindowTextA(h,title);
         }
-        if(smoke&&ticks>25){KillTimer(h,1);PostQuitMessage(painted&&sounded?0:2);}
+        if(smoke&&ticks>25){
+            KillTimer(h,1);
+            if(waveoutSmoke){
+                const int audio=audioStatus.load(std::memory_order_acquire);
+                if(audio<0)PostQuitMessage(77);
+                else PostQuitMessage(painted&&waveQueued.load(std::memory_order_acquire)>0?0:2);
+            }else PostQuitMessage(painted&&sounded?0:2);
+        }
         return 0;}
     case WM_PAINT:{
         PAINTSTRUCT ps{};HDC dc=BeginPaint(h,&ps);RECT r{};GetClientRect(h,&r);
@@ -106,14 +131,16 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
     case WM_DESTROY: cancel();PostQuitMessage(0);return 0;
     } return DefWindowProcA(h,m,w,l);
 }
+
 int main(int argc,char** argv){
-    smoke=argc>1&&std::strcmp(argv[1],"--smoke")==0;
+    if(argc>1&&std::strcmp(argv[1],"--smoke")==0)smoke=true;
+    else if(argc>1&&std::strcmp(argv[1],"--waveout-smoke")==0){smoke=true;waveoutSmoke=true;}
     std::strcpy(textbuf.data(),"hello cyber sand");textlen=std::strlen(textbuf.data());publish_phrase();publish();
     WNDCLASSA wc{};wc.lpfnWndProc=wnd;wc.hInstance=GetModuleHandleA(nullptr);wc.lpszClassName="VocalisWindow";wc.hCursor=LoadCursor(nullptr,IDC_CROSS);
     if(!RegisterClassA(&wc))return 1;
     HWND h=CreateWindowA(wc.lpszClassName,"VOCALIS",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,660,520,nullptr,nullptr,wc.hInstance,nullptr);
     if(!h)return 1;ShowWindow(h,SW_SHOW);if(!SetTimer(h,1,smoke?30:12,nullptr))return 1;
-    std::thread worker;if(!smoke)worker=std::thread(audio_thread);
+    std::thread worker;if(!smoke||waveoutSmoke)worker=std::thread(audio_thread);
     MSG msg{};int ret=0;while((ret=GetMessageA(&msg,nullptr,0,0))>0){TranslateMessage(&msg);DispatchMessageA(&msg);}
     stopFlag=true;if(worker.joinable())worker.join();return ret<0?1:int(msg.wParam);
 }
