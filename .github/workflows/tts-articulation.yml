@@ -1,0 +1,113 @@
+name: TTS-ARTICULATION-001
+on:
+  pull_request:
+    paths:
+      - 'instruments/tts-articulation/**'
+      - '.github/workflows/tts-articulation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release build and replay
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation
+          cmake -S "$d" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+          (cd build && sha256sum vocalis.wav phonogrid.wav vocalis.ppm phonogrid.ppm > media.sha256)
+      - name: Clang sanitizers
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            "$d/vocalis/replay.cpp" -o vocalis-san
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
+            "$d/phonogrid/replay.cpp" -o phonogrid-san
+          ASAN_OPTIONS=detect_leaks=1 ./vocalis-san
+          ASAN_OPTIONS=detect_leaks=1 ./phonogrid-san
+      - name: Exact shared ClockSink pin
+        uses: actions/checkout@v4
+        with:
+          ref: 6623e3b4fd26513f7d516f513d024b397245818e
+          path: platform-pin
+      - name: Shared sample-clock compatibility
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            -I"$d" -Iplatform-pin/platform/dac-lifecycle \
+            "$d/platform_probe.cpp" -o platform-probe
+          ./platform-probe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tts-articulation-native-media
+          path: |
+            build/vocalis.wav
+            build/phonogrid.wav
+            build/vocalis.ppm
+            build/phonogrid.ppm
+            build/media.sha256
+          if-no-files-found: warn
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build same-core replay and graphical audition applications
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $d = "instruments/tts-articulation"
+          cmake -S $d -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>"
+          cmake --build build --config Release
+          ctest --test-dir build -C Release --output-on-failure
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item build/Release/vocalis_replay.exe package/
+          Copy-Item build/Release/phonogrid_replay.exe package/
+          Copy-Item build/Release/vocalis_windows.exe package/
+          Copy-Item build/Release/phonogrid_windows.exe package/
+          Copy-Item "$d/README.md" package/
+          Get-FileHash package/* -Algorithm SHA256 | Format-Table -AutoSize | Out-String | Set-Content package/SHA256.txt
+          Compress-Archive -Path package/* -DestinationPath TTS-Articulation-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts-articulation-windows-audition
+          path: TTS-Articulation-Windows.zip
+          if-no-files-found: error
+
+  esp32-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile portable cores for classic ESP32 toolchain
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation/target
+          python -m pip install platformio==6.1.18
+          pio run -d "$d" -e cyd-tts-core-probe 2>&1 | tee target-build.log
+          mkdir -p target-receipts
+          pio pkg list -d "$d" > target-receipts/packages.txt
+          cp target-build.log target-receipts/
+          cp "$d/.pio/build/cyd-tts-core-probe/firmware.elf" target-receipts/
+          cp "$d/.pio/build/cyd-tts-core-probe/firmware.map" target-receipts/
+          sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
+          echo "Compile-only portable-core probe. No audio/display/touch peripheral is owned; no installable BIN is published." > target-receipts/README.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tts-articulation-esp32-core-receipts-no-bin
+          path: target-receipts/
+          if-no-files-found: warn
