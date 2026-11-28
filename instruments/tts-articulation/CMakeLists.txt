@@ -12,6 +12,7 @@ endif()
 
 add_executable(vocalis_replay vocalis/replay.cpp)
 add_executable(phonogrid_replay phonogrid/replay.cpp)
+add_executable(tts_exchange_test exchange_test.cpp)
 
 if(WIN32)
   add_executable(vocalis_windows vocalis/windows.cpp)
@@ -23,3 +24,4 @@ endif()
 enable_testing()
 add_test(NAME vocalis_replay COMMAND vocalis_replay)
 add_test(NAME phonogrid_replay COMMAND phonogrid_replay)
+add_test(NAME tts_exchange_test COMMAND tts_exchange_test)
