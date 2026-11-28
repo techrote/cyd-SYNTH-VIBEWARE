@@ -483,3 +483,33 @@ synthetic uniform image, 15,360 logical consumed samples and a 50 ms injected
 stall across micros wrap; checks exact code digest, fraction, starvation,
 skipped count, queue flush and explicit rearm. Actual embedded compile/link,
 runtime timing, physical audio and offload benefit are separate gates.
+
+## M29: digital coexistence capture
+
+Use the existing offline capture analyser with `--digital` for M28. It
+requires two complete ordered panel meter triplets (METER, PANEL, DIGITAL);
+the auxiliary still emits two METER/WORKER pairs. Visual-only mode remains
+strictly unchanged in its input format and schema 1 output. Digital mode
+allows touch at the boundaries because the digital panel does not disable
+remote computation on contact.
+
+    python checkpoint_capture.py --digital --arm radio-off --panel off.log --panel-board "actual CYD" --panel-sha256 <actual-panel-digest> --out off-digital.json
+    python checkpoint_capture.py --digital --arm s3 --panel panel.log --panel-board "actual CYD" --panel-sha256 <actual-panel-digest> --worker worker.log --worker-board "actual S3" --worker-sha256 <actual-worker-digest> --out s3-digital.json
+
+Schema 2 reports logical due/consumed/skipped samples, non-midpoint
+fraction, refill/fault/expiry deltas, approximate service work fraction,
+lifetime maximum service gap/cost and boundary queue/arm/palette/colour/XY.
+Keep external arm/mute and outage event timestamps; counters include muted
+intervals, boundary armed flags do not prove continuous arm, and rolling
+FNV digest is not an interval checksum. Meter uptime is sampled before the
+digital row, so rates are approximate. Do not infer asynchronous DAC
+deadlines, acoustic output or hardware underruns.
+
+For separately authorized physical evaluation, compare the same digital
+firmware and scene across radio-off, radio-local, S3, C3 and outage arms.
+Use repeated matched-duration captures, record gestures/palette/colour and
+arm times, retain adverse samples and compare display cadence, work
+fractions, logical starvation and heap. Keep muted baselines separate.
+Do not combine unsynchronized peer counts into loss or RTT. No flash,
+deployment, audio backend enablement or physical qualification is authorized
+by this tool.
