@@ -163,7 +163,7 @@ void setup(){
     vocal_engine.reset();grid_engine.reset();
     due=micros();frame_at=millis()-50u;ready=true;
     Serial.printf("TTS front-panel ready; PLATFORM ClockSink contract=%s; physical audio backend HOLD; witness=%lu\n",
-                  contract_ok?"PASS":"FAIL",unsigned long(digital_witness));
+                  contract_ok?"PASS":"FAIL",static_cast<unsigned long>(digital_witness));
 }
 
 void loop(){
