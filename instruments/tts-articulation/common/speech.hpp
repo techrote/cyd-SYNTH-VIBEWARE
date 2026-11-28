@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <type_traits>
 
 namespace ttsart {
 
@@ -135,40 +136,38 @@ inline Phrase parse_text(const char* text) {
 template <typename T>
 class Exchange {
     static_assert(std::atomic<std::uint32_t>::is_always_lock_free, "32-bit atomics required");
-    static constexpr std::uint32_t kNone = 3u;
-    alignas(4) std::array<T, 3> slot_{};
-    std::atomic<std::uint32_t> published_{0};
-    mutable std::atomic<std::uint32_t> hazard_{kNone};
-    std::atomic<std::uint32_t> generation_{0};
+    static_assert(std::is_trivially_copyable<T>::value, "snapshot type must be trivially copyable");
+    static constexpr std::size_t kWords = (sizeof(T) + sizeof(std::uint32_t) - 1) / sizeof(std::uint32_t);
+    std::array<std::atomic<std::uint32_t>, kWords> word_{};
+    std::atomic<std::uint32_t> sequence_{0};
 public:
-    // Single control/UI writer. With three slots there is always one slot that
-    // is neither published nor protected by the audio reader's hazard.
-    void publish(const T& value) {
-        const auto pub = published_.load(std::memory_order_acquire);
-        const auto haz = hazard_.load(std::memory_order_acquire);
-        std::uint32_t free = 0;
-        while (free == pub || free == haz) ++free;
-        slot_[free] = value;
-        published_.store(free, std::memory_order_release);
-        generation_.fetch_add(1u, std::memory_order_release);
+    Exchange() {
+        for (auto& w: word_) w.store(0u,std::memory_order_relaxed);
     }
-    // Single audio reader. Publish the hazard before dereferencing, then
-    // validate that the published slot did not change. A writer may retire an
-    // old slot before the hazard appears, but validation prevents dereference.
+    // Single control/UI writer. Payload words are atomic so a racing reader
+    // never performs a C++ data race. Odd sequence means publication active.
+    void publish(const T& value) {
+        std::array<std::uint32_t,kWords> local{};
+        std::memcpy(local.data(),&value,sizeof(T));
+        const auto odd=sequence_.fetch_add(1u,std::memory_order_seq_cst)+1u;
+        for(std::size_t i=0;i<kWords;++i)word_[i].store(local[i],std::memory_order_seq_cst);
+        sequence_.store(odd+1u,std::memory_order_seq_cst);
+    }
+    // Single audio reader. Accept only a complete even sequence seen before
+    // and after the atomic payload copy; otherwise retry without blocking.
     bool read(T& out, std::uint32_t* generation = nullptr) const {
-        for (unsigned tries=0; tries<8; ++tries) {
-            const auto p = published_.load(std::memory_order_acquire);
-            hazard_.store(p, std::memory_order_release);
-            if (published_.load(std::memory_order_acquire) != p) {
-                hazard_.store(kNone, std::memory_order_release);
-                continue;
+        std::array<std::uint32_t,kWords> local{};
+        for(unsigned tries=0;tries<16;++tries){
+            const auto a=sequence_.load(std::memory_order_seq_cst);
+            if(a&1u)continue;
+            for(std::size_t i=0;i<kWords;++i)local[i]=word_[i].load(std::memory_order_seq_cst);
+            const auto b=sequence_.load(std::memory_order_seq_cst);
+            if(a==b && !(b&1u)){
+                std::copy_n(reinterpret_cast<const unsigned char*>(local.data()),sizeof(T),reinterpret_cast<unsigned char*>(&out));
+                if(generation)*generation=b>>1;
+                return true;
             }
-            out = slot_[p];
-            if (generation) *generation = generation_.load(std::memory_order_acquire);
-            hazard_.store(kNone, std::memory_order_release);
-            return true;
         }
-        hazard_.store(kNone, std::memory_order_release);
         return false;
     }
 };
