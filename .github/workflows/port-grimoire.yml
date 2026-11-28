@@ -82,7 +82,9 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Cannot fetch P14 source" }
           $archive = Join-Path $env:RUNNER_TEMP 'grimoire-p14.zip'
           $extract = Join-Path $env:RUNNER_TEMP 'grimoire P14 source'
-          git archive --format=zip "--output=$archive" $pin platform/dac-lifecycle/clock_sink.hpp
+          $root = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $root) { throw "Cannot resolve repository root" }
+          git -C $root archive --format=zip "--output=$archive" $pin platform/dac-lifecycle/clock_sink.hpp
           if ($LASTEXITCODE -ne 0) { throw "Cannot export P14 source" }
           Expand-Archive -LiteralPath $archive -DestinationPath $extract
           $header = Join-Path $extract 'platform/dac-lifecycle/clock_sink.hpp'
