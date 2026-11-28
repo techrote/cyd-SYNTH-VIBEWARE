@@ -12,10 +12,13 @@ template<class Driver, class Sink> class TimerLifecycle {
         bool ok=true;
         if(timer_) ok=driver_.pause()&&ok;
         if(dac_){driver_.midpoint();ok=driver_.disable()&&ok;}
-        if(handler_) ok=driver_.remove()&&ok;
-        bool freed=true;
-        if(timer_){freed=driver_.deinit();ok=freed&&ok;}
-        // Retain the clock lock if timer deinitialization failed.
+        // Do not free the timer state while a registered handler may still
+        // reference it. The caller must retain static driver/sink lifetime.
+        const bool detached=!handler_||driver_.remove();
+        ok=detached&&ok;
+        bool freed=detached;
+        if(timer_&&detached){freed=driver_.deinit();ok=freed&&ok;}
+        // Retain the clock lock on uncertain handler removal or timer deinit.
         if(clock_&&freed)ok=driver_.release_clock()&&ok;
         live_=false;clean_=ok;return ok;
     }

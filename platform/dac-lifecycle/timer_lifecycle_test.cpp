@@ -24,7 +24,15 @@ int main(){
         assert(!life.start());assert(life.stop());assert(d.trace==expected[i]);++cases;}
     for(char c:std::string("PDHIC")){Driver d;Sink s;d.cleanupFail=c;cyd_platform::TimerLifecycle<Driver,Sink> life(d,s);
         assert(life.start()&&life.live());assert(!life.stop()&&!life.live()&&!life.cleanup_ok());
-        assert(d.trace==(c=='I'?"cifhpesPMDHI":"cifhpesPMDHIC"));assert(!life.stop()&&!life.start());assert(s.invalidations==2);++cases;}
+        assert(d.trace==(c=='H'?"cifhpesPMDH":c=='I'?"cifhpesPMDHI":"cifhpesPMDHIC"));assert(!life.stop()&&!life.start());assert(s.invalidations==2);++cases;}
+    // Rollback after partial startup must also retain timer/clock if the
+    // registered handler cannot be removed; no automatic second attempt.
+    for(char c:std::string("pes")){Driver d;Sink s;d.fail=c;d.cleanupFail='H';
+        cyd_platform::TimerLifecycle<Driver,Sink> life(d,s);
+        assert(!life.start()&&!life.live()&&!life.cleanup_ok());
+        const std::string trace=std::string("cifh")+std::string("pes").substr(0,std::string("pes").find(c)+1)+"PMDH";
+        assert(d.trace==trace&&s.invalidations==2);
+        assert(!life.stop()&&!life.start()&&d.trace==trace);++cases;}
     Driver d;Sink s;cyd_platform::TimerLifecycle<Driver,Sink> life(d,s);d.core=false;
     assert(!life.start()&&!life.stop()&&d.trace.empty());d.core=true;
     assert(life.start()&&life.live()&&s.invalidations==1);d.core=false;assert(!life.stop()&&life.live());

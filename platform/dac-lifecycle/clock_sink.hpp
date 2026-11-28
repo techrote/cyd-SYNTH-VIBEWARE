@@ -45,7 +45,12 @@ public:
         running_.store(1,std::memory_order_release);
         return true;
     }
-    __attribute__((always_inline)) inline std::uint8_t tick() {
+    // Preserve target GCC force-inlining; MSVC/clang-cl host fixtures do not
+    // require it and must not parse the GNU-only attribute.
+#if defined(__GNUC__) && !defined(_MSC_VER)
+    __attribute__((always_inline))
+#endif
+    inline std::uint8_t tick() {
         const U epoch=request_.load(std::memory_order_acquire);
         if(epoch!=seen_) {
             read_.store(write_.load(std::memory_order_acquire),std::memory_order_release);

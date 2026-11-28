@@ -1,8 +1,10 @@
-name: PLATFORM P15R timer-DAC compile-only comparison
+name: PLATFORM P16 timer-DAC and portable consumer qualification
 on:
   pull_request:
     paths:
       - 'platform/dac-lifecycle/timer_lifecycle*'
+      - 'platform/dac-lifecycle/clock_sink.hpp'
+      - 'platform/dac-lifecycle/msvc/**'
       - 'platform/dac-lifecycle/esp32_timer_dac.hpp'
       - 'platform/dac-lifecycle/prepare_p15.py'
       - 'platform/dac-lifecycle/audit_p15.py'
@@ -64,3 +66,35 @@ jobs:
           name: platform-p15-target-receipts-no-firmware
           path: target-receipts/
           if-no-files-found: warn
+  msvc:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Preserve raw source line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 9382d8beea9dc259cb148c68f1c2899a857e18d1
+          path: consumer
+      - uses: actions/checkout@v4
+        with:
+          ref: 287e1054f89fc62c01c8645ee051a7de92a57d34
+          path: phosphor-consumer
+      - name: Actual MSVC portable consumer and lifecycle execution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C consumer rev-parse HEAD) -ne '9382d8beea9dc259cb148c68f1c2899a857e18d1') { throw 'Wrong Grimoire pin' }
+          if ((git -C phosphor-consumer rev-parse HEAD) -ne '287e1054f89fc62c01c8645ee051a7de92a57d34') { throw 'Wrong PHOSPHOR pin' }
+          $blob = git rev-parse HEAD:platform/dac-lifecycle/clock_sink.hpp
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve ClockSink blob' }
+          if ((git hash-object --no-filters platform/dac-lifecycle/clock_sink.hpp) -ne $blob) { throw 'ClockSink bytes mismatch' }
+          cmake -S platform/dac-lifecycle/msvc -B 'msvc build with spaces' -A x64 -DREQUIRE_MSVC=ON "-DGRIMOIRE_SOURCE=$PWD/consumer/instruments/fm1-ports/grimoire" "-DPHOSPHOR_SOURCE=$PWD/phosphor-consumer/instruments/phosphor"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC configure failed' }
+          cmake --build 'msvc build with spaces' --config Release --parallel 3
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC build failed' }
+          ctest --test-dir 'msvc build with spaces' -C Release --output-on-failure -V
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC execution failed' }
