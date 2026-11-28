@@ -188,7 +188,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
 int main(int argc,char** argv){
     if(argc>1&&std::strcmp(argv[1],"--smoke")==0)smoke=true;
     else if(argc>1&&std::strcmp(argv[1],"--waveout-smoke")==0){smoke=true;waveoutSmoke=true;}
-    std::strcpy(textbuf.data(),"painted phonetic rhythm");textlen=std::strlen(textbuf.data());
+    std::snprintf(textbuf.data(),textbuf.size(),"%s","painted phonetic rhythm");textlen=static_cast<unsigned>(std::strlen(textbuf.data()));
     import_text();
     WNDCLASSA wc{};wc.lpfnWndProc=wnd;wc.hInstance=GetModuleHandleA(nullptr);wc.lpszClassName="PhonoGridWindow";wc.hCursor=LoadCursor(nullptr,IDC_CROSS);
     if(!RegisterClassA(&wc))return 1;
