@@ -1,0 +1,90 @@
+name: Integration Xenoresonator strip A/B (compile only)
+on:
+  pull_request:
+    paths:
+      - 'integration/xeno_strip_ab.py'
+      - 'integration/xeno_strip_ab_test.py'
+      - '.github/workflows/integration-xeno-strip-ab.yml'
+permissions:
+  contents: read
+jobs:
+  strip-ab:
+    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'integration/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 260098ea439ccd0f34fef26d454e89f31de0720e
+          path: pinned-baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: d33fbb23e5297871c1e6a8a51c022a6ade453024
+          path: pinned-platform
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Stage exact pinned baseline and non-adopted variant; replay real renderer
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          stage="$RUNNER_TEMP/xeno-ab"
+          python integration/xeno_strip_ab_test.py --baseline pinned-baseline --platform pinned-platform
+          python integration/xeno_strip_ab.py --baseline pinned-baseline --platform pinned-platform --out "$stage"
+          mkdir ab-evidence
+          cp "$stage/source-receipt.json" ab-evidence/
+          printf 'commit=%s\ntree=%s\nphysical=HOLD\nadopted=false\n' "$EXPECTED_HEAD" "$(git rev-parse HEAD^{tree})" > ab-evidence/run-identity.txt
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$stage/strip" "$stage/strip_test.cpp" -o "$stage/host-gcc"
+          "$stage/host-gcc" | tee ab-evidence/host-gcc.txt
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$stage/strip" "$stage/strip_test.cpp" -o "$stage/host-clang"
+          "$stage/host-clang" | tee ab-evidence/host-clang.txt
+      - name: Compile baseline and strip with identical pinned profile
+        run: |
+          set -euo pipefail
+          python -m pip install platformio==6.1.18 intelhex==2.3.0
+          stage="$RUNNER_TEMP/xeno-ab"
+          for variant in baseline strip; do
+            project="$stage/$variant"
+            receipt="$PWD/ab-evidence/$variant"
+            mkdir "$receipt"
+            export PLATFORMIO_CORE_DIR="$stage/pio-$variant"
+            export NO_COLOR=1
+            python -m platformio run -d "$project" -e cyd-port-xeno 2>&1 | tee "$receipt/build.txt"
+            python -m platformio pkg list -d "$project" -e cyd-port-xeno > "$receipt/packages.txt"
+            lib="$project/.pio/libdeps/cyd-port-xeno/LovyanGFX/src/lgfx/v1"
+            test "$(git hash-object "$lib/LGFXBase.hpp")" = 8d38b0854c7ee80136d31e3557639a7c79c4b1a3
+            test "$(git hash-object "$lib/LGFXBase.cpp")" = cb8962671fb10914f475d05d70aa7cadeb78e3cd
+            test "$(git hash-object "$lib/panel/Panel_LCD.inl")" = 5db5c48391d90213e56d6b72482c07ffd47a20c9
+            test "$(git hash-object "$lib/platforms/esp32/Bus_SPI.inl")" = 6b5f38f345f339b016162301cef12436c81df0a0
+            printf 'LovyanGFX 1.2.32 reviewed source blobs verified\n' > "$receipt/display-source.txt"
+            built="$project/.pio/build/cyd-port-xeno"
+            test -s "$built/firmware.map"
+            test -s "$built/firmware.elf"
+            cp "$built/firmware.map" "$receipt/"
+            sha256sum "$built/firmware.elf" | cut -d ' ' -f1 > "$receipt/elf-sha256.txt"
+          done
+          PYTHONPATH=integration python - <<'PY'
+          import json, re
+          from pathlib import Path
+          from board_batch import sizes
+          root = Path('ab-evidence')
+          records = {v: sizes(re.sub(r'\x1b\[[0-9;]*m', '', (root/v/'build.txt').read_text())) for v in ('baseline', 'strip')}
+          delta = {k: records['strip'][k]['used'] - records['baseline'][k]['used'] for k in ('ram', 'flash')}
+          print(json.dumps(dict(variants=records, delta_bytes=delta, physical='HOLD', adopted=False), indent=2))
+          (root/'comparison.json').write_text(json.dumps(dict(variants=records, delta_bytes=delta, physical='HOLD', adopted=False), indent=2)+'\n')
+          PY
+          (cd ab-evidence && find . -type f ! -path './SHA256SUMS' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - name: Retain comparison evidence only (no firmware)
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenoresonator-strip-ab-compile-only
+          path: ab-evidence/
+          if-no-files-found: error
