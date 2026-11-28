@@ -105,7 +105,8 @@ Regression coverage includes:
 - deterministic text parsing/mutation;
 - fixed-capacity gesture recording;
 - grid transition continuity;
-- actual RGB565 row rendering from current state.
+- actual RGB565 row rendering from current state;
+- 500,000 concurrent control-snapshot publications with no torn read, using sequence-validated lock-free 32-bit atomic words.
 
 Initial specimen hashes from the author-host run:
 
@@ -114,7 +115,7 @@ Initial specimen hashes from the author-host run:
 - `vocalis.ppm` — `b7b8d3e436a46024b342241162b2737ad83049f372703313bd40ead8a7603d2f`
 - `phonogrid.ppm` — `563d430f820684dff46dbabebfe4513da44c6812902f94e7965631480e606966`
 
-Hosted CI must reproduce or supersede these receipts; independent QA remains separate.
+Hosted author CI run 46185240242 reproduced the branch at checkpoint 59453a4936687454b1b16bdfe2dc65ec49af1f8f: native, Windows build/replay and compile-only ESP32 core jobs all PASS. Native CI also PASSed the exact pinned PLATFORM ClockSink compatibility probe. The succeeding workflow amendment adds sanitizer coverage for the concurrent snapshot exchange and hosted GDI smoke/extracted-package execution; the current PR conversation records the final exact-head result. Independent QA remains separate.
 
 ## Qualification matrix
 
@@ -123,10 +124,10 @@ Hosted CI must reproduce or supersede these receipts; independent QA remains sep
 | Concept / distinct behavior | PASS — two materially different touch instruments |
 | Linux portable core | PASS — author GCC + Clang ASan/UBSan |
 | Deterministic PCM/render replay | PASS — author checkpoint |
-| Shared sample-clock compatibility | NOT RUN locally; dedicated exact-pin CI test authored |
-| Windows native replay | NOT RUN locally; MSVC CI authored |
-| Windows graphical audition | SOURCE AUTHORED / NOT RUN locally |
-| ESP32 portable-core compile | NOT RUN locally; PlatformIO CI authored |
+| Shared sample-clock compatibility | PASS — author exact-copy probe + hosted exact-pin PR #16 ClockSink probe on run 46185240242 |
+| Windows native replay | PASS — hosted MSVC build + CTest on run 46185240242 |
+| Windows graphical audition | BUILD PASS on run 46185240242; hosted GDI smoke added in succeeding exact-head workflow |
+| ESP32 portable-core compile | PASS — hosted PlatformIO compile-only job on run 46185240242; no BIN artifact published |
 | CYD audio/touch/display adapter | BLOCKED intentionally on shared PLATFORM convergence |
 | Physical touch/audio/frame/heap measurements | NOT RUN — hardware required |
 | Wireless S3/C3 offload | NOT APPLICABLE to M1; standalone path retained |
@@ -135,7 +136,7 @@ Hosted CI must reproduce or supersede these receipts; independent QA remains sep
 
 ## Next engineering work
 
-1. Have CI and independent QA reproduce the native and Windows candidates.
+1. Have independent QA reproduce the exact-head native, Windows graphical and target-core evidence.
 2. Consume a frozen qualified PLATFORM sample-clock revision rather than copying timer ownership.
 3. Build the real CYD strip/touch/audio adapter and measure render/audio coexistence on hardware.
 4. Add low-memory editable phoneme dictionaries/rules only if measurements justify them.
