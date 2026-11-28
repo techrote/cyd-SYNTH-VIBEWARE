@@ -367,7 +367,7 @@ inline void row(const Control& c,const Grid& grid,unsigned playhead,std::uint32_
         for(unsigned x=0;x<kWidth;++x){
             const unsigned b=std::min(4u,x*5u/kWidth);
             const bool sel=(b==0&&c.play)||(b==1&&c.loop)||(b==3);
-            const auto ink=b==4?0xf800:(b==2?0xfd20:(b==3?layer_colour(c.layer):0xbdd7));
+            const std::uint16_t ink=b==4?std::uint16_t(0xf800):(b==2?std::uint16_t(0xfd20):(b==3?layer_colour(c.layer):std::uint16_t(0xbdd7)));
             const bool edge=(x==0)||((x-1)*5u/kWidth!=b)||y==kExpressBottom||y==kHeight-1;
             dst[x]=edge?0x0000:dim565(ink,(b==3||sel)?7:2);
             if(b==1&&y>=226&&y<232) {
