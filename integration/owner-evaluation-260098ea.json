@@ -1,0 +1,30 @@
+{
+  "head": "260098ea439ccd0f34fef26d454e89f31de0720e",
+  "tree": "2274b606cfd0e6cf8c503adeeff681e8eaed6602",
+  "preview_sha256": "9970ac841b2019b2dfc8f7b6a175b93d7126fa04995a5fe862e04c0c7b2af117",
+  "qa": {
+    "head": "8f9ee70c2ebb931b82a911b3b6831f27c6c5d25c",
+    "run": 46183664182,
+    "windows_job": 141098640925,
+    "target_job": 141098641194,
+    "target_artifact": 15278911986,
+    "target_sha256": "2b9895102f6cb78223634e9b6d5e65dd272a1f9a2a67d18ecc06fe4d7201a8fb",
+    "extracted_apps": 6,
+    "exact_regenerated_media": 93,
+    "target_profiles": 7
+  },
+  "owner_zip": {
+    "bytes": 26665560,
+    "sha256": "544b2cd5839f268b460b829c4cdc0abfd456857cd3192b1930cf78f0eab41250",
+    "manifest_checks": 220,
+    "original_files_preserved": 217
+  },
+  "assembly": {
+    "script": "integration/owner_evaluation.py",
+    "blob": "2654d67f856dd32bca157c2d30c45e469381634b",
+    "tests": "two byte-identical assemblies; two altered-input rejections; CRC and full manifest; 56 independent target checks"
+  },
+  "physical": "HOLD",
+  "merge": "HOLD",
+  "status": "Independent Windows extracted replay and target compile/link passed for frozen source; owner evaluation pending."
+}
