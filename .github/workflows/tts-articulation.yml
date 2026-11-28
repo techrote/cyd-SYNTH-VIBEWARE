@@ -21,6 +21,8 @@ jobs:
           cmake -S "$d" -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build
           ctest --test-dir build --output-on-failure
+          ./build/tts_resource_probe > build/resource.txt
+          ./build/tts_corpus_replay > build/common-corpus.txt
           (cd build && sha256sum vocalis.wav phonogrid.wav vocalis.ppm phonogrid.ppm vocalis-common-corpus.wav phonogrid-common-corpus.wav > media.sha256)
       - name: Clang sanitizers
         run: |
@@ -63,6 +65,8 @@ jobs:
             build/vocalis-common-corpus.wav
             build/phonogrid-common-corpus.wav
             build/media.sha256
+            build/resource.txt
+            build/common-corpus.txt
           if-no-files-found: warn
 
   windows:
@@ -187,6 +191,7 @@ jobs:
           mkdir -p target-receipts
           pio pkg list -d "$d" > target-receipts/packages.txt
           cp target-build.log target-receipts/
+          grep -E '(^|[[:space:]])(RAM:|Flash:)' target-build.log > target-receipts/footprint.txt || true
           cp "$d/.pio/build/cyd-tts-frontpanel/firmware.elf" target-receipts/
           cp "$d/.pio/build/cyd-tts-frontpanel/firmware.map" target-receipts/
           sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
