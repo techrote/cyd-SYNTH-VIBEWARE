@@ -32,7 +32,7 @@ jobs:
           stage="$PWD/owner package"
           mkdir -p "$stage/media" "$stage/notices"
           git -c core.autocrlf=false -c core.eol=lf archive --format=tar HEAD instruments/membrane | tar -xf - --strip-components=2 -C "$stage"
-          for f in core.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md; do
+          for f in core.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md M1R.md M2.md verify-extracted.sh; do
             test "$(git hash-object --no-filters "$stage/$f")" = "$(git rev-parse "HEAD:instruments/membrane/$f")"
           done
           git rev-parse HEAD HEAD^{tree} > "$stage/SOURCE.txt"
@@ -86,6 +86,13 @@ jobs:
           ./replay.exe "reproduced media"
           diff -qr media "reproduced media"
           ./board-test.exe
+      - name: Clean rebuild from extracted source only
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          source="$PWD/extracted owner package"
+          test "$(git hash-object --no-filters "$source/verify-extracted.sh")" = "$(git rev-parse HEAD:instruments/membrane/verify-extracted.sh)"
+          bash "$source/verify-extracted.sh" "$PWD" "$source" "$PWD/clean rebuilt package" "${{ github.event.pull_request.head.sha }}" windows
       - name: Extracted actual graphical smoke without compiler PATH
         shell: pwsh
         run: |
@@ -97,6 +104,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Graphical smoke failed" }
           & ".\MEMBRANE.exe" --rub-smoke
           if ($LASTEXITCODE -ne 0) { throw "Rub graphical smoke failed" }
+          Set-Location "../clean rebuilt package"
+          & ".\board-test.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Clean rebuilt board fixture failed" }
+          & ".\MEMBRANE.exe" --smoke
+          if ($LASTEXITCODE -ne 0) { throw "Clean rebuilt graphical smoke failed" }
+          & ".\MEMBRANE.exe" --rub-smoke
+          if ($LASTEXITCODE -ne 0) { throw "Clean rebuilt rub graphical smoke failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: membrane-windows-owner-candidate
