@@ -29,13 +29,25 @@ AudioOwner<cyd_platform::ClockSink> session(sink);''')
     s = replace(s, 'std::uint32_t touchAt=0,due=0;\nunsigned fraction=0;', 'std::uint32_t touchAt=0;')
     start, end = s.index('void digitalBlock('), s.index('void present(')
     s = s[:start] + 'void audioService(std::uint32_t now){session.fill(now);}\n' + s[end:]
-    s = replace(s, 'lcd.setTextColor(0xffff);lcd.setCursor(x,y);lcd.print(value);', '''if(std::strcmp(value,"BOOT to arm digital test")==0)value="BOOT to arm - engineering";
+    s = replace(s, 'lcd.setTextColor(0xffff);lcd.setCursor(x,y);lcd.print(value);', '''if(std::strcmp(value,"BOOT to arm digital test")==0)value=lifecycle.live()?"BOOT to arm - engineering":"BOOT to start DAC";
         else if(std::strcmp(value,"Tap 8 points - no DAC")==0)value="Tap 8 points";
         else if(std::strcmp(value,"Digital test only - no DAC")==0)value="Timer DAC - engineering";
         lcd.setTextColor(0xffff);lcd.setCursor(x,y);lcd.print(value);''')
     s = replace(s, 'session.disarm();ready=false;return;', 'session.disarm();lifecycle.stop();ready=false;return;')
-    s = replace(s, 'due=micros();ready=true;', 'ready=lifecycle.start();')
-    s = replace(s, 'digitalBlock(micros());present(now);delay(1);', 'audioService(millis());present(now);audioService(millis());delay(1);')
+    # P22: keep setup digital-only. First released/debounced BOOT starts the
+    # engineering clock at midpoint; a separate press after IRQ acknowledgement
+    # arms musical output. A failed one-shot start halts the staged evaluator.
+    s = replace(s, 'if(session.armed())session.disarm();else session.arm();',
+                '''if(!lifecycle.live()){
+            if(!lifecycle.start())ready=false;
+        }else if(session.armed())session.disarm();
+        else if(sink.acknowledged())session.arm();''')
+    s = replace(s, 'if(boot||buttonHistory!=0)return;',
+                'if(boot||buttonHistory!=0||!lifecycle.live())return;')
+    s = replace(s, 'due=micros();ready=true;', 'ready=true;')
+    s = replace(s, 'void audioService(std::uint32_t now){session.fill(now);}',
+                'void audioService(std::uint32_t now){if(lifecycle.live())session.fill(now);}')
+    s = replace(s, 'digitalBlock(micros());present(now);delay(1);', 'if(!ready){delay(100);return;}\n    audioService(millis());present(now);audioService(millis());delay(1);')
     return '// P18 compile-only engineering comparison; no physical authorization.\n' + s
 
 

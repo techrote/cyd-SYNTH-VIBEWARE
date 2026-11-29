@@ -9,6 +9,7 @@ on:
       - 'platform/dac-lifecycle/direct_irq_test.cpp'
       - 'platform/dac-lifecycle/prepare_p15.py'
       - 'platform/dac-lifecycle/prepare_p18.py'
+      - 'platform/dac-lifecycle/staged_start_test.py'
       - 'platform/dac-lifecycle/combined_p18.cpp'
       - 'platform/dac-lifecycle/dma_block.hpp'
       - 'platform/dac-lifecycle/dma_p19_test.cpp'
@@ -58,6 +59,8 @@ jobs:
           ./dma-p19-san
           python "$d/prepare_p18.py" consumer
           c=consumer/instruments/fm1-ports/grimoire
+          python "$d/staged_start_test.py" "$c/target/main.cpp"
+          python "$d/staged_start_test.py" "$c/target/main.cpp" --cxx clang++ --sanitize
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$c" "$d/combined_p18.cpp" -o combined-p18
           ./combined-p18
           clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$c" "$d/combined_p18.cpp" -o combined-p18-san
