@@ -15,7 +15,7 @@ constexpr Point touch_point(int x,int y) {
 enum class Control { Ribbon, Crown, Pendulum, Sketch, Reverse, Speed };
 class Touch {
     Engine& e_;
-    enum class Contact { None, Pad, Button };
+    enum class Contact { None, Pad, Button, Panic };
     Contact contact_=Contact::None;
     Path sketch_{};
     int count_=0, direction_=1, speed_=1, shape_=0, last_material_=-1;
@@ -56,7 +56,7 @@ public:
                 return true;
             }
             last_material_=-1;
-            if(group==4||e_.snapshot().auto_on) { e_.panic();editing_=false;count_=0;return true; }
+            if(group==4||e_.snapshot().auto_on) { e_.panic();editing_=false;count_=0;if(group==4)contact_=Contact::Panic;return true; }
             if(!editing_) e_.start_orbit();
             return false;
         }
@@ -73,11 +73,13 @@ public:
         contact_=Contact::Pad;e_.down(p);return false;
     }
     bool move(int x,int y) {
-        if(contact_!=Contact::Pad) return false;
+        if(contact_==Contact::None||contact_==Contact::Panic) return false;
         if(x>=256&&x<width&&y>=0&&y<32) {
-            e_.panic();contact_=Contact::Button;return true;
+            e_.panic();editing_=false;count_=0;last_material_=-1;
+            contact_=Contact::Panic;return true;
         }
-        e_.move(touch_point(x,y));return false;
+        if(contact_==Contact::Pad)e_.move(touch_point(x,y));
+        return false;
     }
     void up() { if(contact_==Contact::Pad)e_.up();contact_=Contact::None; }
     std::uint16_t toolbar_pixel(int x,int y) const {

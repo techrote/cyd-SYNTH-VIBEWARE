@@ -29,5 +29,21 @@ int main(){
     assert(t.down(90,10));t.up();assert(e.snapshot().material==1);silent(e);
     t.down(-1,120);assert(!t.contact());t.down(320,120);assert(!t.contact());tap(t,100,237);silent(e);
     for(int y=208;y<234;++y)for(int x=0;x<320;++x)assert(t.toolbar_pixel(x,y)!=0);
+    // A continuous contact that starts on Orbit or a toolbar control must
+    // still be able to invoke Panic once, without rearming before release.
+    {
+        Engine a;Touch u(a);
+        assert(!u.down(200,10));assert(a.snapshot().auto_on&&audible(a)>2000);
+        assert(u.move(300,10));silent(a);assert(!a.snapshot().auto_on);
+        assert(!u.move(300,10));assert(!u.move(150,100));silent(a);u.up();
+        tap(u,200,10);assert(audible(a)>2000);
+        assert(!u.down(295,220));assert(u.move(300,10));silent(a);u.up();
+        assert(u.down(185,220));assert(u.editing());assert(u.move(300,10));
+        assert(!u.editing()&&u.points()==0);assert(!u.move(300,10));u.up();
+        assert(u.down(20,10));assert(u.move(300,10));u.up();
+        tap(u,20,10);assert(!a.snapshot().reference); // Panic broke the pair.
+        tap(u,20,10);assert(a.snapshot().reference);
+        assert(u.down(300,10));assert(!u.move(300,10));u.up();silent(a);
+    }
     std::cout<<"PASS touch-only materials, all shapes, sketch, speed, reverse, manual override, drag panic, cancel, lease and layout\n";
 }
