@@ -54,14 +54,14 @@ public:
  void touch(bool down,int x,int y){
   if(!down){held_=paint_=blocked_=false;return;}if(blocked_)return;
   x=std::clamp(x,0,319);y=std::clamp(y,0,239);
+  if(y>=200&&x>=256){cancel();return;}
   if(!held_){held_=true;
    if(y<24){c.scene=std::min(unsigned(x)*6/320,5u);c.masks=scenes[c.scene].masks;c.bpm=scenes[c.scene].bpm;c.accents.fill(0);c.accentEdit=0;c.divs=divisions;c.rules.fill(0);}
    else if(y<200){lane_=unsigned(y-24)/44;if(x<24){if((y-24)%44<22)c.mute^=1u<<lane_;else c.rules[lane_]=(c.rules[lane_]+1)%3;}else if(x<48){if((y-24)%44<22)c.accentEdit^=1u<<lane_;else c.divs[lane_]=nextRatio(c.divs[lane_]);}else{paint_=true;last_=unsigned(x-48)*lengths[lane_]/272;add_=!(((c.accentEdit&(1u<<lane_))?c.accents[lane_]:c.masks[lane_])&(1u<<last_));cell(last_);}}
    else if(x<64){c.play=!c.play;c.epoch=(c.epoch+1)&255u;}
    else if(x<128)c.epoch=(c.epoch+1)&255u;
    else if(x<192)c.bpm=std::max(50u,c.bpm-4);
-   else if(x<256)c.bpm=std::min(180u,c.bpm+4);
-   else cancel();
+   else c.bpm=std::min(180u,c.bpm+4);
   }else if(paint_&&y>=24&&y<200&&unsigned(y-24)/44==lane_&&x>=48){
    unsigned n=unsigned(x-48)*lengths[lane_]/272;for(unsigned i=std::min(n,last_);i<=std::max(n,last_);++i)cell(i);last_=n;
   }

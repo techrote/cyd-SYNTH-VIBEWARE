@@ -43,9 +43,10 @@ jobs:
           New-Item -ItemType Directory -Path 'grid-package','grid-package/media' | Out-Null
           Copy-Item build/grid/Release/chronogrid.exe grid-package
           Copy-Item build/grid/Release/chronogrid_replay.exe grid-package
+          Copy-Item build/grid/Release/chronogrid_desktop_audio_test.exe grid-package
           Copy-Item instruments/chronogrid/README.md grid-package
           # Include exact committed native source, independent of checkout CRLF conversion.
-          $nativePaths = @('instruments/chronogrid/CMakeLists.txt', 'instruments/chronogrid/core.hpp', 'instruments/chronogrid/replay.cpp', 'instruments/chronogrid/windows.cpp')
+          $nativePaths = @('instruments/chronogrid/CMakeLists.txt', 'instruments/chronogrid/core.hpp', 'instruments/chronogrid/replay.cpp', 'instruments/chronogrid/windows.cpp', 'instruments/chronogrid/desktop_audio.hpp', 'instruments/chronogrid/desktop_audio_test.cpp')
           git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output=grid-native-source.zip HEAD $nativePaths
           if ($LASTEXITCODE -ne 0) {throw 'Native source archive failed'}
           Expand-Archive grid-native-source.zip 'grid-package/source'
@@ -67,7 +68,7 @@ jobs:
           $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $dumpbin) {throw 'PE dependency inspector unavailable'}
           $executables = @(Get-ChildItem grid-package -Filter '*.exe' -File)
-          if ($executables.Count -ne 2) {throw 'Unexpected package executable count'}
+          if ($executables.Count -ne 3) {throw 'Unexpected package executable count'}
           foreach ($exe in $executables) {
             $imports = (& $dumpbin.FullName /dependents $exe.FullName | Out-String)
             if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') {throw "PE dependency inspection failed: $($exe.Name)"}
@@ -88,6 +89,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'Package gate selftest failed'}
           python integration/package_gate.py verify 'extracted grid' --manifest manifest.sha256 --style single
           if ($LASTEXITCODE -ne 0) {throw 'Extracted package gate failed'}
+          & './extracted grid/chronogrid_desktop_audio_test.exe'
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted desktop audio regression failed'}
           & './extracted grid/chronogrid_replay.exe'
           if ($LASTEXITCODE -ne 0) {throw 'Extracted replay failed'}
           & './extracted grid/chronogrid.exe' --smoke
@@ -136,6 +139,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer instruments/chronogrid/replay.cpp -o grid_sanitized
       - run: ./grid_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer instruments/chronogrid/desktop_audio_test.cpp -o grid_desktop_audio_sanitized
+      - run: ./grid_desktop_audio_sanitized
         env:
           UBSAN_OPTIONS: halt_on_error=1
           ASAN_OPTIONS: halt_on_error=1

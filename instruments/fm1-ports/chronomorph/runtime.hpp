@@ -14,7 +14,7 @@ template<class T,unsigned N> struct Ring {
 struct Contact {uint32_t ms;int x,y;bool down;};
 struct Input {
  Ring<Contact,32> q;
- std::atomic<unsigned> fault{0};
+ std::atomic<unsigned> fault{0}, emergencyEpoch{0};
  // Producer only, including emergency. Overflow and panic inhibit enqueue until acknowledged.
  bool send(bool down,int x,int y,uint32_t ms){
   // Panic is an emergency on every valid contact, even an ongoing drag.
@@ -24,15 +24,15 @@ struct Input {
   if(q.push({ms,x,y,down}))return true;
   emergency();return false;
  }
- void emergency(){fault.store(1,std::memory_order_release);}
+ void emergency(){fault.store(1,std::memory_order_release);emergencyEpoch.fetch_add(1,std::memory_order_release);}
  // Consumer only. Producer cannot enqueue while fault is set.
  bool recover(){if(!fault.load(std::memory_order_acquire))return false;q.discard();fault.store(0,std::memory_order_release);return true;}
 };
 struct Runtime {
  static constexpr uint32_t lease_ms=150;
- Engine engine;Touch touch;bool inhibited=false;uint32_t last=0;
+ Engine engine;Touch touch;bool inhibited=false;uint32_t last=0;unsigned stopEpoch=0;
  static bool stale(uint32_t now,uint32_t then){uint32_t age=now-then;return age>=lease_ms&&age<0x80000000u;}
- void panic(){engine.stop();touch.cancel();inhibited=true;}
+ void panic(){++stopEpoch;engine.stop();touch.cancel();inhibited=true;}
  void expire(){touch.cancel();inhibited=true;}
  void pump(Input& in,uint32_t now){
   if(in.recover())panic();
@@ -42,7 +42,8 @@ struct Runtime {
    if(!c.down){touch.cancel();inhibited=false;continue;}
    if(inhibited)continue;
    if(stale(now,c.ms)||c.x<0||c.x>=320||c.y<0||c.y>=240){expire();continue;}
-   last=c.ms;touch.input(engine,true,c.x,c.y);
+   last=c.ms;const bool playing=engine.playing;touch.input(engine,true,c.x,c.y);
+   if(playing&&!engine.playing)++stopEpoch;
   }
   if(in.recover())panic();
  }

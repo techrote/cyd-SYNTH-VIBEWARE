@@ -53,6 +53,11 @@ public:
     // UI owner only. Fixed capacity, no unbounded catch-up or audio-thread work.
     void touch(bool down,int x,int y) {
         x=std::clamp(x,0,319); y=std::clamp(y,0,239);
+        // Emergency control overrides an existing gesture; release is required to restart.
+        if(down&&y>=int(field)&&x>=288) {
+            if(!down_||!c.panic||playing_||adjusting_||modifying_||c.loop)cancel();
+            down_=true;return;
+        }
         if(down&&!down_) {
             playing_=y<int(field);
             if(playing_) {

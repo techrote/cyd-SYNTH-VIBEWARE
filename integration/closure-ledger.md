@@ -63,3 +63,66 @@ QA evidence: [QA023](https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#iss
 - Live #14 `73e2495ae6c59be3f52333bd7e24ed52411367a1` M4R2 author [46232797646](https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46232797646) 3/3 jobs success, target 15298752958 and Windows 15298731855 metadata present. PORT removed legacy I2S/DAC in digital-only target route; maintain integrated numerical core and startup safeguards; independent exact M4R2 acceptance still needed. Prior QA028 standalone 330/768000 PCM samples differ <=1 LSB vs integrated; do not overwrite numeric core. Physical output/isolation HOLD.
 - #19 `6b8681203a586780d7c9701b616df7d66ceb1446` M4R author 3/3 run 46224315673, QA028 native 6/6, 16/16 media, raw source CRLF discrepancy; scoped recovery fix eligible for next reconciliation retaining packaging hardening. #29 `7a5bbcd658c3d668063e1058c7d8c2a7d537667a` M2R2 author run 46230364309 2/2 success, QA028 independent 4/4 native, 48/48 Windows media, 12/12 raw source; Windows 15298150153, target 15297851234. Candidate for successor admission after eight-app closure, no physical clearance. #16 `b5ebc6f612e15ef9f2f1969bdf7bfdf096a7c16c` P25 run 46232456127 actual target/MSVC 2/2 success; staged-only watchdog, independent review and analog isolation/physical gates HOLD. Other live source PR heads unchanged from preceding ledger; all 15 open PRs Draft.
 - Next: exact successor Ecophon Windows restoration/extracted replay, full cumulative freeze and QA Windows/target campaign; then reconcile qualified Chronomorph/MEMBRANE and digital-only Xenoresonator successor once accepted. No merge authorization.
+
+
+## Checkpoint 039 — blocking desktop audio corrective candidate (29 Nov 2026)
+
+Frozen historical #17 `2a5985efd6e4cb00d6e59fe65787158b9939cd5d` / `e6e6dbff698df7b57145badf4454bae64089c750`, archive SHA256 `5f833b26ec6c5bd8d661098ec9f4f189e999ee933f49f4fb9e79fb9f0d28b9a8`; QA036 historical acceptance retained, promotion WITHDRAWN after INTEGRATION037. Main `bf08fb5a38a7fa692026af3bfb08943fb72506ef`. QA038 and QA039 independently admitted modeled corrections only (192 and 104 new queue/control cases, respectively); independent real Windows combined execution and new nine-profile compile not yet run. All 14 actual author jobs across four campaigns observed successful, not integrated evidence. Exact selectively adopted file identities below; no blanket merge of source PRs or target adapters.
+
+| PR / source SHA | Author run | Scope | Independent | Required before promotion |
+|---|---|---|---|---|
+| #11 `be6389bfabe9a40435035c587c2807318bbdd174` | 46274403280 | Core/replay dependency, Windows queue fix + fixture | Scoped modeled ACCEPT | Integrated CI, independent extraction/target, owner approval |
+| #14 `882a4e84cf6abcaf7760aab1acd94f5c7fc8be49` | 46278339125 | Windows queue fix + fixture | Scoped modeled ACCEPT | Same |
+| #18 `2cff4ecd9e6e6631dcf106e497458ab08e0d8b27` | 46280221525 | Core/replay dependency, Windows queue fix + fixture | Scoped modeled ACCEPT | Same |
+| #19 `179d89f80e4b770309766ea67803b435da72a37b` | 46283520336 | Runtime epochs, Windows queue fix + fixture | Scoped modeled ACCEPT | Same |
+
+PHASESPACE and CHRONOGRID core and replay dependencies required (INTEGRATION038 frozen negative controls). Xenoresonator frozen core/exchange/replay and startup fix retained; no new digital target declarations. Chronomorph frozen core/runtime_test and target adapter/gate/test retained; runtime epoch correction adopted. All other four instrument trees, nine-profile board registry, existing collection assembly and package gate unchanged; target physical HOLD remains explicit. The eight-app roster is unchanged. Packaging reconciliation includes source identity, CTest, clean extracted rebuild, extracted desktop queue tests and full manifest checks; Phase/Grid package executable count deliberately increases to three and all PE dependency checks retained. New candidate is a single-parent selective overlay on frozen baseline, exact author lineage recorded below, not an assertion that whole source PRs are merged.
+
+- `instruments/phasespace/core.hpp` `2fb18cacce7793a5444d62722ab13cc4b7d1f055`
+- `instruments/phasespace/replay.cpp` `18710707be05f4080a0e5a66e2b9ae028b9299cb`
+- `instruments/phasespace/windows.cpp` `23987647e7d07defbbb75ac915b9bcbb8b6544db`
+- `instruments/phasespace/desktop_audio.hpp` `6a2cb067721a5f04ba25374bdf4a4791220c1976`
+- `instruments/phasespace/desktop_audio_test.cpp` `470cb3666b26a947c3c6dbb0ab4f95e0250cef2b`
+- `instruments/phasespace/CMakeLists.txt` `f2f9e645fdf4efc00bea3e6987d816d33bc00743`
+- `instruments/phasespace/README.md` `4ce46836bdf95a625487daa6dcebada8efec36c4`
+- `instruments/chronogrid/core.hpp` `78c1d1267ed2ddbae4c995f587672d0518b863de`
+- `instruments/chronogrid/replay.cpp` `1074fc996e6d9af318609ac3d5df79e14659a32d`
+- `instruments/chronogrid/windows.cpp` `a746750278c864cfee47de8c7adcfbc016ad1f8a`
+- `instruments/chronogrid/desktop_audio.hpp` `ac93afef310ab9970f570136cb269ca7cdc06d61`
+- `instruments/chronogrid/desktop_audio_test.cpp` `1651faeb188f096ee13cbae322eddd5cc62f8d0b`
+- `instruments/chronogrid/CMakeLists.txt` `9c8fd4605e76d05c37f1c315311bb1e37d0263bd`
+- `instruments/chronogrid/README.md` `159e9021e0a430be3aed1d88b5054db17d3dd613`
+- `instruments/fm1-ports/xenoresonator/windows.cpp` `6eba29730886223e24dc5b3e5b974dd5f1ef9c4b`
+- `instruments/fm1-ports/xenoresonator/desktop_audio.hpp` `941656dccf013f528a279ec461c52713b281b96b`
+- `instruments/fm1-ports/xenoresonator/desktop_audio_test.cpp` `c46aab5fab3fe6ecec74c69e18a37e926e45ee94`
+- `instruments/fm1-ports/xenoresonator/README.md` `b9ac275d48c7da553306534c9a09820224e91df2`
+- `instruments/fm1-ports/chronomorph/runtime.hpp` `190cd385bf36846595738160b49464d71f5c4f96`
+- `instruments/fm1-ports/chronomorph/windows.cpp` `646490029b0ca3c02d7d1ee4ed287bb89abf1d2b`
+- `instruments/fm1-ports/chronomorph/desktop_audio.hpp` `79b1aa37e1267658319d756cc22d7837bc69cab2`
+- `instruments/fm1-ports/chronomorph/desktop_audio_test.cpp` `ae6ed35576ee1d2843bca79fb47ad9d4bdd45448`
+- `instruments/fm1-ports/chronomorph/README.md` `87e5da7ad8968309effd047c9f3bc18a26cbf8b3`
+- `.github/workflows/phasespace.yml` `1dab17efbb432ccdc02cbe69d895047a54bb4ff1`
+- `.github/workflows/chronogrid.yml` `7171d5fe44cda6468339e3f1684a88d297e5fc0a`
+- `.github/workflows/port-xenoresonator.yml` `f15923f09e48df4d029b5ef5df8ae8af47917960`
+- `.github/workflows/port-chronomorph.yml` `8d2622a9bcfca9efc450fe00cb06bf477776ef4b`
+
+Live open PR head inventory (all Draft/HOLD, non-admitted scope deferred):
+- #10 `6cf297f13ea216cbbc93c0db2958fa6e5406410c`
+- #11 `be6389bfabe9a40435035c587c2807318bbdd174`
+- #12 `d63c0f678dd248b5a4329ede50827aee32b0b158`
+- #14 `882a4e84cf6abcaf7760aab1acd94f5c7fc8be49`
+- #15 `08c4e6e632a45b7170e2532aa361caa2daa56602`
+- #16 `57859079fac8bf8253cca8aaff2a463f6578b2f5`
+- #17 `2a5985efd6e4cb00d6e59fe65787158b9939cd5d` historical parent of this corrective candidate
+- #18 `2cff4ecd9e6e6631dcf106e497458ab08e0d8b27`
+- #19 `179d89f80e4b770309766ea67803b435da72a37b`
+- #20 `b413a76cf4a496036d5b59381407cf663fc5465a`
+- #21 `6f98f23f8243986b14b65c446010f88366de2b70`
+- #22 `4372af924d40aaf326af60afc53f0b6acf5eec0f`
+- #23 `68e0d8606dd20099e1e4d3fef950182ae60f1b9d`
+- #25 `6a3de390056c85b1fd93b8bdcdbfa1e7a47382cd`
+- #29 `7a5bbcd658c3d668063e1058c7d8c2a7d537667a`
+- #33 `259edb02b0a598030818012d7b52c2c2870133a6`
+- #34 `e675643ac65d8bb2c0e58b8359cec57c3211c3eb`
+
+QA: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7258480682 and https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7259233367. No local Windows/device execution; direct clone DNS blocked. Fresh authorized PR CI required. QA independently reconstruct eight new packages at exact candidate, run all Windows entrypoints/replay and four new regression executables plus clean source rebuilds and nine target profiles; inspect actual logs and custody. Do not rebrand old packages. Promotion HOLD until independent integrated acceptance and exact owner authorization, then guarded merge and main verification, normal reviewed revert if needed. Nine-instrument successor remains separate.

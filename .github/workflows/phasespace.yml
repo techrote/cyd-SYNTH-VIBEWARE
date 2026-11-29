@@ -43,9 +43,10 @@ jobs:
           New-Item -ItemType Directory -Path 'phase-package','phase-package/media' | Out-Null
           Copy-Item build/phase/Release/phasespace.exe phase-package
           Copy-Item build/phase/Release/phasespace_replay.exe phase-package
+          Copy-Item build/phase/Release/phasespace_desktop_audio_test.exe phase-package
           Copy-Item instruments/phasespace/README.md phase-package
           # Include exact committed native source, independent of checkout CRLF conversion.
-          $nativePaths = @('instruments/phasespace/CMakeLists.txt', 'instruments/phasespace/core.hpp', 'instruments/phasespace/replay.cpp', 'instruments/phasespace/windows.cpp')
+          $nativePaths = @('instruments/phasespace/CMakeLists.txt', 'instruments/phasespace/core.hpp', 'instruments/phasespace/replay.cpp', 'instruments/phasespace/windows.cpp', 'instruments/phasespace/desktop_audio.hpp', 'instruments/phasespace/desktop_audio_test.cpp')
           git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output=phase-native-source.zip HEAD $nativePaths
           if ($LASTEXITCODE -ne 0) {throw 'Native source archive failed'}
           Expand-Archive phase-native-source.zip 'phase-package/source'
@@ -67,7 +68,7 @@ jobs:
           $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $dumpbin) {throw 'PE dependency inspector unavailable'}
           $executables = @(Get-ChildItem phase-package -Filter '*.exe' -File)
-          if ($executables.Count -ne 2) {throw 'Unexpected package executable count'}
+          if ($executables.Count -ne 3) {throw 'Unexpected package executable count'}
           foreach ($exe in $executables) {
             $imports = (& $dumpbin.FullName /dependents $exe.FullName | Out-String)
             if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') {throw "PE dependency inspection failed: $($exe.Name)"}
@@ -85,6 +86,8 @@ jobs:
           Expand-Archive phasespace-windows.zip 'extracted phase'
           python integration/package_gate.py verify 'extracted phase'
           if ($LASTEXITCODE -ne 0) {throw 'Extracted package gate failed'}
+          & './extracted phase/phasespace_desktop_audio_test.exe'
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted desktop audio regression failed'}
           & './extracted phase/phasespace_replay.exe'
           if ($LASTEXITCODE -ne 0) {throw 'Extracted replay failed'}
           & './extracted phase/phasespace.exe' --smoke
@@ -133,6 +136,11 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -fno-omit-frame-pointer instruments/phasespace/replay.cpp -o phase_sanitized
       - run: ./phase_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -ffp-contract=off -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer instruments/phasespace/desktop_audio_test.cpp -o phase_desktop_audio_sanitized
+      - run: ./phase_desktop_audio_sanitized
         env:
           UBSAN_OPTIONS: halt_on_error=1
           ASAN_OPTIONS: halt_on_error=1
