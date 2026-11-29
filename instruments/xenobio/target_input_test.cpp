@@ -1,4 +1,5 @@
 #include "runtime.hpp"
+#include "digital_session.hpp"
 #include "target_input.hpp"
 #include "boot_arm.hpp"
 #include "labeled.hpp"
@@ -68,7 +69,28 @@ static void status_regression() {
     require(disarmedChanges>0 && faultChanges>0);
     std::printf("target status PASS: %u disarmed header pixel changes, %u fault differences; all other rows exact\n",disarmedChanges,faultChanges);
 }
+static void digital_session_regression(){
+    DigitalSession s; const uint32_t base=0xffffff00u; s.begin(base);
+    unsigned samples=0; bool audible=false;
+    require(s.arm()); s.poll(true,100,5); require(s.service(base+1000)==24 && s.snapshot().panic);
+    s.poll(false,0,0);s.poll(true,100,5);
+    for(unsigned i=2;i<=1001;++i){samples+=s.service(base+i*1000);audible|=s.peak!=0;}
+    require(samples==24000 && audible && !s.snapshot().panic);
+    s.poll(true,300,230);require(!s.armed()&&s.snapshot().panic&&s.peak==0);
+    require(s.arm());s.poll(true,100,5);s.service(base+1002000);require(s.snapshot().panic);
+    s.poll(false,0,0);s.poll(true,100,5);s.service(base+1003000);require(!s.snapshot().panic);
+    s.disarm();require(s.snapshot().panic&&s.peak==0);
+    require(s.service(base+1035000)==768);
+    require(s.service(base+1067001)==0&&s.fault()&&!s.arm());
+    DigitalSession invalid;invalid.begin(0);require(invalid.arm());invalid.poll(false,0,0);invalid.poll(true,-1,0);
+    require(invalid.fault()&&!invalid.arm()&&invalid.snapshot().panic);
+    DigitalSession fractional;fractional.begin(0);unsigned total=0;
+    for(unsigned i=1;i<=10000;++i)total+=fractional.service(i*137);
+    require(total==32880);
+    std::printf("digital session PASS: %u samples, wrap, fractional clock, drag panic, held restart, stall and invalid latch\n",samples);
+}
 int main(){
+    digital_session_regression();
     boot_arm_regression();
     status_regression();
     Direct c; c.e.reset(2); c.e.stop(); TargetInput g;
