@@ -11,6 +11,7 @@ class ClockSink {
     static constexpr U capacity=512, mask=capacity-1;
     std::uint8_t data_[capacity]{};
     std::atomic<U> write_{0},read_{0},request_{0},ack_{0},running_{0},fault_{0};
+    std::atomic<U> progress_{0}; // written only by the interrupt
     U seen_=0; // interrupt only
 public:
     static constexpr U block=128, prime=2*block;
@@ -27,6 +28,7 @@ public:
     bool acknowledged() const {
         return request_.load(std::memory_order_relaxed)==ack_.load(std::memory_order_acquire);
     }
+    U progress() const { return progress_.load(std::memory_order_relaxed); }
     bool faulted() const { return fault_.load(std::memory_order_acquire)!=0; }
     U queued() const {
         return write_.load(std::memory_order_relaxed)-read_.load(std::memory_order_acquire);
@@ -51,6 +53,7 @@ public:
     __attribute__((always_inline))
 #endif
     inline std::uint8_t tick() {
+        progress_.store(progress_.load(std::memory_order_relaxed)+1,std::memory_order_relaxed);
         const U epoch=request_.load(std::memory_order_acquire);
         if(epoch!=seen_) {
             read_.store(write_.load(std::memory_order_acquire),std::memory_order_release);

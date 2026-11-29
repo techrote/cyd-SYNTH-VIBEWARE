@@ -62,7 +62,7 @@ def audit(table, disassembly, direct=False):
     name = 'p15_sample_tick'
     span = symbol(table, name, 'F', '.iram0.text')
     sink = symbol(table, '_ZN12_GLOBAL__N_14sinkE', 'O', '.dram0.data')
-    require(sink[1]-sink[0] == 540, 'unexpected ClockSink layout')
+    require(sink[1]-sink[0] == 544, 'unexpected ClockSink layout')
     code = instructions(disassembly, name, span)
     starts = {a for a, op, _, _ in code if op != '.byte'}
     literals = set()
@@ -101,7 +101,7 @@ def audit(table, disassembly, direct=False):
                                'timer_group_enable_alarm_in_isr', 'timer_spinlock_give'},
                 'unexpected direct handler call targets')
     summary = (f'Direct callback PASS: {span[1]-span[0]} bytes, {len(code)} decoded rows, '
-               f'zero call/jx; sink {sink[0]:08x}, 540 bytes; DAC literals verified.\n'
+               f'zero call/jx; sink {sink[0]:08x}, 544 bytes; DAC literals verified.\n'
                f'Wrapper first-level targets: {", ".join(calls)}\n'
                'Transitive interrupt closure, lock contention and physical timing: NOT QUALIFIED.\n')
     return summary, f'{span[0]:08x} <{name}>:\n' + '\n'.join(row[3] for row in code)+'\n', '\n'.join(row[3] for row in wrapper)+'\n'

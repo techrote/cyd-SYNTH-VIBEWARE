@@ -78,6 +78,26 @@ AudioOwner<cyd_platform::ClockSink> session(sink);''')
                 '    if(lifecycle.live()&&!clockPending&&!sink.acknowledged()){\n'
                 '        clockStartedAt=now;clockPending=true;\n'
                 '    }\n    if(clockPending){')
+    # P25: observe actual sample-clock progress even without a pending epoch.
+    # An elapsed owner-observation window is rejected conservatively, even
+    # if a later tick is seen. Epoch acknowledgement retains its own deadline.
+    s = replace(s, 'constexpr std::uint32_t clockAckLimitMs=250;',
+                'constexpr std::uint32_t clockAckLimitMs=250;\nbool clockObserved=false;\n'
+                'std::uint32_t clockProgress=0,clockProgressAt=0;')
+    s = replace(s, 'clockPending=false;clockStartedAt=0;',
+                'clockPending=false;clockStartedAt=0;clockObserved=false;clockProgress=clockProgressAt=0;')
+    s = replace(s, '    if(clockPending){',
+                '    if(clockPending){\n        clockObserved=false;')
+    s = replace(s, '    if(std::uint32_t(now-touchAt)>=12)', '''    if(lifecycle.live()&&!clockPending){
+        const auto progress=sink.progress();
+        if(clockObserved&&std::uint32_t(now-clockProgressAt)>=clockAckLimitMs){
+            session.disarm();lifecycle.stop();ready=false;return;
+        }
+        if(!clockObserved||progress!=clockProgress){
+            clockObserved=true;clockProgress=progress;clockProgressAt=now;
+        }
+    }
+    if(std::uint32_t(now-touchAt)>=12)''')
     return '// P18 compile-only engineering comparison; no physical authorization.\n' + s
 
 
