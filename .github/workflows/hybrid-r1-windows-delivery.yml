@@ -1,4 +1,4 @@
-name: HYBRID R1R3 Windows author delivery
+name: HYBRID R1R4 Windows author delivery
 on:
   push:
     branches: [hybrid/m31-r1-windows-delivery]
@@ -14,13 +14,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 168af58692dd5671ed468b52c48c00e278331736
+          ref: 92ced2861f1238770a8548a972fd31e9069221f7
           persist-credentials: false
       - shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 168af58692dd5671ed468b52c48c00e278331736
-          test "$(git rev-parse 'HEAD^{tree}')" = a656f9eccd837a9ba246e24c867977dfdc498ae4
+          test "$(git rev-parse HEAD)" = 92ced2861f1238770a8548a972fd31e9069221f7
+          test "$(git rev-parse 'HEAD^{tree}')" = a5ab6bfc8857c9c7f617bc2ca529ddf3eeb2b7bc
       - uses: actions/checkout@v4
         with:
           ref: b7ad6410eca359603195634059cb2e9b2cabc4ec
@@ -38,17 +38,17 @@ jobs:
           $registered = (ctest --test-dir build/cluster -C Release --show-only=json-v1 | Out-String | ConvertFrom-Json).tests
           if ($LASTEXITCODE -ne 0 -or @($registered).Count -ne 26 -or 'cluster_reaction_producer' -notin $registered.name -or 'cluster_desktop_waveout' -notin $registered.name) { throw 'Unexpected exact-head CTest registration' }
           ctest --test-dir build/cluster -C Release --output-on-failure -V --no-tests=error
-          if ($LASTEXITCODE -ne 0) { throw 'R1R3 exact-source CTest failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'R1R4 exact-source CTest failed' }
       - if: runner.os == 'Windows'
         shell: pwsh
         env:
-          PR_HEAD_SHA: 168af58692dd5671ed468b52c48c00e278331736
+          PR_HEAD_SHA: 92ced2861f1238770a8548a972fd31e9069221f7
         run: |
           $ErrorActionPreference = 'Stop'
           $pkg = 'cluster-package'
           New-Item -ItemType Directory -Path $pkg | Out-Null
           Copy-Item build/cluster/Release/cluster_desktop_waveout_test.exe $pkg
-          'R1R3 AUTHOR CANDIDATE ONLY: independent review pending; driver-fault teardown modeled; actual sound-device cancellation not measured. Physical, merge, release, flash HOLD.' | Set-Content -Encoding ascii "$pkg/DELIVERY-HOLD.txt"
+          'R1R4 AUTHOR CANDIDATE ONLY: independent review pending; driver-fault teardown modeled; actual sound-device cancellation not measured. Interactive exit status 2=no endpoint, 3=audio operation failure, 4=cleanup refusal; smoke does not open audio. Physical, merge, release, flash HOLD.' | Set-Content -Encoding ascii "$pkg/DELIVERY-HOLD.txt"
           '${{ github.sha }}' | Set-Content -Encoding ascii "$pkg/harness-commit.txt"
           Copy-Item build/cluster/Release/cluster_native.exe $pkg
           Copy-Item build/cluster/Release/cluster_udp.exe $pkg
@@ -132,9 +132,17 @@ jobs:
             if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw "Extracted checksum mismatch: $file" }
           }
           $audioReceipt = (& './extracted cluster/cluster_desktop_waveout_test.exe' | Out-String)
-          if ($LASTEXITCODE -ne 0) { throw 'Extracted R1R3 modeled driver regression failed' }
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted R1R4 modeled driver regression failed' }
           Write-Host $audioReceipt
-          if ($audioReceipt -notmatch 'VECTORFIELD: 7/7 modeled driver scenarios PASS' -or $audioReceipt -notmatch 'REACTION: 7/7 modeled driver scenarios PASS') { throw 'Incomplete R1R3 modeled driver receipt' }
+          if ($audioReceipt -notmatch 'VECTORFIELD: 7/7 modeled driver scenarios PASS' -or $audioReceipt -notmatch 'REACTION: 7/7 modeled driver scenarios PASS') { throw 'Incomplete R1R4 modeled driver receipt' }
+          if ([regex]::Matches($audioReceipt,'8/8 exit disposition scenarios PASS').Count -ne 2) { throw 'Incomplete R1R4 exit disposition receipt' }
+          $PSNativeCommandUseErrorActionPreference = $false
+          $expectedExit = @{normal=0;open=2;prepare=3;reset=4;unprepare=4;close=4}
+          foreach ($case in $expectedExit.Keys) {
+            & './extracted cluster/cluster_desktop_waveout_test.exe' "--exit-$case"
+            if ($LASTEXITCODE -ne $expectedExit[$case]) { throw "Incorrect modeled process exit for ${case}: $LASTEXITCODE" }
+            Write-Host "R1R4 extracted modeled process exit ${case}: $LASTEXITCODE PASS"
+          }
           & './extracted cluster/cluster_pairing.exe'
           if ($LASTEXITCODE -ne 0) { throw 'Extracted pairing replay failed' }
           & './extracted cluster/cluster_spatial_bench.exe'
@@ -213,7 +221,7 @@ jobs:
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
         with:
-          name: cluster-r1r3-windows-author-delivery
+          name: cluster-r1r4-windows-author-delivery
           path: |
             cluster-native-windows.zip
             cluster-native-windows.sha256
