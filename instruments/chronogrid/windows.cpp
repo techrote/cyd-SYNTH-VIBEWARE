@@ -15,6 +15,9 @@ static std::array<uint32_t,width*height> pixels{};
 static bool held=false,smoke=false;static unsigned ticks=0;
 static Engine smokeEngine;static bool painted=false,sounded=false;
 static void audio(){
+    // Driver-owned storage is process-lifetime and cannot be reused after cleanup refusal.
+    static std::atomic<bool> entered{false};
+    if(entered.exchange(true,std::memory_order_acq_rel)){audioStatus=-1;return;}
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;
     fmt.nSamplesPerSec=rate;fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=rate*2;
     HWAVEOUT dev=nullptr;
@@ -40,9 +43,10 @@ static void audio(){
         if(result==PumpResult::Failed){audioStatus=-1;break;}
         if(result==PumpResult::Idle)std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    waveOutReset(dev);
-    for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&hdr[i],sizeof(WAVEHDR));
-    waveOutClose(dev);
+    if(waveOutReset(dev)!=MMSYSERR_NOERROR)audioStatus=-1;
+    for(unsigned i=0;i<prepared;++i)
+        if(waveOutUnprepareHeader(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)audioStatus=-1;
+    if(waveOutClose(dev)!=MMSYSERR_NOERROR)audioStatus=-1;
 }
 static void publish(){intent.publish(surface.c);}
 static void contact(HWND h,bool down,LPARAM l){
@@ -113,5 +117,5 @@ int main(int argc,char** argv){
     if(!h)return 1;ShowWindow(h,SW_SHOW);if(!SetTimer(h,1,smoke?33:12,nullptr))return 1;
     std::thread worker;if(!smoke)worker=std::thread(audio);
     MSG msg{};int ret=0;while((ret=GetMessageA(&msg,nullptr,0,0))>0){TranslateMessage(&msg);DispatchMessageA(&msg);}
-    stop=true;if(worker.joinable())worker.join();return ret<0?1:int(msg.wParam);
+    stop=true;if(worker.joinable())worker.join();return ret<0?1:(!smoke&&audioStatus<0&&msg.wParam==0?1:int(msg.wParam));
 }
