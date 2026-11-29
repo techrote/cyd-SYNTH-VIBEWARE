@@ -44,12 +44,17 @@ jobs:
           git -C consumer rev-parse HEAD HEAD^{tree} > p27-receipts/consumer.txt
           git -C "$IDF_PATH" rev-parse HEAD > p27-receipts/sdk.txt
           bash "$p/reproduce.sh" "$c" | tee p27-receipts/native.log
+          mkdir -p "$p/target/main/consumer"
+          for header in core panel strip touch; do
+            cp "$c/$header.hpp" "$p/target/main/consumer/$header.hpp"
+            cmp "$c/$header.hpp" "$p/target/main/consumer/$header.hpp"
+          done
           # SDK export script is not guaranteed nounset-clean.
           set +u
           . "$IDF_PATH/export.sh"
           set -u
           idf.py --version >> p27-receipts/sdk.txt
-          idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 -D "CONSUMER_DIR=$c" build 2>&1 | tee p27-receipts/build.log
+          idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 build 2>&1 | tee p27-receipts/build.log
           cp "$b/cyd_dma_p27.map" p27-receipts/
           cp "$p/target/sdkconfig" p27-receipts/
           sha256sum "$b/cyd_dma_p27.elf" > p27-receipts/elf.sha256
@@ -58,7 +63,7 @@ jobs:
             grep -E "[[:space:]]$symbol$" p27-receipts/symbols.txt
           done
           xtensa-esp32-elf-objdump -d "$b/cyd_dma_p27.elf" > p27-receipts/disassembly.txt
-          idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 -D "CONSUMER_DIR=$c" size | tee p27-receipts/size.txt
+          idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 size | tee p27-receipts/size.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
