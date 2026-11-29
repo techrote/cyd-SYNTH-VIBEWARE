@@ -1,17 +1,21 @@
 #include "idf_bridge.hpp"
 #include "lease_monitor.hpp"
+#include "fresh_intent.hpp"
 #include "panel.hpp"
 static cyd_dma::Session session;
 static cyd_dma::IdfBridge bridge(session);
 static grimoire::Engine engine;
 static grimoire::Touch touch(engine);
 static grimoire::PanelRaster raster;
+static cyd_dma::FreshIntent intent;
+static cyd_dma::LeaseMonitor lease(session,0);
 // Retained for exact target link review; not called by app_main. No board
 // isolation implementation, gate release, SPI initialization or flash path.
 extern "C" bool cyd_dma_worker_start(cyd_dma::IsolationCheck check){return bridge.start(check);}
 extern "C" bool cyd_dma_worker_stop(cyd_dma::IsolationCheck check){return bridge.stop(check);}
 extern "C" bool cyd_dma_stage_block(){
-    if(session.failed()||session.queued()>=cyd_dma::Session::depth)return false;
+    if(session.failed()||session.queued()>=cyd_dma::Session::depth||
+       (!session.is_running()&&!intent.can_stage(session)))return false;
     std::array<std::int16_t,cyd_dma::Session::frames> pcm{};
     engine.process(pcm.data(),pcm.size());return session.push(pcm.data());
 }
@@ -22,5 +26,26 @@ extern "C" void cyd_dma_stage_touch(bool down,int x,int y){
 extern "C" bool cyd_dma_stage_rows(int first,int count,std::uint16_t* dst){
     if(first==0)raster.begin(grimoire::capture_panel(engine,touch));
     return raster.render(first,count,dst);
+}
+// Link-only hooks: caller supplies independently verified isolation/permission,
+// validated contact edges and monotonic milliseconds relative to worker start.
+// No GPIO gate or production touch adapter; never call from app_main.
+extern "C" bool cyd_dma_stage_mute(cyd_dma::IsolationCheck isolated){
+    intent.reset();return session.request_mute(isolated&&isolated());
+}
+extern "C" bool cyd_dma_stage_intent(cyd_dma::FreshIntent::Input input,cyd_dma::IsolationCheck isolated){
+    intent.observe(session,input);
+    // Ready-phase PCM prepared for abandoned intent cannot become the next
+    // gesture's PCM. Start a new isolated generation, not a queue reuse.
+    if(session.primed()&&session.queued()&&!intent.can_stage(session)){
+        return cyd_dma_stage_mute(isolated);
+    }
+    return !session.failed();
+}
+extern "C" bool cyd_dma_stage_rearm(unsigned token,cyd_dma::IsolationCheck permit){
+    return intent.arm(session,token,permit&&permit());
+}
+extern "C" bool cyd_dma_stage_lease_poll(unsigned elapsed_ms,bool armed,bool healthy){
+    return lease.poll(elapsed_ms,armed,healthy);
 }
 extern "C" void app_main(){} // explicitly no activation
