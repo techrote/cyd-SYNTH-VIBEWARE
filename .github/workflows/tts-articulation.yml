@@ -48,7 +48,7 @@ jobs:
       - name: Exact shared ClockSink pin
         uses: actions/checkout@v4
         with:
-          ref: e3152c9127bd0c780f64c244274838fd1d69fec2
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
           path: platform-pin
       - name: Shared sample-clock compatibility
         run: |
@@ -186,10 +186,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Exact shared qualified PLATFORM P17 pin
+      - name: Exact shared PLATFORM P26 digital-only pin
         uses: actions/checkout@v4
         with:
-          ref: e3152c9127bd0c780f64c244274838fd1d69fec2
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
           path: platform-pin
       - name: Compile CYD front-panel engineering profile
         run: |
@@ -211,9 +211,9 @@ jobs:
           sha256sum target-receipts/firmware.elf > target-receipts/elf.sha256
           {
             echo "CYD touch/display front-panel engineering profile."
-            echo "Actual VOCALIS/PHONOGRID portable cores and exact PLATFORM P17/P16-compatible ClockSink consumer contract are compiled."
+            echo "Actual VOCALIS/PHONOGRID portable cores and exact PLATFORM P26 ClockSink consumer contract are compiled."
             echo "No physical DAC/timer backend is started; no installable BIN is published."
-            echo "PLATFORM pin: e3152c9127bd0c780f64c244274838fd1d69fec2"
+            echo "PLATFORM pin: 57859079fac8bf8253cca8aaff2a463f6578b2f5"
           } > target-receipts/README.txt
       - uses: actions/upload-artifact@v4
         if: always()

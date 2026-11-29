@@ -2,7 +2,7 @@
 //
 // Display, touch and actual portable speech cores are active. The shared
 // PLATFORM ClockSink consumer contract is exercised at boot, but no physical
-// DAC/timer backend is started here: PLATFORM P16 retains the physical/ISR
+// DAC/timer backend is started here: PLATFORM P26 retains the physical/ISR
 // qualification HOLD. No competing timer, DAC, DMA or I2S owner is introduced.
 #include <Arduino.h>
 #include <SPI.h>
@@ -45,13 +45,12 @@ cyd_platform::ClockSink clock_sink;
 ttsart::ClockedBlockProducer<cyd_platform::ClockSink> contract_producer(clock_sink);
 
 Mode mode=Mode::Vocalis;
-std::array<std::int16_t,ttsart::kBlock> pcm{};
 cyd::platform::TypedStrip<lgfx::rgb565_t,width,height,rows> display_strip{};
 std::uint32_t voice_snapshot=0,digital_witness=0;
 unsigned playhead=0,scan=height;
 std::uint32_t due=0,touch_at=0,frame_at=0;
 unsigned fraction=0,button_history=7;
-bool button_ready=false,ready=false,contact=false;
+bool button_ready=false,ready=false,contact=false,blocked_contact=false;
 
 vocalis::Control vocal_frame{};
 phonogrid::Control grid_control_frame{};
@@ -66,7 +65,9 @@ int raw_axis(int raw,int extent) {
 void cancel_all(){
     vocal_surface.cancel();
     grid_surface.cancel();
-    contact=false;
+    contact=false;blocked_contact=true;
+    vocal_engine.reset();grid_engine.reset();
+    contract_producer.invalidate();(void)clock_sink.tick();
 }
 
 void toggle_mode(){
@@ -88,8 +89,16 @@ void poll_touch(std::uint32_t now){
     if(!valid){cancel_all();return;}
     const int x=raw_axis(p.y,width);
     const int y=raw_axis(4100-int(p.x),height);
+    if(!down)blocked_contact=false;
+    if(down&&blocked_contact)return;
+    const bool vp=vocal_surface.c.panic,gp=grid_surface.c.panic,gplay=grid_surface.c.play;
+    const auto restart=grid_surface.c.restart_revision;
     if(mode==Mode::Vocalis)vocal_surface.touch(down,x,y);
     else grid_surface.touch(down,x,y);
+    if((!vp&&vocal_surface.c.panic)||(!gp&&grid_surface.c.panic)||
+       (gplay&&!grid_surface.c.play)||restart!=grid_surface.c.restart_revision){
+        contract_producer.invalidate();(void)clock_sink.tick();
+    }
     contact=down;
     if(mode==Mode::Vocalis)vocal_surface.tick(now);
 }
@@ -99,15 +108,22 @@ void digital_block(std::uint32_t now_us){
     if(late>=0x80000000u)return;
     if(late>10667u){cancel_all();due=now_us;fraction=0;}
 
-    if(mode==Mode::Vocalis){
-        vocal_engine.render(vocal_surface.c,phrase,pcm.data(),pcm.size());
-        voice_snapshot=vocal_engine.snapshot();
-    } else {
-        grid_engine.render(grid_surface.c,grid_surface.grid,pcm.data(),pcm.size());
-        voice_snapshot=grid_engine.snapshot();
-        playhead=grid_engine.playhead();
+    if(clock_sink.starved()||(!contract_producer.armed()&&!contract_producer.arm())){
+        cancel_all();ready=false;return;
     }
-    for(auto sample:pcm)digital_witness=digital_witness*33u+std::uint16_t(sample);
+    while(clock_sink.queued()<2*ttsart::kBlock){
+        if(!contract_producer.fill([](std::int16_t* out,std::size_t n){
+            if(mode==Mode::Vocalis){
+                vocal_engine.render(vocal_surface.c,phrase,out,n);
+                voice_snapshot=vocal_engine.snapshot();
+            }else{
+                grid_engine.render(grid_surface.c,grid_surface.grid,out,n);
+                voice_snapshot=grid_engine.snapshot();playhead=grid_engine.playhead();
+            }
+        })){cancel_all();ready=false;return;}
+    }
+    for(unsigned i=0;i<ttsart::kBlock;++i)digital_witness=digital_witness*33u+clock_sink.tick();
+    if(clock_sink.starved()){cancel_all();ready=false;return;}
     due+=5333u;if(++fraction==3){++due;fraction=0;}
 }
 
@@ -157,7 +173,7 @@ void setup(){
     digitizer.setRotation(0);lcd.fillScreen(std::uint16_t(0));digitalWrite(21,HIGH);
     const bool contract_ok=contract_probe();
     vocal_engine.reset();grid_engine.reset();
-    due=micros();frame_at=millis()-50u;ready=true;
+    due=micros();frame_at=millis()-50u;ready=contract_ok;
     Serial.printf("TTS front-panel ready; PLATFORM ClockSink contract=%s; physical audio backend HOLD; witness=%lu\n",
                   contract_ok?"PASS":"FAIL",static_cast<unsigned long>(digital_witness));
 }

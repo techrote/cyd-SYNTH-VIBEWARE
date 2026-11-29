@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <mmsystem.h>
+#include "../../tts-collection/wave_lifetime.hpp"
 #include "core.hpp"
 #include <algorithm>
 #include <array>
@@ -22,6 +23,7 @@ static std::atomic<int> audioStatus{0};
 static std::atomic<unsigned> waveQueued{0};
 static std::atomic<unsigned> waveNonzeroQueued{0};
 static std::atomic<unsigned> waveResets{0};
+static std::atomic<unsigned> waveCompletedNonzero{0};
 static std::atomic<unsigned> phraseOutcome{unsigned(ParseOutcome::Empty)};
 static std::atomic<std::uint32_t> audioEpoch{1};
 static std::atomic<std::uint32_t> voiceSnapshot{0};
@@ -45,9 +47,12 @@ static void audio_thread(){
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=kRate;
     fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=kRate*2;
     HWAVEOUT dev=nullptr;
+    if(!waveOutGetNumDevs()){audioStatus=-77;return;}
     if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){audioStatus=-1;return;}
-    std::array<std::array<std::int16_t,kBlock>,4> pcm{};
-    std::array<WAVEHDR,4> hdr{};unsigned prepared=0;Engine e;Control c{};Phrase p{};
+    // Single worker, once per process. WinMM may retain headers after failed cleanup.
+    static std::array<std::array<std::int16_t,kBlock>,4> pcm{};
+    static std::array<WAVEHDR,4> hdr{};
+    std::array<bool,4> pending_nonzero{};unsigned prepared=0;Engine e;Control c{};Phrase p{};
     for(unsigned i=0;i<hdr.size();++i){
         hdr[i].lpData=reinterpret_cast<LPSTR>(pcm[i].data());hdr[i].dwBufferLength=sizeof(pcm[i]);
         if(waveOutPrepareHeader(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)break;
@@ -58,9 +63,15 @@ static void audio_thread(){
     std::uint32_t seen_epoch=audioEpoch.load(std::memory_order_acquire);
     while(!stopFlag&&audioStatus==1){
         bool queued=false;
+        for(unsigned i=0;i<prepared;++i){
+            if(pending_nonzero[i]&&(hdr[i].dwFlags&WHDR_DONE)&&!(hdr[i].dwFlags&WHDR_INQUEUE)){
+                ++waveCompletedNonzero;pending_nonzero[i]=false;
+            }
+        }
         const auto epoch=audioEpoch.load(std::memory_order_acquire);
         if(epoch!=seen_epoch){
             if(waveOutReset(dev)!=MMSYSERR_NOERROR){audioStatus=-1;break;}
+            pending_nonzero.fill(false); // reset-returned buffers are not completion evidence
             waveResets.fetch_add(1,std::memory_order_release);
             e.reset();seen_epoch=epoch;
         }
@@ -71,14 +82,18 @@ static void audio_thread(){
             const bool has_voice=std::any_of(pcm[i].begin(),pcm[i].end(),[](auto v){return v!=0;});
             if(waveOutWrite(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR){audioStatus=-1;break;}
             waveQueued.fetch_add(1,std::memory_order_release);
+            pending_nonzero[i]=has_voice;
             if(has_voice)waveNonzeroQueued.fetch_add(1,std::memory_order_release);
             queued=true;
         }
         if(!queued)std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    waveOutReset(dev);
-    for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&hdr[i],sizeof(WAVEHDR));
-    waveOutClose(dev);
+    const auto cleanup=tts_delivery::cleanup(prepared,
+        [&]{return waveOutReset(dev)==MMSYSERR_NOERROR;},
+        [&](std::size_t j){return waveOutUnprepareHeader(dev,&hdr[j],sizeof(WAVEHDR))==MMSYSERR_NOERROR;},
+        [&]{return waveOutClose(dev)==MMSYSERR_NOERROR;});
+    std::fprintf(stderr,"WinMM cleanup reset=%d unprepare=%d close=%d\n",int(cleanup.reset_ok),int(cleanup.unprepare_ok),int(cleanup.close_ok));
+    if(!cleanup.ok())audioStatus=-1;
 }
 
 static void contact(HWND h,bool down,LPARAM l){
@@ -127,7 +142,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
         if(ticks%20==0){
             const auto outcome=ParseOutcome(phraseOutcome.load(std::memory_order_acquire));
             const char* status=waveoutSmoke?"waveOut path probe":
-                (smoke?"graphical smoke":(audioStatus==1?"audio active":(audioStatus<0?"audio unavailable":"audio opening")));
+                (smoke?"graphical smoke":(audioStatus==1?"audio active":(audioStatus==-77?"NO_ENDPOINT":(audioStatus<0?"audio FAILED":"audio opening"))));
             char title[256];
             std::snprintf(title,sizeof(title),"VOCALIS | text: %s | input=%s | %s",
                           textbuf.data(),parse_outcome_name(outcome),status);
@@ -137,8 +152,9 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
             KillTimer(h,1);
             if(waveoutSmoke){
                 const int audio=audioStatus.load(std::memory_order_acquire);
-                if(audio<0)PostQuitMessage(77);
-                else PostQuitMessage(painted&&waveQueued.load(std::memory_order_acquire)>0&&waveNonzeroQueued.load(std::memory_order_acquire)>0&&waveResets.load(std::memory_order_acquire)>0?0:2);
+                if(audio==-77)PostQuitMessage(77);
+                else if(audio!=1)PostQuitMessage(2);
+                else PostQuitMessage(painted&&waveQueued.load(std::memory_order_acquire)>0&&waveNonzeroQueued.load(std::memory_order_acquire)>0&&waveCompletedNonzero.load(std::memory_order_acquire)>0&&waveResets.load(std::memory_order_acquire)>0?0:2);
             }else PostQuitMessage(painted&&sounded?0:2);
         }
         return 0;}
@@ -166,5 +182,11 @@ int main(int argc,char** argv){
     if(!h)return 1;ShowWindow(h,SW_SHOW);if(!SetTimer(h,1,smoke?30:12,nullptr))return 1;
     std::thread worker;if(!smoke||waveoutSmoke)worker=std::thread(audio_thread);
     MSG msg{};int ret=0;while((ret=GetMessageA(&msg,nullptr,0,0))>0){TranslateMessage(&msg);DispatchMessageA(&msg);}
-    stopFlag=true;if(worker.joinable())worker.join();return ret<0?1:int(msg.wParam);
+    stopFlag=true;if(worker.joinable())worker.join();
+    const int status=audioStatus.load();
+    std::printf("audio status=%d submitted=%u nonzero=%u completed_nonzero=%u resets=%u\n",status,waveQueued.load(),waveNonzeroQueued.load(),waveCompletedNonzero.load(),waveResets.load());
+    if(ret<0)return 1;
+    if(status==-77)return 77;
+    if(status<0)return 2;
+    return int(msg.wParam);
 }
