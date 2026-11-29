@@ -30,6 +30,8 @@ jobs:
           b="$PWD/p27-build"
           mkdir -p p27-receipts
           git config --global --add safe.directory "$IDF_PATH"
+          git config --global --add safe.directory "$PWD"
+          git config --global --add safe.directory "$PWD/consumer"
           test "$(git -C "$IDF_PATH" rev-parse HEAD)" = f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0
           test "$(git hash-object "$IDF_PATH/components/esp_driver_dac/dac_continuous.c")" = b3f8f9c25e01c374879dd5b3479e8d64b5327dc8
           test "$(git hash-object "$IDF_PATH/components/esp_driver_dac/include/driver/dac_continuous.h")" = ad7668309f89f55ff32d2dacbf67889131f6957d
