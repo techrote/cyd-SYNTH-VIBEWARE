@@ -60,6 +60,28 @@ jobs:
             cp "$c/$header.hpp" "$p/target/main/consumer/$header.hpp"
             cmp "$c/$header.hpp" "$p/target/main/consumer/$header.hpp"
           done
+          # Execute the pinned assertion wrapper against a nonreturning host sink.
+          # Both modes must retain evaluation and fail on the same false condition.
+          assert_header="$IDF_PATH/components/newlib/platform_include/assert.h"
+          test "$(git hash-object "$assert_header")" = 1834290fc64d843b408f4bf247ade13a99fc0e63
+          test "$(git hash-object "$IDF_PATH/components/newlib/assert.c")" = 633b19af918e8eacd6fe02a4f1cf0434b64a7e55
+          witness=$(mktemp -d)
+          cp "$assert_header" "$witness/assert.h"
+          for silent in 0 1; do
+            printf '#define CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT %s\n' "$silent" > "$witness/sdkconfig.h"
+            gcc -std=c11 -Wall -Wextra -Werror -O2 -I "$witness" "$p/assert_contract.c" -o "$witness/test"
+            "$witness/test"
+            rc=0
+            "$witness/test" fail || rc=$?
+            test "$rc" = 86
+            printf 'mode=%s normal=0 failure=%s PASS\n' "$silent" "$rc" | tee -a p27-receipts/assert-contract.txt
+          done
+          if gcc -DNDEBUG -I "$witness" "$p/assert_contract.c" -o "$witness/disabled" 2>"$witness/negative.log"; then
+            echo 'FAIL: disabled assertions accepted' >&2
+            exit 1
+          fi
+          grep -F 'Assertions must not be disabled' "$witness/negative.log" >> p27-receipts/assert-contract.txt
+          rm -rf "$witness"
           # SDK export script is not guaranteed nounset-clean.
           set +u
           . "$IDF_PATH/export.sh"
@@ -75,9 +97,12 @@ jobs:
           done
           xtensa-esp32-elf-objdump -d "$b/cyd_dma_p27.elf" > p27-receipts/disassembly.txt
           idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 size | tee p27-receipts/size.txt
-          for option in DAC_ISR_IRAM_SAFE DAC_CTRL_FUNC_IN_IRAM COMPILER_OPTIMIZATION_CHECKS_SILENT; do
+          for option in DAC_ISR_IRAM_SAFE DAC_CTRL_FUNC_IN_IRAM COMPILER_OPTIMIZATION_CHECKS_SILENT COMPILER_OPTIMIZATION_ASSERTIONS_SILENT; do
             grep -Fx "CONFIG_${option}=y" p27-receipts/sdkconfig
           done
+          grep -Fx 'CONFIG_COMPILER_OPTIMIZATION_ASSERTION_LEVEL=1' p27-receipts/sdkconfig
+          if grep -Fx 'CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y' p27-receipts/sdkconfig; then exit 1; fi
+          grep -E '[[:space:]]__assert_func$' p27-receipts/symbols.txt
           # Preserve both the focused operational-path placement check and
           # the original conservative screen, including its negative evidence.
           helper_rc=0
