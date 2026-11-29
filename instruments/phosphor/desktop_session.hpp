@@ -24,6 +24,11 @@ public:
   split_.touch(x,y,true);drag_=split_.visual().held();x_=x;y_=y;
  }
  void move(int x,int y){
+  // Panic remains reachable for the whole held contact, even after paint ends.
+  if(x>=240&&x<320&&y>=220&&y<240){
+   if(!split_.visual().muted())panic();
+   return;
+  }
   if(!drag_)return;
   split_.touch(x,y,false);drag_=split_.visual().held();x_=x;y_=y;
  }
