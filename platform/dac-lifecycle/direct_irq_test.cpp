@@ -5,7 +5,9 @@
 #include <string>
 #include <type_traits>
 #define IRAM_ATTR
+#ifndef CONFIG_PM_ENABLE
 #define CONFIG_PM_ENABLE 0
+#endif
 #define RTC_IO_PAD_DAC2_REG 0
 #define RTC_IO_PDAC2_DAC 0
 #define ESP_INTR_FLAG_IRAM 1
@@ -21,9 +23,42 @@ static bool locked=false, attached=false, enabled=false;
 static void(*handler)(void*)=nullptr;
 static void* argument=nullptr;
 static int step(char c){trace+=c;return c==fail||c==fail2?-1:ESP_OK;}
-static void reset(){trace.clear();fail=fail2=0;status=code=0;locked=attached=enabled=false;handler=nullptr;argument=nullptr;}
+static void reset();
 static int xPortGetCoreID(){return 1;}
-static unsigned getApbFrequency(){return 80000000u;}
+static unsigned apb=80000000u;
+static unsigned getApbFrequency(){return apb;}
+#if CONFIG_PM_ENABLE
+using esp_pm_lock_handle_t=void*;
+constexpr int ESP_PM_APB_FREQ_MAX=1;
+static bool pmCreated=false,pmHeld=false;
+static char pmFail=0,pmFail2=0;
+static std::string pmTrace;
+static int pmStep(char c){pmTrace+=c;return c==pmFail||c==pmFail2?-1:ESP_OK;}
+static int esp_pm_lock_create(int type,int arg,const char*,esp_pm_lock_handle_t* h){
+    assert(type==ESP_PM_APB_FREQ_MAX&&arg==0&&!pmCreated);
+    const int r=pmStep('C');if(!r){pmCreated=true;*h=&pmCreated;}return r;
+}
+static int esp_pm_lock_acquire(esp_pm_lock_handle_t h){
+    assert(h==&pmCreated&&pmCreated&&!pmHeld);
+    const int r=pmStep('A');if(!r)pmHeld=true;return r;
+}
+static int esp_pm_lock_release(esp_pm_lock_handle_t h){
+    assert(h==&pmCreated&&pmCreated&&pmHeld);
+    const int r=pmStep('R');if(!r)pmHeld=false;return r;
+}
+static int esp_pm_lock_delete(esp_pm_lock_handle_t h){
+    assert(h==&pmCreated&&pmCreated&&!pmHeld);
+    const int r=pmStep('D');if(!r)pmCreated=false;return r;
+}
+// Explicit fixture reset models reboot between single-use lifecycles.
+static void resetPM(){pmCreated=pmHeld=false;pmFail=pmFail2=0;pmTrace.clear();apb=80000000u;}
+#endif
+static void reset(){
+    trace.clear();fail=fail2=0;status=code=0;locked=attached=enabled=false;handler=nullptr;argument=nullptr;
+#if CONFIG_PM_ENABLE
+    resetPM();
+#endif
+}
 static int timer_init(int,int,timer_config_t* c){assert(c->auto_reload&&c->divider==2);return step('i');}
 static int timer_set_counter_value(int,int,int){return step('c');}
 static int timer_set_alarm_value(int,int,int v){assert(v==1667);return step('a');}
@@ -85,5 +120,35 @@ int main(){
         assert(life.start());fail='d';trace.clear();assert(!life.stop()&&!attached&&!life.cleanup_ok());
         assert(trace=="pmodf");++cases;
     }
-    std::printf("%u direct-handler SDK mock lifecycle cases PASS\n",cases);
+#if CONFIG_PM_ENABLE
+    struct PMCase {char f1,f2;bool wrongApb,clean,created,held;const char* events;};
+    const PMCase startup[]={
+        {'C',0,false,true,false,false,"C"},
+        {'A',0,false,true,false,false,"CAD"},
+        {'A','D',false,false,true,false,"CAD"},
+        {0,0,true,true,false,false,"CARD"},
+        {'R',0,true,false,true,true,"CAR"},
+        {'D',0,true,false,true,false,"CARD"}
+    };
+    for(const auto& c:startup){
+        reset();ClockSink sink;Esp32TimerDac driver(sink);TimerLifecycle<Esp32TimerDac,ClockSink> life(driver,sink);
+        pmFail=c.f1;pmFail2=c.f2;if(c.wrongApb)apb=40000000u;
+        assert(!life.start()&&!life.live()&&life.cleanup_ok()==c.clean);
+        assert(pmTrace==c.events&&pmCreated==c.created&&pmHeld==c.held&&trace.empty());
+        assert(life.stop()==c.clean&&!life.start()&&pmTrace==c.events&&trace.empty());++cases;
+    }
+    for(char failure:std::string("RD")){
+        reset();ClockSink sink;Esp32TimerDac driver(sink);TimerLifecycle<Esp32TimerDac,ClockSink> life(driver,sink);
+        assert(life.start()&&pmCreated&&pmHeld&&pmTrace=="CA");pmFail=failure;
+        assert(!life.stop()&&!life.cleanup_ok()&&!life.live()&&pmCreated&&pmHeld==(failure=='R'));
+        const auto old=pmTrace;assert(old==(failure=='R'?"CAR":"CARD"));
+        assert(!life.stop()&&!life.start()&&pmTrace==old&&!attached&&!enabled);++cases;
+    }
+    {
+        reset();ClockSink sink;Esp32TimerDac driver(sink);TimerLifecycle<Esp32TimerDac,ClockSink> life(driver,sink);
+        assert(life.start()&&pmTrace=="CA"&&pmHeld);assert(life.stop()&&pmTrace=="CARD"&&!pmCreated&&!pmHeld);
+        assert(driver.clock_acquire_cleanup_ok()&&life.stop()&&!life.start()&&pmTrace=="CARD");++cases;
+    }
+#endif
+    std::printf("%u direct-handler SDK mock lifecycle cases PASS (PM=%d)\n",cases,CONFIG_PM_ENABLE);
 }

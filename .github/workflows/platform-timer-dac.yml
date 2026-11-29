@@ -46,6 +46,10 @@ jobs:
           ./direct-irq
           clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq-san
           ./direct-irq-san
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -DCONFIG_PM_ENABLE=1 -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq-pm
+          ./direct-irq-pm
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -DCONFIG_PM_ENABLE=1 -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq-pm-san
+          ./direct-irq-pm-san
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$d" consumer/instruments/fm1-ports/grimoire/audio_owner_test.cpp -o owner
           ./owner
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I consumer/instruments/fm1-ports/grimoire "$d/dma_p19_test.cpp" -o dma-p19

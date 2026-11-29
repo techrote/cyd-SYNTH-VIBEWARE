@@ -8,6 +8,7 @@ struct Driver {
     bool step(char c){trace+=c;return c!=fail&&c!=cleanupFail;}
     bool owner_core(){return core;}
     bool acquire_clock(){return step('c');} bool init_timer(){return step('i');}
+    bool clock_acquire_cleanup_ok()const{return cleanupFail!='c';}
     bool configure_timer(){return step('f');} bool install(){return step('h');}
     bool prepare_dac(){return step('p');} bool enable(){return step('e');}
     bool start_timer(){return step('s');} bool pause(){return step('P');}
@@ -33,6 +34,12 @@ int main(){
         const std::string trace=std::string("cifh")+std::string("pes").substr(0,std::string("pes").find(c)+1)+"PMDH";
         assert(d.trace==trace&&s.invalidations==2);
         assert(!life.stop()&&!life.start()&&d.trace==trace);++cases;}
+    {
+        Driver d;Sink s;d.fail='c';d.cleanupFail='c';
+        cyd_platform::TimerLifecycle<Driver,Sink> life(d,s);
+        assert(!life.start()&&!life.live()&&!life.cleanup_ok());
+        assert(!life.stop()&&!life.start()&&d.trace=="c"&&s.invalidations==1);++cases;
+    }
     Driver d;Sink s;cyd_platform::TimerLifecycle<Driver,Sink> life(d,s);d.core=false;
     assert(!life.start()&&!life.stop()&&d.trace.empty());d.core=true;
     assert(life.start()&&life.live()&&s.invalidations==1);d.core=false;assert(!life.stop()&&life.live());

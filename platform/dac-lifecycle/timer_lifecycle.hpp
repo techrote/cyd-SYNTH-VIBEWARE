@@ -29,7 +29,10 @@ public:
     bool start(){
         if(used_||!driver_.owner_core())return false;
         used_=true;sink_.invalidate();
-        if(!(clock_=driver_.acquire_clock()))return false;
+        if(!(clock_=driver_.acquire_clock())){
+            clean_=driver_.clock_acquire_cleanup_ok();
+            return false;
+        }
         if(!(timer_=driver_.init_timer())||!driver_.configure_timer()||
            !(handler_=driver_.install())){cleanup();return false;}
         dac_=true; // prepare/enable may partially succeed; always disable on failure.

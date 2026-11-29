@@ -35,6 +35,7 @@ class Esp32TimerDac {
     timer_isr_handle_t irq_=nullptr;
 #if CONFIG_PM_ENABLE
     esp_pm_lock_handle_t lock_=nullptr;
+    bool clockHeld_=false;
 #endif
 public:
     explicit Esp32TimerDac(ClockSink& s):sink_(s){}
@@ -43,16 +44,32 @@ public:
     bool owner_core()const{return xPortGetCoreID()==1;}
     bool acquire_clock(){
 #if CONFIG_PM_ENABLE
-        if(esp_pm_lock_create(ESP_PM_APB_FREQ_MAX,0,"p15dac",&lock_)!=ESP_OK)return false;
-        if(esp_pm_lock_acquire(lock_)!=ESP_OK){esp_pm_lock_delete(lock_);return false;}
+        if(lock_||esp_pm_lock_create(ESP_PM_APB_FREQ_MAX,0,"p15dac",&lock_)!=ESP_OK)return false;
+        if(esp_pm_lock_acquire(lock_)!=ESP_OK){release_clock();return false;}
+        clockHeld_=true;
 #endif
         if(getApbFrequency()==80000000u)return true;
         release_clock();return false;
     }
+    // A rejected acquisition can still own a PM lock if rollback failed.
+    // Retain the handle and ownership state; never report a clean teardown.
+    bool clock_acquire_cleanup_ok()const{
+#if CONFIG_PM_ENABLE
+        return lock_==nullptr;
+#else
+        return true;
+#endif
+    }
     bool release_clock(){
 #if CONFIG_PM_ENABLE
-        if(esp_pm_lock_release(lock_)!=ESP_OK)return false;
-        return esp_pm_lock_delete(lock_)==ESP_OK;
+        if(!lock_)return false;
+        if(clockHeld_){
+            if(esp_pm_lock_release(lock_)!=ESP_OK)return false;
+            clockHeld_=false;
+        }
+        if(esp_pm_lock_delete(lock_)!=ESP_OK)return false;
+        lock_=nullptr;
+        return true;
 #else
         return true;
 #endif
