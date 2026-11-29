@@ -44,6 +44,18 @@ jobs:
           Copy-Item build/grid/Release/chronogrid.exe grid-package
           Copy-Item build/grid/Release/chronogrid_replay.exe grid-package
           Copy-Item instruments/chronogrid/README.md grid-package
+          # Include exact committed native source, independent of checkout CRLF conversion.
+          $nativePaths = @('instruments/chronogrid/CMakeLists.txt', 'instruments/chronogrid/core.hpp', 'instruments/chronogrid/replay.cpp', 'instruments/chronogrid/windows.cpp')
+          git archive --format=zip --output=grid-native-source.zip HEAD $nativePaths
+          if ($LASTEXITCODE -ne 0) {throw 'Native source archive failed'}
+          Expand-Archive grid-native-source.zip 'grid-package/source'
+          foreach ($p in $nativePaths) {
+            $expected = git rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') {throw "Missing Git source identity: $p"}
+            $actual = git hash-object --no-filters -- "grid-package/source/$p"
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {throw "Packaged source mismatch: $p"}
+          }
+          Remove-Item grid-native-source.zip
           git rev-parse HEAD | Set-Content -Encoding ascii grid-package/source-commit.txt
           if ($LASTEXITCODE -ne 0) {throw 'Source commit receipt failed'}
           git rev-parse 'HEAD^{tree}' | Set-Content -Encoding ascii grid-package/source-tree.txt
@@ -80,6 +92,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'Extracted replay failed'}
           & './extracted grid/chronogrid.exe' --smoke
           if ($LASTEXITCODE -ne 0) {throw 'Extracted GDI smoke failed'}
+          # A valid archive must build and execute from extracted sources.
+          foreach ($p in $nativePaths) {
+            $expected = git rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') {throw "Missing Git source identity: $p"}
+            $actual = git hash-object --no-filters -- "extracted grid/source/$p"
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {throw "Extracted source mismatch: $p"}
+          }
+          cmake -S 'extracted grid/source/instruments/chronogrid' -B 'rebuilt grid' -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source configure failed'}
+          cmake --build 'rebuilt grid' --config Release
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source build failed'}
+          ctest --test-dir 'rebuilt grid' -C Release --output-on-failure -V
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source CTest failed'}
+          New-Item -ItemType Directory -Path 'rebuilt grid media' | Out-Null
+          & './rebuilt grid/Release/chronogrid_replay.exe' 'rebuilt grid media'
+          if ($LASTEXITCODE -ne 0) {throw 'Rebuilt media replay failed'}
+          & './rebuilt grid/Release/chronogrid.exe' --smoke
+          if ($LASTEXITCODE -ne 0) {throw 'Rebuilt GDI smoke failed'}
+          $originalMedia = @(Get-ChildItem 'extracted grid/media' -File | Sort-Object Name)
+          $rebuiltMedia = @(Get-ChildItem 'rebuilt grid media' -File | Sort-Object Name)
+          if ($originalMedia.Count -eq 0 -or $originalMedia.Count -ne $rebuiltMedia.Count) {throw 'Rebuilt media inventory mismatch'}
+          for ($i = 0; $i -lt $originalMedia.Count; $i++) {
+            if ($originalMedia[$i].Name -cne $rebuiltMedia[$i].Name -or
+                (Get-FileHash $originalMedia[$i].FullName -Algorithm SHA256).Hash -ne (Get-FileHash $rebuiltMedia[$i].FullName -Algorithm SHA256).Hash) {
+              throw "Rebuilt media differs: $($originalMedia[$i].Name)"
+            }
+          }
           (Get-FileHash chronogrid-windows.zip -Algorithm SHA256).Hash | Set-Content chronogrid-windows.sha256
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4

@@ -44,6 +44,18 @@ jobs:
           Copy-Item build/phase/Release/phasespace.exe phase-package
           Copy-Item build/phase/Release/phasespace_replay.exe phase-package
           Copy-Item instruments/phasespace/README.md phase-package
+          # Include exact committed native source, independent of checkout CRLF conversion.
+          $nativePaths = @('instruments/phasespace/CMakeLists.txt', 'instruments/phasespace/core.hpp', 'instruments/phasespace/replay.cpp', 'instruments/phasespace/windows.cpp')
+          git archive --format=zip --output=phase-native-source.zip HEAD $nativePaths
+          if ($LASTEXITCODE -ne 0) {throw 'Native source archive failed'}
+          Expand-Archive phase-native-source.zip 'phase-package/source'
+          foreach ($p in $nativePaths) {
+            $expected = git rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') {throw "Missing Git source identity: $p"}
+            $actual = git hash-object --no-filters -- "phase-package/source/$p"
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {throw "Packaged source mismatch: $p"}
+          }
+          Remove-Item phase-native-source.zip
           git rev-parse HEAD | Set-Content -Encoding ascii phase-package/source-commit.txt
           if ($LASTEXITCODE -ne 0) {throw 'Source commit receipt failed'}
           git rev-parse 'HEAD^{tree}' | Set-Content -Encoding ascii phase-package/source-tree.txt
@@ -77,6 +89,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'Extracted replay failed'}
           & './extracted phase/phasespace.exe' --smoke
           if ($LASTEXITCODE -ne 0) {throw 'Extracted GDI smoke failed'}
+          # A valid archive must build and execute from extracted sources.
+          foreach ($p in $nativePaths) {
+            $expected = git rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') {throw "Missing Git source identity: $p"}
+            $actual = git hash-object --no-filters -- "extracted phase/source/$p"
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {throw "Extracted source mismatch: $p"}
+          }
+          cmake -S 'extracted phase/source/instruments/phasespace' -B 'rebuilt phase' -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source configure failed'}
+          cmake --build 'rebuilt phase' --config Release
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source build failed'}
+          ctest --test-dir 'rebuilt phase' -C Release --output-on-failure -V
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source CTest failed'}
+          New-Item -ItemType Directory -Path 'rebuilt phase media' | Out-Null
+          & './rebuilt phase/Release/phasespace_replay.exe' 'rebuilt phase media'
+          if ($LASTEXITCODE -ne 0) {throw 'Rebuilt media replay failed'}
+          & './rebuilt phase/Release/phasespace.exe' --smoke
+          if ($LASTEXITCODE -ne 0) {throw 'Rebuilt GDI smoke failed'}
+          $originalMedia = @(Get-ChildItem 'extracted phase/media' -File | Sort-Object Name)
+          $rebuiltMedia = @(Get-ChildItem 'rebuilt phase media' -File | Sort-Object Name)
+          if ($originalMedia.Count -eq 0 -or $originalMedia.Count -ne $rebuiltMedia.Count) {throw 'Rebuilt media inventory mismatch'}
+          for ($i = 0; $i -lt $originalMedia.Count; $i++) {
+            if ($originalMedia[$i].Name -cne $rebuiltMedia[$i].Name -or
+                (Get-FileHash $originalMedia[$i].FullName -Algorithm SHA256).Hash -ne (Get-FileHash $rebuiltMedia[$i].FullName -Algorithm SHA256).Hash) {
+              throw "Rebuilt media differs: $($originalMedia[$i].Name)"
+            }
+          }
           (Get-FileHash phasespace-windows.zip -Algorithm SHA256).Hash | Set-Content phasespace-windows.sha256
       - if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
