@@ -81,20 +81,8 @@ jobs:
           # Preserve both the focused operational-path placement check and
           # the original conservative screen, including its negative evidence.
           helper_rc=0
-          if test "$(grep -c -E '[[:space:]]s_dac_load_data_into_buf      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: p27-sdk-link-receipts-no-firmware
-          path: p27-receipts/
-          if-no-files-found: warn
- p27-receipts/symbols.txt)" = 1 &&
-             grep -E '^400[89][[:xdigit:]]{4}[[:space:]]+[[:xdigit:]]+[[:space:]]+[tT][[:space:]]+s_dac_load_data_into_buf      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: p27-sdk-link-receipts-no-firmware
-          path: p27-receipts/
-          if-no-files-found: warn
- p27-receipts/symbols.txt | tee p27-receipts/refill-helper-placement.txt; then
+          if test "$(grep -c -E '[[:space:]]s_dac_load_data_into_buf$' p27-receipts/symbols.txt)" = 1 &&
+             grep -E '^400[89][[:xdigit:]]{4}[[:space:]]+[[:xdigit:]]+[[:space:]]+[tT][[:space:]]+s_dac_load_data_into_buf$' p27-receipts/symbols.txt | tee p27-receipts/refill-helper-placement.txt; then
             echo 'PASS: linked refill helper in IRAM (placement only)' | tee -a p27-receipts/refill-helper-placement.txt
           else
             helper_rc=1
