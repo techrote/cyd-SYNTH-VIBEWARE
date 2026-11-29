@@ -2,13 +2,13 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <mmsystem.h>
-#include "core.hpp"
+#include "desktop_audio.hpp"
 #include <thread>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 using namespace gridseq;
-static Surface surface;static Exchange exchange;
+static Surface surface;static DesktopIntent intent;
 static std::atomic<uint32_t> head{0};static std::atomic<bool> stop{false};
 static std::atomic<int> audioStatus{0};
 static std::array<uint32_t,width*height> pixels{};
@@ -19,7 +19,9 @@ static void audio(){
     fmt.nSamplesPerSec=rate;fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=rate*2;
     HWAVEOUT dev=nullptr;
     if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){audioStatus=-1;return;}
-    Engine e;Control c;std::array<std::array<int16_t,block>,4> pcm{};std::array<WAVEHDR,4> hdr{};
+    Engine e;DesktopPump pump;
+    // Retain driver-owned storage even if cleanup fails.
+    static DesktopPump::Blocks pcm{};static std::array<WAVEHDR,4> hdr{};
     unsigned prepared=0;
     for(unsigned i=0;i<hdr.size();++i){
         hdr[i].lpData=reinterpret_cast<LPSTR>(pcm[i].data());hdr[i].dwBufferLength=sizeof(pcm[i]);
@@ -27,20 +29,22 @@ static void audio(){
         ++prepared;
     }
     audioStatus=prepared==hdr.size()?1:-1;
+    struct Device {
+        HWAVEOUT dev;std::array<WAVEHDR,4>& hdr;
+        bool available(unsigned i){return !(hdr[i].dwFlags&WHDR_INQUEUE);}
+        bool reset(){return waveOutReset(dev)==MMSYSERR_NOERROR;}
+        bool write(unsigned i){return waveOutWrite(dev,&hdr[i],sizeof(WAVEHDR))==MMSYSERR_NOERROR;}
+    } device{dev,hdr};
     while(!stop&&audioStatus==1){
-        bool queued=false;
-        for(unsigned i=0;i<hdr.size();++i)if(!(hdr[i].dwFlags&WHDR_INQUEUE)){
-            exchange.read(c);e.render(c,pcm[i].data(),block,&head);
-            if(waveOutWrite(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR){audioStatus=-1;break;}
-            queued=true;
-        }
-        if(!queued)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        const auto result=pump.step(intent,e,&head,pcm,device);
+        if(result==PumpResult::Failed){audioStatus=-1;break;}
+        if(result==PumpResult::Idle)std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     waveOutReset(dev);
     for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&hdr[i],sizeof(WAVEHDR));
     waveOutClose(dev);
 }
-static void publish(){exchange.publish(surface.c);}
+static void publish(){intent.publish(surface.c);}
 static void contact(HWND h,bool down,LPARAM l){
     RECT r{};GetClientRect(h,&r);
     int x=GET_X_LPARAM(l)*320/std::max(1L,r.right);
@@ -66,7 +70,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
         }
         publish();
         if(smoke){
-            Control c;exchange.read(c);std::array<int16_t,block> b{};
+            Control c;uint32_t generation=0;intent.read(c,generation);std::array<int16_t,block> b{};
             for(unsigned i=0;i<6;++i){smokeEngine.render(c,b.data(),b.size(),&head);
                 if(std::any_of(b.begin(),b.end(),[](int16_t v){return v!=0;}))sounded=true;
                 if(ticks>=24&&std::any_of(b.begin(),b.end(),[](int16_t v){return v!=0;})){PostQuitMessage(3);return 0;}
