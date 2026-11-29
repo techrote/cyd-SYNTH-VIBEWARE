@@ -4,6 +4,7 @@
 #include "reaction_sound.hpp"
 #include <windows.h>
 #include <mmsystem.h>
+#include "desktop_waveout.hpp"
 #include <atomic>
 #include <thread>
 #include <memory>
@@ -18,7 +19,7 @@ bool enabled=false,held=false,smoke=false,udp_smoke=false,checkpoint_smoke=false
 bool manual_started=false,manual_finished=false,manual_seen=false,manual_rejoin=false,catchup_witness=false;
 uint32_t start=0,manual_at=0;
 unsigned accepted=0,rejected=0,recovered=0,paints=0,local_ticks=0,remote_ticks=0,frozen_polls=0,loss_caught=0;
-std::atomic<uint32_t> audio_word{0},audio_stamp{0};
+std::atomic<uint32_t> audio_word{0},audio_stamp{0},audio_epoch{0};
 std::atomic<bool> audio_stop{false},audio_ok{false};
 bool sound_enabled=false;
 unsigned palette=0,focus_x=128,focus_y=128,colour=0;
@@ -31,43 +32,10 @@ void focus_at(HWND w,LPARAM pos){
     focus_y=unsigned(uint64_t(unsigned(y))*256u/unsigned(std::max(1,height-1)));
 }
 void audio_loop() {
-    WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=sf::sound::rate;
-    fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=sf::sound::rate*2;
-    HWAVEOUT device=nullptr;
-    if(waveOutOpen(&device,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)return;
-    constexpr unsigned count=4, samples=256;
-    std::array<std::array<int16_t,samples>,count> pcm{};
-    std::array<WAVEHDR,count> headers{};
-    unsigned prepared=0;
-    for(;prepared<count;++prepared) {
-        auto& h=headers[prepared];h.lpData=reinterpret_cast<LPSTR>(pcm[prepared].data());
-        h.dwBufferLength=DWORD(samples*sizeof(int16_t));
-        if(waveOutPrepareHeader(device,&h,sizeof(h))!=MMSYSERR_NOERROR)break;
-    }
-    sf::sound::Voice voice;
-    if(prepared==count) {
-        audio_ok.store(true);
-        bool healthy=true;
-        while(!audio_stop.load()&&healthy) {
-            for(unsigned i=0;i<count;++i) {
-                auto& h=headers[i];
-                if(!(h.dwFlags&WHDR_INQUEUE)) {
-                    const auto stamp=audio_stamp.load(std::memory_order_acquire);
-                    const auto word=uint32_t(ms()-stamp)>120?0:audio_word.load(std::memory_order_acquire);
-                    voice.render(word,pcm[i].data(),samples);
-                    if(waveOutWrite(device,&h,sizeof(h))!=MMSYSERR_NOERROR) {healthy=false;break;}
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    }
-    audio_ok.store(false);
-    waveOutReset(device);
-    for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(device,&headers[i],sizeof(WAVEHDR));
-    waveOutClose(device);
+    cluster::desktop::waveout_owner<sf::sound::Voice,sf::sound::rate>(audio_word,audio_stamp,audio_epoch,audio_stop,audio_ok,ms);
 }
 
-void mute(){sound_enabled=false;audio_word.store(0,std::memory_order_release);}
+void mute(){sound_enabled=false;cluster::desktop::emergency(audio_word,audio_epoch);}
 void sync_allowed(){view.allow_remote(enabled&&!held);}
 void update(HWND w){
     const auto now=ms();

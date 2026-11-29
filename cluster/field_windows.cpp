@@ -9,6 +9,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <mmsystem.h>
+#include "desktop_waveout.hpp"
 #include <atomic>
 #include <memory>
 #include <cstdio>
@@ -25,48 +26,16 @@ av::Field field;
 std::unique_ptr<Udp> udp;
 bool has_network(){return bool(udp);}
 #endif
-std::atomic<uint32_t> audio_word{0},audio_stamp{0};
+std::atomic<uint32_t> audio_word{0},audio_stamp{0},audio_epoch{0};
 std::atomic<bool> audio_stop{false},audio_ok{false};
 std::array<uint32_t,av::width*av::height> pixels{};
 bool held=false,smoke=false,remote_smoke=false;
 unsigned paints=0,ticks=0;
 void audio_loop() {
-    WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=av::rate;
-    fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=av::rate*2;
-    HWAVEOUT device=nullptr;
-    if(waveOutOpen(&device,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)return;
-    constexpr unsigned count=4, samples=256;
-    std::array<std::array<int16_t,samples>,count> pcm{};
-    std::array<WAVEHDR,count> headers{};
-    unsigned prepared=0;
-    for(;prepared<count;++prepared) {
-        auto& h=headers[prepared];h.lpData=reinterpret_cast<LPSTR>(pcm[prepared].data());
-        h.dwBufferLength=DWORD(samples*sizeof(int16_t));
-        if(waveOutPrepareHeader(device,&h,sizeof(h))!=MMSYSERR_NOERROR)break;
-    }
-    av::Voice voice;
-    if(prepared==count) {
-        audio_ok.store(true);
-        bool healthy=true;
-        while(!audio_stop.load()&&healthy) {
-            for(unsigned i=0;i<count;++i) {
-                auto& h=headers[i];
-                if(!(h.dwFlags&WHDR_INQUEUE)) {
-                    const auto stamp=audio_stamp.load(std::memory_order_acquire);
-                    const auto word=uint32_t(ms()-stamp)>120?0:audio_word.load(std::memory_order_acquire);
-                    voice.render(word,pcm[i].data(),samples);
-                    if(waveOutWrite(device,&h,sizeof(h))!=MMSYSERR_NOERROR) {healthy=false;break;}
-                }
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    }
-    audio_ok.store(false);
-    waveOutReset(device);
-    for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(device,&headers[i],sizeof(WAVEHDR));
-    waveOutClose(device);
+    cluster::desktop::waveout_owner<av::Voice,av::rate>(audio_word,audio_stamp,audio_epoch,audio_stop,audio_ok,ms);
 }
 void release() {held=false;field.gate(false);audio_word.store(0);}
+void panic() {held=false;field.gate(false);cluster::desktop::emergency(audio_word,audio_epoch);}
 void touch(HWND w,int x,int y) {
     RECT r{};GetClientRect(w,&r);
     const int ww=std::max(1,int(r.right)),hh=std::max(1,int(r.bottom)-32);
@@ -110,10 +79,11 @@ LRESULT CALLBACK window_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_LBUTTONDOWN:held=true;SetCapture(w);touch(w,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));field.gate(true);return 0;
     case WM_MOUSEMOVE:if(held)touch(w,GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;
     case WM_LBUTTONUP:release();ReleaseCapture();return 0;
-    case WM_CAPTURECHANGED:case WM_CANCELMODE:case WM_KILLFOCUS:release();return 0;
+    case WM_CAPTURECHANGED:if(held)panic();return 0;
+    case WM_CANCELMODE:case WM_KILLFOCUS:panic();return 0;
     case WM_KEYDOWN:
         if(wp==VK_ESCAPE)DestroyWindow(w);
-        else if(wp=='M')release();
+        else if(wp=='M')panic();
         else if(wp=='R'&&has_network())field.remote(!field.remote_enabled());
         return 0;
     case WM_PAINT: {
@@ -151,7 +121,7 @@ LRESULT CALLBACK window_proc(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
         if(result!=GDI_ERROR&&result!=0)++paints;
         EndPaint(w,&ps);return 0;
     }
-    case WM_DESTROY:release();KillTimer(w,1);PostQuitMessage(0);return 0;
+    case WM_DESTROY:panic();KillTimer(w,1);PostQuitMessage(0);return 0;
     default:return DefWindowProcA(w,msg,wp,lp);
     }
 }
