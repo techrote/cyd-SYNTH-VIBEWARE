@@ -49,6 +49,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+      - name: Restore and verify raw committed native source before building
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repoRoot = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
+          $nativePaths = @('instruments/fm1-ports/chronomorph/core.hpp', 'instruments/fm1-ports/chronomorph/replay.cpp', 'instruments/fm1-ports/chronomorph/runtime.hpp', 'instruments/fm1-ports/chronomorph/runtime_test.cpp', 'instruments/fm1-ports/chronomorph/target_gate.hpp', 'instruments/fm1-ports/chronomorph/target_gate_test.cpp', 'instruments/fm1-ports/chronomorph/windows.cpp')
+          git -C $repoRoot -c core.autocrlf=false -c core.eol=lf checkout-index --force -- $nativePaths
+          if ($LASTEXITCODE -ne 0) { throw 'Raw native source checkout failed' }
+          foreach ($p in $nativePaths) {
+            $expected = git -C $repoRoot rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') { throw "Missing source identity: $p" }
+            $actual = git -C $repoRoot hash-object --no-filters -- $p
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Raw native checkout mismatch: $p" }
+          }
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -80,6 +95,19 @@ jobs:
         run: |
           Compress-Archive -Path "owner package/*" -DestinationPath Chronomorph.zip
           Expand-Archive Chronomorph.zip -DestinationPath "extracted audition"
+          # Recheck actual extracted source bytes; no newline normalization is accepted.
+          $repoRoot = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
+          $nativePaths = @('instruments/fm1-ports/chronomorph/core.hpp', 'instruments/fm1-ports/chronomorph/replay.cpp', 'instruments/fm1-ports/chronomorph/runtime.hpp', 'instruments/fm1-ports/chronomorph/runtime_test.cpp', 'instruments/fm1-ports/chronomorph/target_gate.hpp', 'instruments/fm1-ports/chronomorph/target_gate_test.cpp', 'instruments/fm1-ports/chronomorph/windows.cpp')
+          $sourceRoot = 'extracted audition'
+          foreach ($p in $nativePaths) {
+            $expected = git -C $repoRoot rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') { throw "Missing source identity: $p" }
+            $rel = $p.Substring(34)
+            $actual = git hash-object --no-filters -- (Join-Path $sourceRoot $rel)
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Extracted native source mismatch: $p" }
+          }
+          Write-Host 'PASS 7 exact extracted native source identities'
           # Verify every packaged payload before executing extracted binaries.
           $root = (Resolve-Path "extracted audition").Path
           $manifest = Join-Path $root "SHA256SUMS.txt"

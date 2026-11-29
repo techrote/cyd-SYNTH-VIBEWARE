@@ -31,6 +31,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Restore and verify raw committed native source before building
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repoRoot = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
+          $nativePaths = @('instruments/xenobio/CMakeLists.txt', 'instruments/xenobio/core.hpp', 'instruments/xenobio/labeled.hpp', 'instruments/xenobio/replay.cpp', 'instruments/xenobio/runtime.hpp', 'instruments/xenobio/runtime_test.cpp', 'instruments/xenobio/target_input.hpp', 'instruments/xenobio/target_input_test.cpp', 'instruments/xenobio/windows.cpp')
+          git -C $repoRoot -c core.autocrlf=false -c core.eol=lf checkout-index --force -- $nativePaths
+          if ($LASTEXITCODE -ne 0) { throw 'Raw native source checkout failed' }
+          foreach ($p in $nativePaths) {
+            $expected = git -C $repoRoot rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') { throw "Missing source identity: $p" }
+            $actual = git -C $repoRoot hash-object --no-filters -- $p
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Raw native checkout mismatch: $p" }
+          }
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -79,6 +94,19 @@ jobs:
           } | Set-Content -Encoding ascii xeno-package/manifest.sha256
           Compress-Archive -Path 'xeno-package/*' -DestinationPath Xenobio-Windows.zip
           Expand-Archive Xenobio-Windows.zip 'extracted Xeno'
+          # Recheck actual extracted source bytes; no newline normalization is accepted.
+          $repoRoot = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
+          $nativePaths = @('instruments/xenobio/CMakeLists.txt', 'instruments/xenobio/core.hpp', 'instruments/xenobio/labeled.hpp', 'instruments/xenobio/replay.cpp', 'instruments/xenobio/runtime.hpp', 'instruments/xenobio/runtime_test.cpp', 'instruments/xenobio/target_input.hpp', 'instruments/xenobio/target_input_test.cpp', 'instruments/xenobio/windows.cpp')
+          $sourceRoot = 'extracted Xeno/source'
+          foreach ($p in $nativePaths) {
+            $expected = git -C $repoRoot rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') { throw "Missing source identity: $p" }
+            $rel = $p.Substring(20)
+            $actual = git hash-object --no-filters -- (Join-Path $sourceRoot $rel)
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Extracted native source mismatch: $p" }
+          }
+          Write-Host 'PASS 9 exact extracted native source identities'
           python integration/package_gate.py verify 'extracted Xeno' --manifest manifest.sha256 --style single
           if ($LASTEXITCODE -ne 0) {throw 'Extracted package coverage failed'}
           $lines = @(Get-Content 'extracted Xeno/manifest.sha256')

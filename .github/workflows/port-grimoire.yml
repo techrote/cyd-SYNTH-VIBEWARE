@@ -63,6 +63,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+      - name: Restore and verify raw committed native source before building
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repoRoot = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
+          $nativePaths = @('instruments/fm1-ports/grimoire/audio_owner.hpp', 'instruments/fm1-ports/grimoire/audio_owner_test.cpp', 'instruments/fm1-ports/grimoire/core.hpp', 'instruments/fm1-ports/grimoire/panel.hpp', 'instruments/fm1-ports/grimoire/panel_test.cpp', 'instruments/fm1-ports/grimoire/platformio.ini', 'instruments/fm1-ports/grimoire/replay.cpp', 'instruments/fm1-ports/grimoire/strip.hpp', 'instruments/fm1-ports/grimoire/strip_test.cpp', 'instruments/fm1-ports/grimoire/target/main.cpp', 'instruments/fm1-ports/grimoire/touch.hpp', 'instruments/fm1-ports/grimoire/touch_test.cpp', 'instruments/fm1-ports/grimoire/windows.cpp')
+          git -C $repoRoot -c core.autocrlf=false -c core.eol=lf checkout-index --force -- $nativePaths
+          if ($LASTEXITCODE -ne 0) { throw 'Raw native source checkout failed' }
+          foreach ($p in $nativePaths) {
+            $expected = git -C $repoRoot rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') { throw "Missing source identity: $p" }
+            $actual = git -C $repoRoot hash-object --no-filters -- $p
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Raw native checkout mismatch: $p" }
+          }
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -117,6 +132,19 @@ jobs:
         run: |
           Compress-Archive -Path 'owner package/*' -DestinationPath 'Grimoire-Windows.zip'
           Expand-Archive -Path 'Grimoire-Windows.zip' -DestinationPath 'fresh extracted package'
+          # Recheck actual extracted source bytes; no newline normalization is accepted.
+          $repoRoot = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
+          $nativePaths = @('instruments/fm1-ports/grimoire/audio_owner.hpp', 'instruments/fm1-ports/grimoire/audio_owner_test.cpp', 'instruments/fm1-ports/grimoire/core.hpp', 'instruments/fm1-ports/grimoire/panel.hpp', 'instruments/fm1-ports/grimoire/panel_test.cpp', 'instruments/fm1-ports/grimoire/platformio.ini', 'instruments/fm1-ports/grimoire/replay.cpp', 'instruments/fm1-ports/grimoire/strip.hpp', 'instruments/fm1-ports/grimoire/strip_test.cpp', 'instruments/fm1-ports/grimoire/target/main.cpp', 'instruments/fm1-ports/grimoire/touch.hpp', 'instruments/fm1-ports/grimoire/touch_test.cpp', 'instruments/fm1-ports/grimoire/windows.cpp')
+          $sourceRoot = 'fresh extracted package'
+          foreach ($p in $nativePaths) {
+            $expected = git -C $repoRoot rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') { throw "Missing source identity: $p" }
+            $rel = $p.Substring(31)
+            $actual = git hash-object --no-filters -- (Join-Path $sourceRoot $rel)
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Extracted native source mismatch: $p" }
+          }
+          Write-Host 'PASS 13 exact extracted native source identities'
           (Get-FileHash -Algorithm SHA256 'Grimoire-Windows.zip').Hash | Set-Content 'Grimoire-Windows.sha256'
       - name: Verify extracted package and actual graphical replay
         shell: msys2 {0}

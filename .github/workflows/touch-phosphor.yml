@@ -18,6 +18,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+      - name: Restore and verify raw committed native source before building
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repoRoot = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
+          $nativePaths = @('instruments/phosphor/audio_owner.hpp', 'instruments/phosphor/audio_owner_test.cpp', 'instruments/phosphor/board_session.hpp', 'instruments/phosphor/board_test.cpp', 'instruments/phosphor/core.hpp', 'instruments/phosphor/desktop.cpp', 'instruments/phosphor/desktop_session.hpp', 'instruments/phosphor/desktop_test.cpp', 'instruments/phosphor/panel_work.hpp', 'instruments/phosphor/platformio.ini', 'instruments/phosphor/replay.cpp', 'instruments/phosphor/split.hpp', 'instruments/phosphor/split_test.cpp', 'instruments/phosphor/target/main.cpp')
+          git -C $repoRoot -c core.autocrlf=false -c core.eol=lf checkout-index --force -- $nativePaths
+          if ($LASTEXITCODE -ne 0) { throw 'Raw native source checkout failed' }
+          foreach ($p in $nativePaths) {
+            $expected = git -C $repoRoot rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') { throw "Missing source identity: $p" }
+            $actual = git -C $repoRoot hash-object --no-filters -- $p
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Raw native checkout mismatch: $p" }
+          }
       - name: Verify exact checkout
         shell: pwsh
         run: |
@@ -103,6 +118,19 @@ jobs:
         run: |
           Compress-Archive -Path "owner package/*" -DestinationPath "PHOSPHOR Windows.zip"
           Expand-Archive -Path "PHOSPHOR Windows.zip" -DestinationPath "extracted owner package"
+          # Recheck actual extracted source bytes; no newline normalization is accepted.
+          $repoRoot = git rev-parse --show-toplevel
+          if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
+          $nativePaths = @('instruments/phosphor/audio_owner.hpp', 'instruments/phosphor/audio_owner_test.cpp', 'instruments/phosphor/board_session.hpp', 'instruments/phosphor/board_test.cpp', 'instruments/phosphor/core.hpp', 'instruments/phosphor/desktop.cpp', 'instruments/phosphor/desktop_session.hpp', 'instruments/phosphor/desktop_test.cpp', 'instruments/phosphor/panel_work.hpp', 'instruments/phosphor/platformio.ini', 'instruments/phosphor/replay.cpp', 'instruments/phosphor/split.hpp', 'instruments/phosphor/split_test.cpp', 'instruments/phosphor/target/main.cpp')
+          $sourceRoot = 'extracted owner package'
+          foreach ($p in $nativePaths) {
+            $expected = git -C $repoRoot rev-parse "HEAD:$p"
+            if ($LASTEXITCODE -ne 0 -or $expected -notmatch '^[0-9a-f]{40}$') { throw "Missing source identity: $p" }
+            $rel = $p.Substring(21)
+            $actual = git hash-object --no-filters -- (Join-Path $sourceRoot $rel)
+            if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Extracted native source mismatch: $p" }
+          }
+          Write-Host 'PASS 14 exact extracted native source identities'
       - name: Verify extracted media and source manifest
         shell: msys2 {0}
         run: |
