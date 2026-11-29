@@ -1,0 +1,51 @@
+name: QA035 independent combined Windows and omitted M31 producer
+on:
+  push:
+    branches: ['qa/hybrid-m31-034-20261129']
+    paths: ['qualification/combined035.py', '.github/workflows/qa-delivery-035.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  combined-entrypoints:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Independently recover exact collection and exercise its actual entrypoints
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -O qualification/combined035.py
+  omitted-producer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6cf297f13ea216cbbc93c0db2958fa6e5406410c
+          path: frozen-hybrid
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b7ad6410eca359603195634059cb2e9b2cabc4ec
+          path: frozen-p14
+          persist-credentials: false
+      - name: Verify source and execute only omitted producer
+        shell: pwsh
+        run: |
+          if ((git -C frozen-hybrid rev-parse HEAD) -ne '6cf297f13ea216cbbc93c0db2958fa6e5406410c') { throw 'Wrong source' }
+          if ((git -C frozen-hybrid rev-parse 'HEAD^{tree}') -ne 'b25c975b479a698671f0be318846e9f11671fa30') { throw 'Wrong tree' }
+          if ((git -C frozen-p14 rev-parse HEAD) -ne 'b7ad6410eca359603195634059cb2e9b2cabc4ec') { throw 'Wrong P14 source' }
+          if ((git -C frozen-p14 hash-object platform/dac-lifecycle/clock_sink.hpp) -ne '0cc9887b6325cf79b414d5ef026c4c20946bfbf8') { throw 'Wrong P14 header' }
+          $sink = (Resolve-Path 'frozen-p14/platform/dac-lifecycle').Path
+          cmake -S frozen-hybrid/cluster -B 'QA producer build' -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCLUSTER_CLOCK_SINK_INCLUDE=$sink"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build 'QA producer build' --config Release --target cluster_reaction_producer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir 'QA producer build' -C Release -R '^cluster_reaction_producer$' --no-tests=error --output-on-failure -V
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
