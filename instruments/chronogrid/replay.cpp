@@ -19,6 +19,22 @@ static std::vector<int16_t> scene(unsigned s,bool split,const std::string& dir){
  return a;
 }
 int main(int argc,char** argv){std::string dir=argc>1?argv[1]:"";std::array<std::vector<int16_t>,6> a;
+ // Panic must interrupt any held contact, with one epoch change and release before restart.
+ for(const auto& origin:std::array<std::array<int,2>,5>{{{80,30},{100,10},{35,25},{225,220},{300,220}}}){
+  Surface s;Exchange x;Engine audio;Control ctl;std::array<int16_t,block> out{};
+  auto render=[&](){x.publish(s.c);req(x.read(ctl),"panic exchange");audio.render(ctl,out.data(),out.size());};
+  s.touch(true,10,220);s.touch(false,0,0);render();
+  req(std::any_of(out.begin(),out.end(),[](int16_t v){return v!=0;}),"panic precondition audible");
+  s.touch(true,origin[0],origin[1]);
+  s.touch(true,300,220);render();
+  req(!s.c.play&&std::all_of(out.begin(),out.end(),[](int16_t v){return v==0;}),"held contact panic silence");
+  const auto epoch=s.c.epoch;const auto masks=s.c.masks;const auto scene=s.c.scene;
+  s.touch(true,300,220);s.touch(true,10,220);s.touch(true,100,10);s.touch(true,80,30);render();
+  req(!s.c.play&&s.c.epoch==epoch&&s.c.masks==masks&&s.c.scene==scene,"panic held once and blocks edits");
+  req(std::all_of(out.begin(),out.end(),[](int16_t v){return v==0;}),"held panic silence");
+  s.touch(false,0,0);s.touch(true,10,220);render();
+  req(s.c.play&&std::any_of(out.begin(),out.end(),[](int16_t v){return v!=0;}),"fresh transport resumes audio");
+ }
  for(unsigned s=0;s<6;++s){a[s]=scene(s,false,dir);req(a[s]==scene(s,true,""),"partition exact");for(unsigned j=0;j<s;++j)req(a[j]!=a[s],"distinct scenes");}
  Surface u;u.touch(true,48,25);u.touch(true,319,25);u.touch(false,0,0);req(u.c.masks[0]==0,"erase sweep");u.touch(true,48,25);u.touch(true,319,25);u.touch(false,0,0);req(u.c.masks[0]==65535,"paint sweep");u.touch(true,10,30);u.touch(true,10,30);req(u.c.mute==1,"mute edge");u.touch(false,0,0);u.touch(true,10,220);req(u.c.play,"transport");u.cancel();u.touch(true,10,220);req(!u.c.play,"held cancel");u.touch(false,0,0);u.touch(true,10,220);req(u.c.play,"fresh transport");
  Exchange ex;Control c;ex.publish(u.c);req(ex.read(c)&&c.masks==u.c.masks&&c.play==u.c.play&&c.mute==u.c.mute,"coherent roundtrip");
