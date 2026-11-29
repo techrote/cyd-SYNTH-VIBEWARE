@@ -14,6 +14,7 @@
 #if defined(CLUSTER_CHECKPOINT_DIGITAL)
 #include "../../reaction_digital.hpp"
 #include "../../checkpoint_meter_tx.hpp"
+#include "../../checkpoint_meter_command.hpp"
 #include "clock_sink.hpp"
 #endif
 #endif
@@ -52,7 +53,8 @@ const char* frame_label="LOCAL";
 namespace snd=sf::sound;
 snd::DigitalClock<cyd_platform::ClockSink> digital;
 sf::MeterTx meter_tx;
-bool deferred_line=false,announce_online=false;
+sf::MeterCommandGate meter_commands;
+bool announce_online=false;
 unsigned focus_x=128,focus_y=128,palette=0,colour=0;
 uint64_t digital_us=0;uint32_t digital_max=0;
 unsigned axis(int raw){return unsigned(std::clamp(raw,200,3900)-200)*256u/3700u;}
@@ -261,23 +263,18 @@ void finish_line(){
     wipe(line,sizeof(line));used=0;overflow=false;
 }
 void serial_poll(){
-#if defined(CLUSTER_CHECKPOINT_DIGITAL)
-    // Keep any command response out of a partially transmitted meter group.
-    // The first complete mute command can still disarm without a response.
-    if(deferred_line){
-        if(meter_tx.pending())return;
-        deferred_line=false;finish_line();
-    }
-#endif
     for(unsigned i=0;i<64&&Serial.available()>0;++i){
         const int c=Serial.read();
+#if defined(CLUSTER_CHECKPOINT_DIGITAL)
+        meter_commands.observe(meter_tx.pending());
+#endif
         if(c=='\n'){
 #if defined(CLUSTER_CHECKPOINT_DIGITAL)
-            if(meter_tx.pending()){
-                if(!overflow&&used==12&&std::memcmp(line,"digital mute",12)==0){
-                    digital.mute();wipe(line,sizeof(line));used=0;continue;
-                }
-                deferred_line=true;return;
+            using Action=sf::MeterCommandGate::Action;
+            const auto action=meter_commands.finish(line,used,overflow,meter_tx.pending());
+            if(action!=Action::normal){
+                if(action==Action::mute)digital.mute();
+                wipe(line,sizeof(line));used=0;overflow=false;continue;
             }
 #endif
             finish_line();
@@ -305,6 +302,7 @@ void loop(){
     #if defined(CLUSTER_CHECKPOINT_DIGITAL)
     digital_service();
     meter_tx.pump(Serial);
+    if(meter_commands.take_notice(meter_tx.pending()))Serial.println("command rejected during meter; resend after complete");
     if(announce_online&&!meter_tx.pending()){
         announce_online=false;
         if(online)Serial.printf("checkpoint LAN IP=%s port=%u\n",WiFi.localIP().toString().c_str(),unsigned(port));

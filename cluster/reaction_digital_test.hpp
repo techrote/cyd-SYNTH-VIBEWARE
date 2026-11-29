@@ -1,10 +1,12 @@
 #pragma once
 #include "reaction_digital.hpp"
 #include "checkpoint_meter_tx_test.hpp"
+#include "checkpoint_meter_command_test.hpp"
 
 // Called by the existing exact-pinned ClockSink fixture on every host.
 template<class Sink,class Check> void digital_clock_test(Check check){
     checkpoint_meter_tx_test(check);
+    checkpoint_meter_command_test(check);
     using namespace cluster::spatial::sound;
     DigitalClock<Sink> clock;
     Image image{};image.fill(200);

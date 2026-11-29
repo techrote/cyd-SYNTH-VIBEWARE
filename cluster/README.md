@@ -526,17 +526,22 @@ unsent suffix; a truncated snapshot is rejected before publication.
 No flush or additional wire-format fields. The capture parser is unchanged.
 The visual-only and worker meter paths retain their existing behavior.
 
-While a meter is pending, a first complete serial digital mute command
-is applied immediately without interleaving output; one other complete
-command is held until the meter has been enqueued. BOOT mute and the
-simulation/network/display loop remain active. Do not pipeline commands
-during capture; wait for the complete triplet before issuing another
-command. A stalled UART may defer ordinary serial commands; BOOT remains
-the separate direct mute path. LAN connection announcements are delayed
-until the pending meter is enqueued. Connection/setup prints are still
-synchronous. No assumption about UART driver nonblocking behavior or
-measured physical timing is made. Compare actual target gap, skipped
-samples and service cost before claiming improvement.
+M31 supersedes the M30 deferred-command policy: an ordinary serial command
+observed during a pending meter is rejected, including a partial line
+completed after the meter ends. No delayed arm or ordinary command replay.
+RX continues at the existing 64-byte-per-poll bound, so a later complete
+exact digital mute can be handled silently even behind rejected lines.
+One coalesced rejection notice is printed after the snapshot is enqueued.
+Wait for the complete triplet before sending ordinary commands, and resend
+a rejected command explicitly. Bytes not yet read by the firmware cannot
+be timestamped; this is an observed-byte policy, not a guarantee of UART
+arrival order or latency. BOOT remains the separate direct mute path.
+LAN connection announcements are delayed until the pending meter is
+enqueued. Rejection, connection and setup prints are still synchronous.
+No claim of measured physical timing or guaranteed UART nonblocking.
+Compare actual target gap, skipped samples and service cost before claiming
+improvement. The portable gate fixture checks pipelined mute, partial lines,
+overflow, no delayed replay and notice coalescing; physical RX not run.
 
 The portable fake-port fixture covers zero capacity, zero/short write,
 exact ordered 903-byte drain, 64-byte cap, immutable pending snapshots,
