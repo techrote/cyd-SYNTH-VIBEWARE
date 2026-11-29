@@ -4,7 +4,7 @@
 #include <windowsx.h>
 #include <mmsystem.h>
 #include <thread>
-#include "exchange.hpp"
+#include "desktop_audio.hpp"
 using namespace portx;
 static Exchange bus;
 static std::atomic<bool> closing{false},failed{false};
@@ -16,8 +16,21 @@ static void audio(){
  HWAVEOUT dev=nullptr;if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){failed=true;return;}
  int16_t pcm[3][128]{};WAVEHDR h[3]{};unsigned prepared=0;
  for(unsigned i=0;i<3;++i){h[i].lpData=reinterpret_cast<LPSTR>(pcm[i]);h[i].dwBufferLength=sizeof(pcm[i]);if(waveOutPrepareHeader(dev,&h[i],sizeof(h[i]))!=MMSYSERR_NOERROR){failed=true;break;}++prepared;}
- while(!closing&&!failed){bool work=false;for(unsigned i=0;i<prepared;++i){if(h[i].dwFlags&WHDR_INQUEUE)continue;bus.pump(e,last,alarm);e.render(pcm[i],128);bus.publish(e.view());if(waveOutWrite(dev,&h[i],sizeof(h[i]))!=MMSYSERR_NOERROR){failed=true;break;}work=true;}if(!work)Sleep(1);}
- waveOutReset(dev);for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&h[i],sizeof(h[i]));waveOutClose(dev);
+ struct WaveBackend {
+   HWAVEOUT dev; WAVEHDR* headers;
+   bool available(unsigned i){return !(headers[i].dwFlags&WHDR_INQUEUE);}
+   bool reset(){return waveOutReset(dev)==MMSYSERR_NOERROR;}
+   bool write(unsigned i){return waveOutWrite(dev,&headers[i],sizeof(WAVEHDR))==MMSYSERR_NOERROR;}
+ } backend{dev,h};
+ DesktopAudio owner;
+ while(!closing&&!failed){
+   const auto result=owner.step(bus,e,pcm,backend,prepared);
+   if(result==DesktopResult::failed){failed=true;break;}
+   if(result==DesktopResult::idle)Sleep(1);
+ }
+ if(waveOutReset(dev)!=MMSYSERR_NOERROR)failed=true;
+ for(unsigned i=0;i<prepared;++i)if(waveOutUnprepareHeader(dev,&h[i],sizeof(h[i]))!=MMSYSERR_NOERROR)failed=true;
+ if(waveOutClose(dev)!=MMSYSERR_NOERROR)failed=true;
 }
 static void send(){if(down&&y>=184&&x>=266){bus.stop();down=false;}else bus.send(down,x,y);}
 static LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM a,LPARAM b){
