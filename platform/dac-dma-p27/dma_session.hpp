@@ -32,6 +32,13 @@ public:
     bool is_running()const{return phase(state_.load(std::memory_order_acquire))==running;}
     bool starting()const{return phase(state_.load(std::memory_order_acquire))==priming;}
     unsigned generation()const{return state_.load(std::memory_order_acquire)>>3;}
+    // Single coherent snapshot; zero denotes no ready authorization. Capture
+    // BEFORE starting acquisition, not at delivery/dequeue. A scan spanning
+    // the transition into ready must not authorize a fresh gesture.
+    unsigned ready_stamp()const{
+        auto s=state_.load(std::memory_order_acquire);
+        return phase(s)==ready?s:0u;
+    }
     unsigned running_progress()const{return running_progress_.load(std::memory_order_acquire);}
     bool fresh_run()const{return running_progress()!=arm_progress_.load(std::memory_order_acquire);}
     // Same producer as push/arm. Physical isolation must precede this call.

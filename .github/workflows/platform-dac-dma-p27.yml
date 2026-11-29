@@ -61,7 +61,7 @@ jobs:
           cp "$p/target/sdkconfig" p27-receipts/
           sha256sum "$b/cyd_dma_p27.elf" > p27-receipts/elf.sha256
           xtensa-esp32-elf-nm -S "$b/cyd_dma_p27.elf" > p27-receipts/symbols.txt
-          for symbol in cyd_dma_worker_start cyd_dma_worker_stop cyd_dma_stage_block cyd_dma_stage_touch cyd_dma_stage_rows cyd_dma_stage_mute cyd_dma_stage_intent cyd_dma_stage_rearm cyd_dma_stage_lease_poll dac_continuous_new_channels dac_continuous_start_async_writing dac_continuous_write_asynchronously dac_continuous_disable; do
+          for symbol in cyd_dma_worker_start cyd_dma_worker_stop cyd_dma_stage_block cyd_dma_stage_touch cyd_dma_stage_rows cyd_dma_stage_mute cyd_dma_stage_capture cyd_dma_stage_intent cyd_dma_stage_rearm cyd_dma_stage_lease_poll dac_continuous_new_channels dac_continuous_start_async_writing dac_continuous_write_asynchronously dac_continuous_disable; do
             grep -E "[[:space:]]$symbol$" p27-receipts/symbols.txt
           done
           xtensa-esp32-elf-objdump -d "$b/cyd_dma_p27.elf" > p27-receipts/disassembly.txt

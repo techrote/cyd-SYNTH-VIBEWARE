@@ -10,15 +10,21 @@ private:
     unsigned generation_=0;
     bool tracking_=false, released_=false, authorized_=false;
     bool sync(const Session& s){
-        if(!s.primed()){reset();return false;}
-        auto token=s.generation();
+        auto stamp=s.ready_stamp();
+        if(!stamp){reset();return false;}
+        auto token=stamp>>3;
         if(!tracking_||token!=generation_){reset();tracking_=true;generation_=token;}
         return true;
     }
 public:
     void reset(){tracking_=released_=authorized_=false;}
-    void observe(const Session& s,Input input){
+    // The caller attaches the stamp sampled before acquisition to the event.
+    // Never restamp queued edges. Invalid/stale observations revoke intent.
+    void observe(const Session& s,Input input,unsigned capture_stamp){
         if(!sync(s))return;
+        if(!capture_stamp||capture_stamp!=((generation_<<3)|1u)){
+            released_=authorized_=false;return;
+        }
         switch(input){
         case Input::invalid: case Input::other_down: released_=authorized_=false;break;
         case Input::released: released_=true;authorized_=false;break;

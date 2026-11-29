@@ -33,8 +33,10 @@ extern "C" bool cyd_dma_stage_rows(int first,int count,std::uint16_t* dst){
 extern "C" bool cyd_dma_stage_mute(cyd_dma::IsolationCheck isolated){
     intent.reset();return session.request_mute(isolated&&isolated());
 }
-extern "C" bool cyd_dma_stage_intent(cyd_dma::FreshIntent::Input input,cyd_dma::IsolationCheck isolated){
-    intent.observe(session,input);
+// Capture before the acquisition starts; retain unchanged through delivery.
+extern "C" unsigned cyd_dma_stage_capture(){return session.ready_stamp();}
+extern "C" bool cyd_dma_stage_intent(cyd_dma::FreshIntent::Input input,unsigned capture_stamp,cyd_dma::IsolationCheck isolated){
+    intent.observe(session,input,capture_stamp);
     // Ready-phase PCM prepared for abandoned intent cannot become the next
     // gesture's PCM. Start a new isolated generation, not a queue reuse.
     if(session.primed()&&session.queued()&&!intent.can_stage(session)){
