@@ -10,11 +10,15 @@ static Exchange bus;
 static std::atomic<bool> closing{false},failed{false};
 static bool down=false,smoke=false;static int x=0,y=0,paints=0,ticks=0;
 static void audio(){
+ static std::atomic<bool> reserved{false};
+ if(reserved.exchange(true,std::memory_order_acq_rel)){failed=true;return;}
+ // WinMM may retain headers and PCM after failed teardown. Never reuse them.
+
  Engine e;uint32_t last=0,alarm=0;
  if(smoke){int16_t b[128];while(!closing){bus.pump(e,last,alarm);e.render(b,128);bus.publish(e.view());Sleep(5);}return;}
  WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=rate;fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=rate*2;
  HWAVEOUT dev=nullptr;if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){failed=true;return;}
- int16_t pcm[3][128]{};WAVEHDR h[3]{};unsigned prepared=0;
+ static int16_t pcm[3][128]{};static WAVEHDR h[3]{};unsigned prepared=0;
  for(unsigned i=0;i<3;++i){h[i].lpData=reinterpret_cast<LPSTR>(pcm[i]);h[i].dwBufferLength=sizeof(pcm[i]);if(waveOutPrepareHeader(dev,&h[i],sizeof(h[i]))!=MMSYSERR_NOERROR){failed=true;break;}++prepared;}
  struct WaveBackend {
    HWAVEOUT dev; WAVEHDR* headers;
@@ -47,4 +51,4 @@ static LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM a,LPARAM b){
  case WM_DESTROY:closing=true;bus.stop();PostQuitMessage(0);return 0;
  }return DefWindowProcA(w,m,a,b);
 }
-int main(int argc,char**){smoke=argc>1;auto inst=GetModuleHandleA(nullptr);WNDCLASSA wc{};wc.lpfnWndProc=wnd;wc.hInstance=inst;wc.lpszClassName="PortXeno";wc.hCursor=LoadCursor(nullptr,IDC_CROSS);if(!RegisterClassA(&wc))return 2;auto w=CreateWindowA(wc.lpszClassName,"Xenoresonator CYD interpretation",WS_OVERLAPPEDWINDOW|WS_VISIBLE,100,100,660,530,nullptr,nullptr,inst,nullptr);if(!w)return 3;std::thread t(audio);MSG msg;while(GetMessageA(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageA(&msg);}closing=true;t.join();return smoke&&paints<5?4:0;}
+int main(int argc,char**){smoke=argc>1;auto inst=GetModuleHandleA(nullptr);WNDCLASSA wc{};wc.lpfnWndProc=wnd;wc.hInstance=inst;wc.lpszClassName="PortXeno";wc.hCursor=LoadCursor(nullptr,IDC_CROSS);if(!RegisterClassA(&wc))return 2;auto w=CreateWindowA(wc.lpszClassName,"Xenoresonator CYD interpretation",WS_OVERLAPPEDWINDOW|WS_VISIBLE,100,100,660,530,nullptr,nullptr,inst,nullptr);if(!w)return 3;std::thread t(audio);MSG msg;while(GetMessageA(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageA(&msg);}closing=true;t.join();return (failed||(smoke&&paints<5))?4:0;}

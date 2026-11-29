@@ -22,6 +22,11 @@ jobs:
           ./desktop-audio-test
           clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all desktop_audio_test.cpp -o desktop-audio-san
           ./desktop-audio-san
+          awk '/^static void audio\(\)\{/ {p=1} /^static void send\(\)\{/ {p=0} p' windows.cpp > selected.inc
+          for cc in g++ clang++; do
+            "$cc" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie winmm_teardown_test.cpp -o teardown-test
+            for i in 0 1 2 3 4 5 6; do ASAN_OPTIONS=detect_stack_use_after_return=1:halt_on_error=1 ./teardown-test "$i"; done
+          done
           sha256sum media/*
       - uses: actions/upload-artifact@v4
         with:
@@ -45,7 +50,7 @@ jobs:
           g++ -std=c++17 -O2 windows.cpp -o "owner package/Xenoresonator.exe" -lwinmm -lgdi32 -luser32 -static
           cp README.md "owner package/"
           g++ -std=c++17 -O2 desktop_audio_test.cpp -o "owner package/desktop-audio-test.exe" -static
-          cp core.hpp exchange.hpp replay.cpp windows.cpp desktop_audio.hpp desktop_audio_test.cpp "owner package/"
+          cp core.hpp exchange.hpp replay.cpp windows.cpp desktop_audio.hpp desktop_audio_test.cpp winmm_teardown_test.cpp "owner package/"
           "owner package/replay.exe" "owner package/media"
           (cd "owner package" && sha256sum *.exe *.cpp *.hpp README.md media/* > SHA256SUMS.txt)
       - shell: pwsh
@@ -59,6 +64,12 @@ jobs:
           & "./extracted audition/Xenoresonator.exe" --smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash Xenoresonator.zip
+      - shell: msys2 {0}
+        run: |
+          cd "extracted audition"
+          awk '/^static void audio\(\)\{/ {p=1} /^static void send\(\)\{/ {p=0} p' windows.cpp > selected.inc
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror winmm_teardown_test.cpp -o teardown-test.exe -static
+          for i in 0 1 2 3 4 5 6; do ./teardown-test.exe "$i"; done
       - uses: actions/upload-artifact@v4
         with:
           name: port-xeno-windows
