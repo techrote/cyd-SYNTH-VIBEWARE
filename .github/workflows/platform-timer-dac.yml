@@ -10,6 +10,8 @@ on:
       - 'platform/dac-lifecycle/prepare_p15.py'
       - 'platform/dac-lifecycle/prepare_p18.py'
       - 'platform/dac-lifecycle/combined_p18.cpp'
+      - 'platform/dac-lifecycle/dma_block.hpp'
+      - 'platform/dac-lifecycle/dma_p19_test.cpp'
       - 'platform/dac-lifecycle/audit_p15.py'
       - '.github/workflows/platform-timer-dac.yml'
   workflow_dispatch:
@@ -46,6 +48,10 @@ jobs:
           ./direct-irq-san
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$d" consumer/instruments/fm1-ports/grimoire/audio_owner_test.cpp -o owner
           ./owner
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I consumer/instruments/fm1-ports/grimoire "$d/dma_p19_test.cpp" -o dma-p19
+          ./dma-p19
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I consumer/instruments/fm1-ports/grimoire "$d/dma_p19_test.cpp" -o dma-p19-san
+          ./dma-p19-san
           python "$d/prepare_p18.py" consumer
           c=consumer/instruments/fm1-ports/grimoire
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$c" "$d/combined_p18.cpp" -o combined-p18
