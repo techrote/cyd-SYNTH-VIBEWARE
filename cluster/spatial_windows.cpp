@@ -21,6 +21,8 @@ uint32_t start=0,manual_at=0;
 unsigned accepted=0,rejected=0,recovered=0,paints=0,local_ticks=0,remote_ticks=0,frozen_polls=0,loss_caught=0;
 std::atomic<uint32_t> audio_word{0},audio_stamp{0},audio_epoch{0};
 std::atomic<bool> audio_stop{false},audio_ok{false};
+// Written by the audio worker; read only after join in main.
+cluster::desktop::AudioResult audio_result=cluster::desktop::AudioResult::not_started;
 bool sound_enabled=false;
 unsigned palette=0,focus_x=128,focus_y=128,colour=0;
 void focus_at(HWND w,LPARAM pos){
@@ -32,7 +34,7 @@ void focus_at(HWND w,LPARAM pos){
     focus_y=unsigned(uint64_t(unsigned(y))*256u/unsigned(std::max(1,height-1)));
 }
 void audio_loop() {
-    cluster::desktop::waveout_owner<sf::sound::Voice,sf::sound::rate>(audio_word,audio_stamp,audio_epoch,audio_stop,audio_ok,ms);
+    audio_result=cluster::desktop::waveout_owner<sf::sound::Voice,sf::sound::rate>(audio_word,audio_stamp,audio_epoch,audio_stop,audio_ok,ms);
 }
 
 void mute(){sound_enabled=false;cluster::desktop::emergency(audio_word,audio_epoch);}
@@ -198,5 +200,7 @@ int main(int argc,char** argv){
         if(checkpoint_smoke&&(!catchup_witness||!frozen_polls||!manual_seen||!manual_rejoin||view.follower().admitted<5))return 1;
         if(udp_smoke&&(!remote_ticks||accepted<20||!rejected||!saw_loss||!recovered))return 1;
     }
-    return rc<0?1:0;
+    const int status=cluster::desktop::audio_exit_status(smoke,rc,audio_result);
+    if(status>=2)std::fprintf(stderr,"Audio unavailable or failed: exit status %d\n",status);
+    return status;
 }

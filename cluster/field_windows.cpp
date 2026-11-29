@@ -28,11 +28,13 @@ bool has_network(){return bool(udp);}
 #endif
 std::atomic<uint32_t> audio_word{0},audio_stamp{0},audio_epoch{0};
 std::atomic<bool> audio_stop{false},audio_ok{false};
+// Written by the audio worker; read only after join in main.
+cluster::desktop::AudioResult audio_result=cluster::desktop::AudioResult::not_started;
 std::array<uint32_t,av::width*av::height> pixels{};
 bool held=false,smoke=false,remote_smoke=false;
 unsigned paints=0,ticks=0;
 void audio_loop() {
-    cluster::desktop::waveout_owner<av::Voice,av::rate>(audio_word,audio_stamp,audio_epoch,audio_stop,audio_ok,ms);
+    audio_result=cluster::desktop::waveout_owner<av::Voice,av::rate>(audio_word,audio_stamp,audio_epoch,audio_stop,audio_ok,ms);
 }
 void release() {held=false;field.gate(false);audio_word.store(0);}
 void panic() {held=false;field.gate(false);cluster::desktop::emergency(audio_word,audio_epoch);}
@@ -194,5 +196,7 @@ int main(int argc,char** argv) {
         if(paints<2||field.stats().local<2||(remote_smoke&&field.stats().remote<2))return 1;
 #endif
     }
-    return rc<0?1:0;
+    const int status=cluster::desktop::audio_exit_status(smoke,rc,audio_result);
+    if(status>=2)std::fprintf(stderr,"Audio unavailable or failed: exit status %d\n",status);
+    return status;
 }

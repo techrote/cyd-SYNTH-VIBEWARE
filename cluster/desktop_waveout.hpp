@@ -12,8 +12,18 @@ inline void emergency(std::atomic<uint32_t>& word,std::atomic<uint32_t>& epoch){
     epoch.fetch_add(1,std::memory_order_release);
 }
 
+// Process disposition: 0 clean, 1 GUI error, 2 endpoint unavailable,
+// 3 audio operation failure, 4 cleanup refusal / quarantined owner.
+enum class AudioResult {not_started, clean, no_endpoint, driver_failed, cleanup_failed};
+inline int audio_exit_status(bool smoke,int gui_rc,AudioResult result){
+    if(!smoke&&result==AudioResult::cleanup_failed)return 4;
+    if(gui_rc<0)return 1;
+    if(smoke||result==AudioResult::clean)return 0;
+    return result==AudioResult::no_endpoint?2:3;
+}
+
 template<class Voice,unsigned Rate,class Now>
-void waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
+AudioResult waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
                    std::atomic<uint32_t>& epoch,std::atomic<bool>& stop,
                    std::atomic<bool>& ok,Now now){
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=Rate;
@@ -24,11 +34,11 @@ void waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
     static std::atomic<bool> reserved{false};
     static std::array<std::array<int16_t,samples>,count> pcm{};
     static std::array<WAVEHDR,count> headers{};
-    if(reserved.exchange(true,std::memory_order_acq_rel))return;
+    if(reserved.exchange(true,std::memory_order_acq_rel))return AudioResult::cleanup_failed;
     pcm={};headers={};
     HWAVEOUT device=nullptr;
     if(waveOutOpen(&device,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){
-        reserved.store(false,std::memory_order_release);return;
+        reserved.store(false,std::memory_order_release);return AudioResult::no_endpoint;
     }
     unsigned prepared=0;
     for(;prepared<count;++prepared){
@@ -36,6 +46,7 @@ void waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
         h.dwBufferLength=DWORD(samples*sizeof(int16_t));
         if(waveOutPrepareHeader(device,&h,sizeof(h))!=MMSYSERR_NOERROR)break;
     }
+    auto result=prepared==count?AudioResult::clean:AudioResult::driver_failed;
     Voice voice;
     if(prepared==count){
         ok.store(true);
@@ -46,7 +57,7 @@ void waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
             const auto requested=epoch.load(std::memory_order_acquire);
             if(requested!=seen||(had_signal&&stale())){
                 // Service even when every buffer is owned by the driver.
-                if(waveOutReset(device)!=MMSYSERR_NOERROR)break;
+                if(waveOutReset(device)!=MMSYSERR_NOERROR){result=AudioResult::driver_failed;break;}
                 seen=requested;voice=Voice{};hard_muted=true;had_signal=false;
             }
             for(unsigned i=0;i<count;++i){
@@ -58,7 +69,7 @@ void waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
                 voice.render(control,pcm[i].data(),samples);
                 // A panic arriving during render wins before the next submission.
                 if(stop.load()||epoch.load(std::memory_order_acquire)!=seen||(control&&stale()))break;
-                if(waveOutWrite(device,&h,sizeof(h))!=MMSYSERR_NOERROR){healthy=false;break;}
+                if(waveOutWrite(device,&h,sizeof(h))!=MMSYSERR_NOERROR){result=AudioResult::driver_failed;healthy=false;break;}
                 hard_muted=false;had_signal=had_signal||control!=0;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -67,12 +78,12 @@ void waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
     ok.store(false);
     // A failed in-service reset never submits more PCM. If cleanup cannot
     // establish ownership return, quarantine this slot until process exit.
-    waveOutReset(device);
-    bool released=true;
+    bool released=waveOutReset(device)==MMSYSERR_NOERROR;
     for(unsigned i=0;i<prepared;++i){
         if(waveOutUnprepareHeader(device,&headers[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)released=false;
     }
     if(waveOutClose(device)!=MMSYSERR_NOERROR)released=false;
     if(released)reserved.store(false,std::memory_order_release);
+    return released?result:AudioResult::cleanup_failed;
 }
 }
