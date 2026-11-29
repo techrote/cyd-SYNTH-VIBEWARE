@@ -17,7 +17,7 @@ int main(){
     auto start=std::chrono::steady_clock::now();
     Panel a,b;a.eco.reset(42);b.eco.reset(42);a.eco.play(true);b.eco.play(true);
     auto x=samples(a,2300),y=samples(b,2300);require(active(x)&&x==y,"seed replay");
-    require(a.eco.events>20&&a.eco.mutated>0,"churn");
+    require(a.eco.events>20&&a.eco.mutated>0&&a.eco.heard>0,"churn");
     wav("xenolalia.wav",x);ppm("xenolalia.ppm",a);
     Panel c;c.eco.reset(42);c.eco.walls.fill(1);c.eco.play(true);auto negative=samples(c,2300);
     require(c.eco.heard==0&&c.eco.rejected>20&&x!=negative,"blocked convention negative");
@@ -29,6 +29,14 @@ int main(){
     require(s.spec.revision!=s.spec.appliedRevision,"pending gesture");s.spec.start();auto changed=samples(s,800);
     require(active(changed)&&changed!=baseline&&s.spec.revision==s.spec.appliedRevision,"applied gesture");wav("spectral-painted.wav",changed);ppm("spectral-mouth.ppm",s);
     s.spec.restore();s.spec.start();require(samples(s,800)==baseline,"undo exact");
+    s.begin_record();s.spec.start();s.apply(Gesture{0,0,0,1,850},true);
+    samples(s,10);s.apply(Gesture{0,1,2,0,310},true);s.toggle_record();
+    const auto recorded=s.spec.requested;
+    s.begin_replay();require(s.replaying&&s.spec.requested.cells[0].hz[1]!=850,"gesture base");
+    samples(s,11);require(!s.replaying&&s.spec.requested.cells[0].hz[1]==recorded.cells[0].hz[1]&&s.spec.requested.cells[1].pitch==310,"timed replay");
+    s.begin_replay();s.cancel();samples(s,20);require(!s.replaying&&!s.recording,"panic cancels timeline");
+    s.begin_record();for(unsigned i=0;i<97;++i)s.apply(Gesture{0,0,2,0,140},true);
+    require(s.gestureCount==96&&s.gestureFull&&!s.recording,"bounded gesture capacity");
     s.spec.free_scene();s.spec.record();s.spec.loop=true;s.spec.start();auto free=samples(s,800);require(active(free)&&s.spec.state==State::Looping,"free loop");wav("spectral-free.wav",free);
     s.spec.pause();require(!active(samples(s,3)),"pause silent");s.spec.resume();require(active(samples(s,3)),"resume");s.cancel();require(!active(samples(s,4)),"spectral panic");
     s.spec.loop=false;unsigned valid=0,truncated=0;std::vector<int16_t> corpus;

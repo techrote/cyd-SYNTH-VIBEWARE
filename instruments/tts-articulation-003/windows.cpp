@@ -53,7 +53,7 @@ static LRESULT CALLBACK wnd(HWND h,UINT m,WPARAM w,LPARAM l){
         pump();return 0;
     case WM_CHAR:
         if(panel.spectral){if(w==8&&textlen)textbuf[--textlen]=0;else if(w>=32&&w<127&&textlen+1<textbuf.size())textbuf[textlen++]=char(w);
-            else return 0;panel.spec.import(textbuf.data(),false);++panel.epoch;pump();}return 0;
+            else return 0;panel.stop_gestures();panel.spec.import(textbuf.data(),false);++panel.epoch;pump();}return 0;
     case WM_TIMER:{
         ++ticks;
         if(smoke){

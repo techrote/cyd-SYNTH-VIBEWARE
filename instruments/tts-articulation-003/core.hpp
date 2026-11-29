@@ -31,10 +31,10 @@ struct Ecology {
         rng.v=seed?seed:1;walls.fill(0);pressure=70;selected=0;turn=7;step=remaining=0;
         rejected=mutated=heard=events=0;lastSource=8;spoken={};state=State::Stopped;autonomous=true;voice.reset();
         constexpr Phone inv[8][4]={
-            {Phone::MM,Phone::AA,Phone::LL,Phone::EE},{Phone::KK,Phone::OO,Phone::RR,Phone::AE},
-            {Phone::SS,Phone::IH,Phone::NN,Phone::AW},{Phone::CH,Phone::UH,Phone::WW,Phone::EY},
-            {Phone::BB,Phone::ER,Phone::NG,Phone::AA},{Phone::FF,Phone::EE,Phone::YY,Phone::OW},
-            {Phone::TT,Phone::AE,Phone::LL,Phone::OY},{Phone::HH,Phone::OO,Phone::MM,Phone::AY}};
+            {Phone::MM,Phone::AA,Phone::LL,Phone::EE},{Phone::KK,Phone::OO,Phone::LL,Phone::EE},
+            {Phone::SS,Phone::OO,Phone::NN,Phone::AW},{Phone::CH,Phone::UH,Phone::WW,Phone::EY},
+            {Phone::BB,Phone::ER,Phone::WW,Phone::AA},{Phone::FF,Phone::EE,Phone::YY,Phone::AA},
+            {Phone::TT,Phone::AE,Phone::LL,Phone::OY},{Phone::HH,Phone::OO,Phone::LL,Phone::AY}};
         for(unsigned i=0;i<8;++i){auto& a=agents[i];a={};a.x=uint8_t(i);a.y=uint8_t(i%3);
             a.pitch=uint8_t(85+i*21);a.persistence=uint8_t(20+i*9);
             for(unsigned j=0;j<4;++j)a.inventory[j]=a.motif.p[j]=inv[i][j];}
@@ -65,7 +65,11 @@ struct Ecology {
         spoken=a.motif;++a.utterances;++events;step=0;remaining=2400;
     }
     void play(bool automatic){autonomous=automatic;voice.reset();remaining=0;state=State::Playing;begin(automatic?(turn+1)%8:selected);}
-    void inject(unsigned slot){auto& a=agents[selected];a.motif.p[slot%4]=a.inventory[(slot+1)%4];}
+    void inject(unsigned slot){
+        auto& a=agents[selected];slot%=4;
+        for(unsigned i=0;i<4;++i)if(a.motif.p[slot]==a.inventory[i]){a.motif.p[slot]=a.inventory[(i+1)%4];return;}
+        a.motif.p[slot]=a.inventory[0];
+    }
     void cancel(){state=State::Cancelled;remaining=0;step=0;voice.reset();}
     void render(int16_t* out,size_t n){
         while(n){
@@ -96,7 +100,7 @@ inline Cell from_phone(Token t){
 }
 struct Spectral {
     Scene requested{},applied{},undo{},recorded{};
-    unsigned pos=0,offset=0,remaining=0,band=0;
+    unsigned pos=0,offset=0,band=0;
     uint32_t revision=0,appliedRevision=0;
     bool loop=false,hasUndo=false,hasRecording=false,freeMode=false;
     State state=State::Stopped;
@@ -108,7 +112,7 @@ struct Spectral {
     void reset_voice(){for(auto& r:resonators)r.reset();phase=0;rng.v=0x734ad129u;env=hpIn=hpOut=0;}
     void save(){undo=requested;hasUndo=true;}
     void changed(){++revision;}
-    void cancel(){state=State::Cancelled;pos=offset=remaining=0;reset_voice();}
+    void cancel(){state=State::Cancelled;pos=offset=0;reset_voice();}
     bool import(const char* text,bool phonetic){
         const auto p=phonetic?parse_phonetic_detailed(text):parse_text_detailed(text);
         outcome=p.outcome;cancel();
@@ -126,7 +130,7 @@ struct Spectral {
     void record(){recorded=requested;hasRecording=true;}
     void recall(){if(hasRecording){save();requested=recorded;changed();}}
     void start(unsigned at=0){
-        reset_voice();pos=std::min(at,requested.count?requested.count-1:0u);offset=remaining=0;
+        reset_voice();pos=std::min(at,requested.count?requested.count-1:0u);offset=0;
         state=requested.count?(loop?State::Looping:State::Playing):State::Completed;
     }
     void pause(){if(state==State::Playing||state==State::Looping)state=State::Paused;}
@@ -151,7 +155,7 @@ struct Spectral {
             const Cell& c=applied.cells[pos];
             const unsigned total=unsigned(c.ms)*24;
             if(offset>=total){
-                offset=remaining=0;if(++pos==applied.count){if(loop)pos=0;else{state=State::Completed;reset_voice();}}
+                offset=0;if(++pos==applied.count){if(loop)pos=0;else{state=State::Completed;reset_voice();}}
                 continue;
             }
             const auto q=std::min<size_t>({n,size_t(total-offset),32});
@@ -177,12 +181,43 @@ struct Spectral {
     }
 };
 
+// Fixed-capacity gesture timeline: event times are producer blocks, not
+// milliseconds or an estimate of audible presentation.
+struct Gesture {
+    uint32_t block=0;uint8_t col=0,kind=0,band=0;uint16_t value=0;
+};
 struct Panel {
     Ecology eco{};Spectral spec{};
     bool spectral=false,held=false,blocked=false,erase=false;
-    uint32_t epoch=0;unsigned edit=0;
+    uint32_t epoch=0,blockClock=0,gestureStart=0;
+    std::array<Gesture,96> gesture{};
+    Scene gestureBase{};
+    unsigned gestureCount=0,gestureCursor=0;
+    bool recording=false,replaying=false,gestureFull=false;
+    void stop_gestures(){recording=replaying=false;gestureCursor=0;}
+    void begin_record(){
+        stop_gestures();gestureCount=0;gestureFull=false;
+        gestureBase=spec.requested;gestureStart=blockClock;recording=true;
+    }
+    void toggle_record(){if(recording)recording=false;else begin_record();}
+    void begin_replay(){
+        if(!gestureCount||!gestureBase.count)return;
+        stop_gestures();spec.save();spec.requested=gestureBase;spec.changed();
+        spec.start();++epoch;gestureStart=blockClock;replaying=true;
+    }
+    void apply(Gesture g,bool capture){
+        if(g.col>=spec.requested.count)return;
+        if(g.kind==0||g.kind==1){unsigned old=spec.band;spec.band=g.band;spec.paint(g.col,g.value,g.kind==1);spec.band=old;}
+        else if(g.kind==2)spec.pitch(g.col,g.value);
+        else if(g.kind==3)spec.voicing(g.col,g.value);
+        else if(g.kind==4)spec.duration(g.col,g.value);
+        if(capture&&recording){
+            if(gestureCount==gesture.size()){gestureFull=true;recording=false;}
+            else{g.block=blockClock-gestureStart;gesture[gestureCount++]=g;}
+        }
+    }
     Panel(){spec.import("The word becomes music.",false);}
-    void cancel(){eco.cancel();spec.cancel();held=false;blocked=true;++epoch;}
+    void cancel(){eco.cancel();spec.cancel();stop_gestures();held=false;blocked=true;++epoch;}
     void toggle(){cancel();spectral=!spectral;}
     void release(){held=false;blocked=false;}
     void touch(bool down,int x,int y){
@@ -194,7 +229,9 @@ struct Panel {
             if(!first)return;
             if(x<80){toggle();return;}
             if(x>=240){cancel();return;}
-            if(spectral){if(x<160){spec.start();++epoch;}else if(spec.state==State::Paused)spec.resume();else{spec.pause();++epoch;}}
+            if(spectral){if(x<160){spec.start();++epoch;}
+                else if(x<200){if(spec.state==State::Paused)spec.resume();else{spec.pause();++epoch;}}
+                else{spec.loop=!spec.loop;if(spec.state==State::Playing||spec.state==State::Looping)spec.state=spec.loop?State::Looping:State::Playing;}}
             else{eco.play(x<160);++epoch;}
             return;
         }
@@ -211,28 +248,41 @@ struct Panel {
                 const unsigned key=unsigned(x)/40;
                 if(key<3)spec.band=key;
                 else if(key==3)erase=!erase;
-                else if(key==4)spec.restore();
-                else if(key==5){spec.record();}
-                else if(key==6){spec.recall();}
-                else{if(spec.freeMode)spec.import("The word becomes music.",false);else spec.free_scene();++epoch;}
+                else if(key==4){stop_gestures();spec.restore();}
+                else if(key==5)toggle_record();
+                else if(key==6)begin_replay();
+                else{stop_gestures();if(spec.freeMode)spec.import("The word becomes music.",false);else spec.free_scene();++epoch;}
                 return;
             }
             if(!spec.requested.count)return;
             const unsigned col=std::min(spec.requested.count-1,unsigned(x)*spec.requested.count/320);
             if(y>=184){if(first){spec.start(col);++epoch;}return;}
+            if(replaying)return;
             if(first)spec.save();
-            if(y<144)spec.paint(col,100+(143u-unsigned(y))*5400/119,erase);
-            else if(y<158)spec.pitch(col,65+(157u-unsigned(y))*335/13);
-            else if(y<171)spec.voicing(col,(170u-unsigned(y))*255/12);
-            else spec.duration(col,20+(183u-unsigned(y))*580/12);
+            Gesture g{};g.col=uint8_t(col);g.band=uint8_t(spec.band);
+            if(y<144){g.kind=erase?1:0;g.value=uint16_t(100+(143u-unsigned(y))*5400/119);}
+            else if(y<158){g.kind=2;g.value=uint16_t(65+(157u-unsigned(y))*335/13);}
+            else if(y<171){g.kind=3;g.value=uint16_t((170u-unsigned(y))*255/12);}
+            else{g.kind=4;g.value=uint16_t(20+(183u-unsigned(y))*580/12);}
+            apply(g,true);
         }
     }
-    void render(int16_t* out,size_t n){if(spectral)spec.render(out,n);else eco.render(out,n);}
+    void render(int16_t* out,size_t n){
+        if(spectral){
+            if(replaying){
+                while(gestureCursor<gestureCount&&gesture[gestureCursor].block<=blockClock-gestureStart)
+                    apply(gesture[gestureCursor++],false);
+                if(gestureCursor==gestureCount)replaying=false;
+            }
+            spec.render(out,n);
+        }else eco.render(out,n);
+        ++blockClock;
+    }
 };
 
 struct View {
     bool spectral=false,erase=false;unsigned selected=0,turn=0,step=0,pressure=0,events=0,rejected=0,band=0,pos=0;
-    bool pending=false;State state=State::Stopped;Scene requested{},applied{};
+    bool pending=false,recording=false,replaying=false,gestureFull=false,loop=false;State state=State::Stopped;Scene requested{},applied{};
     std::array<uint8_t,32> walls{};
     std::array<Agent,8> agents{};Motif spoken{};
 };
@@ -240,7 +290,7 @@ inline View snapshot(const Panel& p){
     View v;v.spectral=p.spectral;v.erase=p.erase;v.selected=p.eco.selected;v.turn=p.eco.turn;v.step=p.eco.step;
     v.pressure=p.eco.pressure;v.events=p.eco.events;v.rejected=p.eco.rejected;v.walls=p.eco.walls;v.agents=p.eco.agents;v.spoken=p.eco.spoken;
     v.band=p.spec.band;v.pos=p.spec.pos;v.pending=p.spec.appliedRevision!=p.spec.revision;
-    v.requested=p.spec.requested;v.applied=p.spec.applied;v.state=p.spectral?p.spec.state:p.eco.state;return v;
+    v.recording=p.recording;v.replaying=p.replaying;v.gestureFull=p.gestureFull;v.loop=p.spec.loop;v.requested=p.spec.requested;v.applied=p.spec.applied;v.state=p.spectral?p.spec.state:p.eco.state;return v;
 }
 // Minimal strip-only font. No framebuffer or per-row allocation on board.
 inline unsigned glyph(char c,unsigned y){
@@ -290,16 +340,24 @@ inline void row(const View& v,unsigned y,uint16_t* line){
         line[x]=c;
     }
     textrow(y,line,3,7,v.spectral?"SPECTRAL":"XENOLALIA");
-    textrow(y,line,83,7,v.spectral?"PLAY":"AUTO");textrow(y,line,163,7,v.spectral?"PAUSE":"SOLO");textrow(y,line,243,7,"PANIC");
+    textrow(y,line,83,7,v.spectral?"PLAY":"AUTO");
+    textrow(y,line,163,7,v.spectral?"PAUS":"SOLO");
+    if(v.spectral)textrow(y,line,202,7,"LOOP",v.loop?0x07ff:0xffff);
+    textrow(y,line,243,7,"PANIC");
     if(!v.spectral){
         for(unsigned i=0;i<8;++i){char n[2]={char('1'+i),0};textrow(y,line,int(i*40+14),30+30*v.agents[i].y,n,0);}
         textrow(y,line,4,151,"PRESSURE");
         for(unsigned i=0;i<4;++i)textrow(y,line,int(80*i+8),181,phone_def(v.agents[v.selected].motif.p[i]).name,0);
-        textrow(y,line,4,213,"WALL");textrow(y,line,164,213,"ERASE");
+        textrow(y,line,4,208,"WALL");textrow(y,line,164,208,"ERASE");
+        for(unsigned i=0;i<4;++i)textrow(y,line,4+int(i*28),224,phone_def(v.spoken.p[i]).name,i==v.step&&v.state==State::Playing?0xffe0:0x9cf3);
+        char stats[24]{};const unsigned ev=v.events%10000,rj=v.rejected%10000;
+        stats[0]='E';stats[1]=char('0'+ev/1000);stats[2]=char('0'+ev/100%10);stats[3]=char('0'+ev/10%10);stats[4]=char('0'+ev%10);
+        stats[6]='R';stats[5]=' ';stats[7]=char('0'+rj/1000);stats[8]=char('0'+rj/100%10);stats[9]=char('0'+rj/10%10);stats[10]=char('0'+rj%10);
+        textrow(y,line,224,224,stats);
     }else{
         textrow(y,line,3,146,"PITCH");textrow(y,line,3,158,"VOICE");textrow(y,line,3,171,"TIME");
         textrow(y,line,3,188,v.pending?"PENDING":"PLANNED");textrow(y,line,130,188,"SCRUB");
-        const char* labels[8]={"F1","F2","F3","ERAS","UNDO","SAVE","LOAD","MODE"};
+        const char* labels[8]={"F1","F2","F3","ERAS","UNDO",v.gestureFull?"FULL":v.recording?"STOP":"REC",v.replaying?"RUN":"RPLY","MODE"};
         for(unsigned i=0;i<8;++i)textrow(y,line,int(40*i+2),216,labels[i]);
     }
 }
