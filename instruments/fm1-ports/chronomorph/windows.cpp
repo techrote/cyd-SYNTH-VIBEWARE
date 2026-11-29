@@ -18,12 +18,14 @@ static void fill(Runtime& r,int16_t* pcm){
  if(audible&&!r.engine.playing&&!sound)silentAfterPlay=true;
 }
 static void audio(){
+ static std::atomic<bool> reserved{false};
+ if(reserved.exchange(true,std::memory_order_acq_rel)){failed=true;return;}
  Runtime r;
  if(smoke){int16_t pcm[128];while(!closing){fill(r,pcm);Sleep(5);}return;}
  WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=rate;fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=rate*2;
  HWAVEOUT dev=nullptr;
  if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){failed=true;return;}
- int16_t pcm[3][128]{};WAVEHDR h[3]{};unsigned prepared=0;
+ static int16_t pcm[3][128]{};static WAVEHDR h[3]{};unsigned prepared=0;
  for(unsigned i=0;i<3;++i){h[i].lpData=reinterpret_cast<LPSTR>(pcm[i]);h[i].dwBufferLength=sizeof(pcm[i]);if(waveOutPrepareHeader(dev,&h[i],sizeof(h[i]))!=MMSYSERR_NOERROR){failed=true;break;}++prepared;}
  DesktopQueue queue;
  auto reset=[&]{return waveOutReset(dev)==MMSYSERR_NOERROR;};
@@ -35,7 +37,9 @@ static void audio(){
   if(queue.failed)failed=true;
   if(!work)Sleep(1);
  }
- waveOutReset(dev);for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&h[i],sizeof(h[i]));waveOutClose(dev);
+ if(waveOutReset(dev)!=MMSYSERR_NOERROR)failed=true;
+ for(unsigned i=0;i<prepared;++i)if(waveOutUnprepareHeader(dev,&h[i],sizeof(h[i]))!=MMSYSERR_NOERROR)failed=true;
+ if(waveOutClose(dev)!=MMSYSERR_NOERROR)failed=true;
 }
 static void send(){controls.send(held,x,y,GetTickCount());}
 static void cancel(){held=false;controls.emergency();}
