@@ -49,9 +49,10 @@ static std::vector<int16_t> audition(unsigned patch,bool split,const std::string
 }
 int main(int argc,char** argv){
     std::string dir=argc>1?argv[1]:"";std::array<uint64_t,6> hashes{};
+    constexpr uint64_t expectedPatch[]={0xb24a874b05c71f55ull,0x2d4bb6a024a328caull,0xb4ba560039eb9cdeull,0xf533802723200fc5ull,0x9ab266f9d2c57701ull,0x9d5f9052aa8d21e5ull};
     for(unsigned i=0;i<6;++i){
         auto a=audition(i,false,dir),b=audition(i,true,"");require(a==b,"split block exact");
-        hashes[i]=hash(a);for(unsigned j=0;j<i;++j)require(hashes[i]!=hashes[j],"distinct patches");
+        hashes[i]=hash(a);require(hashes[i]==expectedPatch[i],"frozen M4 patch PCM");for(unsigned j=0;j<i;++j)require(hashes[i]!=hashes[j],"distinct patches");
         std::printf("%s hash=%016llx\n",patches[i].name,(unsigned long long)hashes[i]);
     }
     Surface s;s.touch(true,-20,-1);require(s.c.gate&&s.c.x==0&&s.c.y==0,"clamped contact");
@@ -87,6 +88,7 @@ int main(int argc,char** argv){
     loop.touch(true,90,100);require(loop.c.loop==0&&loop.c.gate&&loop.c.x==90,"manual takeover");
     loop.cancel();le.render(loop.c.pack(),lp.data(),lp.size());
     require(std::all_of(lp.begin(),lp.end(),[](int16_t v){return v==0;}),"loop panic");
+    require(hash(loopAudio)==0x20e1ca89d1f76c21ull,"frozen M4 gesture PCM");
     if(!dir.empty())wav(dir+"/gesture-loop.wav",loopAudio);
     Surface cap;cap.touch(true,270,235);cap.touch(false,0,0);cap.touch(true,0,80);
     cap.tick(0xfffffff0u);
@@ -145,6 +147,7 @@ int main(int argc,char** argv){
         for(unsigned i=0;i<200;++i){tick();if(i==92)ppm(dir+"/loop-slow-forward.ppm",view,musical.c);}
         musical.cancel();for(unsigned i=0;i<8;++i)tick();
         require(std::all_of(performance.end()-3072,performance.end(),[](int16_t v){return v==0;}),"performance panic tail");
+        require(hash(performance)==0xacf7a1961d24641bull,"frozen M4 tempo PCM");
         wav(dir+"/gesture-tempo-direction.wav",performance);
     }
     // Topology gesture preserves ordinary M tap and never starts a field note.
@@ -162,6 +165,7 @@ int main(int argc,char** argv){
     require(Control::decode(0xc0000000u).topology==0,"reserved topology fallback");
     // Matched musical gesture and split replay for each causal topology.
     std::array<uint64_t,3> topologyHashes{};
+    constexpr uint64_t expectedTopology[]={0x870038491c332bc0ull,0x499ab4526773aa08ull,0x5abf0ee1aec7fb27ull};
     for(unsigned k=0;k<3;++k){
         Engine a,b;Control c;c.preset=5;c.topology=k;Points pp;Trace tt;
         std::vector<int16_t> pcm;std::array<int16_t,block> x{},z{};
@@ -174,7 +178,7 @@ int main(int argc,char** argv){
             if(!dir.empty()&&i==350)ppm(dir+"/topology-"+std::to_string(k)+".ppm",tt,c);
         }
         require(std::all_of(pcm.end()-512,pcm.end(),[](int16_t v){return v==0;}),"topology release");
-        topologyHashes[k]=hash(pcm);for(unsigned j=0;j<k;++j)require(topologyHashes[k]!=topologyHashes[j],"distinct topology PCM");
+        topologyHashes[k]=hash(pcm);require(topologyHashes[k]==expectedTopology[k],"frozen M4 topology PCM");for(unsigned j=0;j<k;++j)require(topologyHashes[k]!=topologyHashes[j],"distinct topology PCM");
         if(!dir.empty())wav(dir+"/topology-"+std::to_string(k)+".wav",pcm);
     }
     // Independent and A->B arms must have identical A trajectories; B must respond.
