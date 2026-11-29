@@ -1,0 +1,32 @@
+# P27 — dedicated ESP-IDF DAC DMA route (Draft/HOLD; unflashed)
+
+This is a separate successor experiment rooted at frozen P26 #16 57859079fac8bf8253cca8aaff2a463f6578b2f5 (tree 71f1e34cb55c7607faba25f6f5b4330a84271786); frozen #17 2a5985efd6e4cb00d6e59fe65787158b9939cd5d untouched. No new consumer adoption, hardware gate release, flash or merge.
+
+## SDK decision
+
+Exact SDK v5.4.2 f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0; reviewed components/esp_driver_dac/dac_continuous.c b3f8f9c25e01c374879dd5b3479e8d64b5327dc8 and include/driver/dac_continuous.h ad7668309f89f55ff32d2dacbf67889131f6957d (Apache-2.0; no external code copied). GPIO26 DAC channel mask CH1. Async start clears DMA buffers to zero (not midpoint) and can busy-wait on a previous active transaction; async stop breaks the chain and has an unlimited busy-wait for DMA completion. Disable still invokes driver critical sections. The refill API operates on the completed descriptor; use a full 128-code refill and verify returned count. This alternative removes P26's per-sample timer ISR from the proposed route, not all SDK critical sections. It cannot be declared intrinsically bounded or electrically isolated.
+
+## Implementation
+
+Single-producer / EOF callback consumer: four 128-code software blocks, four 256-byte DMA descriptors, nominal 24 kHz / 5.333 ms block cadence. One-shot startup requires two successful neutral refill visits on each distinct descriptor before authorization; an independent fail-muted gate MUST isolate the initial zero-code output. Queue shortage, invalid descriptors, partial writes and stop notification latch fault; no replay or restart. Refill next completed buffer to code 128 on a valid faulted callback; this does not cancel already queued output or malformed callbacks. A software lease supervisor only emits fresh-progress renewal decisions (250 ms startup / 20 ms progress-gap provisional model); external independently timed fail-muted interlock is mandatory, including loss of MCU power or a blocked SDK call. No gate implementation or physical permission supplied. Driver start/disable remain worker-only, no stop_async busy wait or automated retry/deletion. Lifecycle retains uncertain resource ownership after failure. Callback cache safety and end-to-end latency are NOT qualified. No production activation: app_main is empty; target functions retained for actual SDK/Grimoire link review only. Normal musical mute vs emergency fault, restart/recovery and actual board display/touch adoption remain unresolved. Staged touch wrapper intentionally latches on engine mute; do not treat it as a playable application.
+
+## Executed local evidence
+
+Actual Grimoire M6R2 core/panel/touch/strip from #23 68e0d8606dd20099e1e4d3fef950182ae60f1b9d (four exact Git blobs). Original candidate Windows archive 15300413650 recovered from prior QA evidence, normalized package CRLF to repository LF and verified each raw Git identity.
+- GCC release and Clang ASan/UBSan: 6/6 executable tests across test.cpp, combined_test.cpp, bridge_test.cpp.
+- Per compiler: 524288 actual Grimoire 8-bit DAC codes exactly matched independent core, 457871 nonneutral; 8 initial neutral and 8 post-panic refills; underrun, full queue, invalid descriptor/size, short write and one-shot inhibit.
+- Actual touch mapping, 20 RGB565 frames, 1200 DSP blocks and 1200 fresh-only renewal decisions under a synthetic EOF model, digest 3534371259, 132476 nonneutral codes; forged arm, stalled EOF, unhealthy producer and rollover rejected.
+- SDK-shaped mock bridge: denied isolation gate gives zero driver calls; all four startup-call failures, 8 callback refills, short write, stop notification, lost isolation and failed cleanup tested.
+- Staged main.cpp compiled against SDK-shaped mock with both host compilers. Not a real SDK build; local git DNS failed and neither idf.py nor pio available.
+- Reproduce: bash reproduce.sh /absolute/path/to/exact/grimoire (GCC); repeat commands with clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all. Add -I mock -I exact consumer. Three tests. No hardware measurements.
+
+## Owner-operated physical protocol — planning only; NO flash authorization
+
+1. Unpowered: identify board PCB revision, actual speaker/amplifier circuit, GPIO26 route, test points, isolation mechanism and default-off behavior. Record schematic/photographs, independent interlock design and fail state; verify recovery plan and original backup hashes. No probe of an unknown energized circuit.
+2. Before a separately authorized energized test, review exact candidate source/tree, actual SDK/ELF/map receipts, dependency notices and approved board-specific load/voltage/current limits. Require separately timed, fail-muted isolation that does not depend on driver, ISR, same-MCU scheduler or firmware state. Do not attach speaker/load or energize until isolation and measurement setup reviewed.
+3. Only after explicit owner approval of exact image/recovery and test setup: instrument DAC and isolated output independently; verify isolation throughout reset, boot, zero-buffer startup, neutral priming, then approved low-level test signal. Measure neutral offset and startup transients before authorizing release. Stop on any mismatch.
+4. In authorized setup exercise normal stop, emergency mute, underrun, SDK failure, halted producer/ISR/supervisor, MCU reset/power loss. Record time-correlated DAC/output/interlock traces, actual maximum isolation latency and residual output. Do not equate software latches or queue completion with isolation.
+5. Combined actual board workload: audio block cadence/EOF count, callback and SPI strip durations, touch service gaps, underruns, heap/stack and maximum deadline miss. Retain four-row segmentation; compare actual Diviner baseline only as context. No physical performance or audio safety claim from synthetic clock.
+6. Keep physical HOLD until independent QA, hardware owner and approved thresholds pass. Do not distribute or flash compile-only firmware. After failure remain isolated and restore only under approved recovery procedure.
+
+Next: exact hosted SDK compile/link and full transitive ISR/driver audit; board owner identifies physical gate, QA reviews independently. Only then coordinate an instrument adapter. This experiment does not replace digital-only interim software qualification or the frozen P26 baseline.

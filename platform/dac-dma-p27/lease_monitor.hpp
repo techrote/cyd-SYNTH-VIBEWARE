@@ -1,0 +1,30 @@
+#pragma once
+#include "dma_session.hpp"
+namespace cyd_dma {
+// Software supervisor only. A returned renewal must be consumed by a separate
+// fail-muted physical watchdog with its own clock and power-loss behavior.
+// No same-MCU timer or boolean is accepted as proof of electrical isolation.
+class LeaseMonitor {
+    Session& session_;
+    std::uint32_t start_,last_;
+    unsigned progress_=0;
+public:
+    static constexpr std::uint32_t startup_ms=250, gap_ms=20;
+    LeaseMonitor(Session& s,std::uint32_t now):session_(s),start_(now),last_(now),progress_(s.progress()){}
+    bool poll(std::uint32_t now,bool armed,bool producer_healthy){
+        if(session_.failed()||!producer_healthy||armed!=session_.is_running()){session_.panic();return false;}
+        const auto p=session_.progress();
+        const bool fresh=p!=progress_;
+        if(fresh){progress_=p;last_=now;}
+        // Initial SDK setup may take longer than an ordinary EOF gap; no lease
+        // is issued during initialization. Once callbacks start, gap applies.
+        if((!armed&&!session_.primed()&&std::uint32_t(now-start_)>=startup_ms)||
+           ((p!=0||armed||session_.primed())&&std::uint32_t(now-last_)>=gap_ms)){
+            session_.panic();return false;
+        }
+        // Armed is a supervisor-owned assertion after physical preflight and
+        // Session::arm success; repeated polling cannot renew a stale lease.
+        return armed&&fresh&&session_.is_running()&&!session_.failed();
+    }
+};
+}

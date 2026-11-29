@@ -1,0 +1,65 @@
+name: PLATFORM P27 dedicated DAC DMA compile-only qualification
+on:
+  pull_request:
+    paths:
+      - 'platform/dac-dma-p27/**'
+      - '.github/workflows/platform-dac-dma-p27.yml'
+permissions:
+  contents: read
+jobs:
+  sdk-link:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: espressif/idf:v5.4.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 68e0d8606dd20099e1e4d3fef950182ae60f1b9d
+          path: consumer
+          persist-credentials: false
+      - name: Pinned SDK and consumer, real ESP32 link (no firmware artifact)
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=platform/dac-dma-p27
+          c="$PWD/consumer/instruments/fm1-ports/grimoire"
+          b="$PWD/p27-build"
+          mkdir -p p27-receipts
+          git config --global --add safe.directory "$IDF_PATH"
+          test "$(git -C "$IDF_PATH" rev-parse HEAD)" = f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0
+          test "$(git hash-object "$IDF_PATH/components/esp_driver_dac/dac_continuous.c")" = b3f8f9c25e01c374879dd5b3479e8d64b5327dc8
+          test "$(git hash-object "$IDF_PATH/components/esp_driver_dac/include/driver/dac_continuous.h")" = ad7668309f89f55ff32d2dacbf67889131f6957d
+          test "$(git -C consumer rev-parse HEAD)" = 68e0d8606dd20099e1e4d3fef950182ae60f1b9d
+          test "$(git hash-object "$c/core.hpp")" = 795adf3691a93badda0371e4c4f7b07d64b5ef7f
+          test "$(git hash-object "$c/panel.hpp")" = 0c36fdd78f9c857e3c0d02e782d099dc42f6bc78
+          test "$(git hash-object "$c/strip.hpp")" = 504f71f4948ad62c320e171ee5952f560224bb0a
+          test "$(git hash-object "$c/touch.hpp")" = b4cecd86d4691b0a9fe8c785e011b5033e0cf001
+          git rev-parse HEAD HEAD^{tree} > p27-receipts/platform.txt
+          git -C consumer rev-parse HEAD HEAD^{tree} > p27-receipts/consumer.txt
+          git -C "$IDF_PATH" rev-parse HEAD > p27-receipts/sdk.txt
+          bash "$p/reproduce.sh" "$c" | tee p27-receipts/native.log
+          # SDK export script is not guaranteed nounset-clean.
+          set +u
+          . "$IDF_PATH/export.sh"
+          set -u
+          idf.py --version >> p27-receipts/sdk.txt
+          idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 -D "CONSUMER_DIR=$c" build 2>&1 | tee p27-receipts/build.log
+          cp "$b/cyd_dma_p27.map" p27-receipts/
+          cp "$p/target/sdkconfig" p27-receipts/
+          sha256sum "$b/cyd_dma_p27.elf" > p27-receipts/elf.sha256
+          xtensa-esp32-elf-nm -S "$b/cyd_dma_p27.elf" > p27-receipts/symbols.txt
+          for symbol in cyd_dma_worker_start cyd_dma_worker_stop cyd_dma_stage_block cyd_dma_stage_touch cyd_dma_stage_rows dac_continuous_new_channels dac_continuous_start_async_writing dac_continuous_write_asynchronously dac_continuous_disable; do
+            grep -E "[[:space:]]$symbol$" p27-receipts/symbols.txt
+          done
+          xtensa-esp32-elf-objdump -d "$b/cyd_dma_p27.elf" > p27-receipts/disassembly.txt
+          idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 -D "CONSUMER_DIR=$c" size | tee p27-receipts/size.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p27-sdk-link-receipts-no-firmware
+          path: p27-receipts/
+          if-no-files-found: warn
