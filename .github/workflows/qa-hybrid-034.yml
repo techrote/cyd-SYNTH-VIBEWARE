@@ -1,0 +1,40 @@
+name: QA034 independent M31 Windows replay
+on:
+  push:
+    branches: ['qa/hybrid-m31-034-20261129']
+    paths: ['qualification/hybrid034.py', '.github/workflows/qa-hybrid-034.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Execute exact original extracted M31 package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -O qualification/hybrid034.py --execute
+      - uses: actions/checkout@v4
+        with:
+          ref: 6cf297f13ea216cbbc93c0db2958fa6e5406410c
+          path: frozen-hybrid
+          persist-credentials: false
+      - name: Independently build and execute exact M31 source
+        shell: pwsh
+        run: |
+          if ((git -C frozen-hybrid rev-parse HEAD) -ne '6cf297f13ea216cbbc93c0db2958fa6e5406410c') { throw 'Wrong source' }
+          if ((git -C frozen-hybrid rev-parse 'HEAD^{tree}') -ne 'b25c975b479a698671f0be318846e9f11671fa30') { throw 'Wrong tree' }
+          if (git -C frozen-hybrid status --porcelain) { throw 'Dirty source' }
+          cmake -S frozen-hybrid/cluster -B 'QA fresh build' -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build 'QA fresh build' --config Release --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --test-dir 'QA fresh build' -C Release --output-on-failure -V
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
