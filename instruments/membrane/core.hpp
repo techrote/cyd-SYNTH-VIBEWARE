@@ -3,9 +3,19 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include "numeric_table.hpp"
+#if defined(__FAST_MATH__)
+#error MEMBRANE requires strict floating-point semantics
+#endif
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#elif defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC optimize ("fp-contract=off")
+#endif
 namespace membrane {
 // Rectangular fixed-edge modal membrane, 16 modes, single owner for controls/DSP.
-// All trig is performed at scene selection, touch, or snapshot, never in sample().
+// Audio coefficients are frozen; visual trig remains in snapshot rasterization.
 constexpr int rate=24000, width=320, height=240, modes=16;
 constexpr float pi=3.14159265358979323846f;
 struct Material { const char* name; float hz, decay, aspect, pickupX, pickupY; };
@@ -23,14 +33,11 @@ class Engine {
  bool rub_=false; uint32_t noise_=0x6d2b79f5u;
  std::array<float,modes> rubShape_{};
  void shape(int px,int py){
-  const float u=float(px)/float(width-1),v=float(py-20)/float(height-41);
-  for(int i=0;i<modes;++i)rubShape_[i]=std::sin(pi*(i/4+1)*u)*std::sin(pi*(i%4+1)*v);
+  for(int i=0;i<modes;++i)rubShape_[i]=numericTable[px*4+i/4]*numericTable[1280+(py-20)*4+i%4];
  }
  void strike(int px,int py,float strength){
-  const float u=float(px)/float(width-1),v=float(py-20)/float(height-41);
   for(int i=0;i<modes;++i){
-   const int m=i/4+1,n=i%4+1;
-   const float shape=std::sin(pi*m*u)*std::sin(pi*n*v);
+   const float shape=numericTable[px*4+i/4]*numericTable[1280+(py-20)*4+i%4];
    auto& q=bank_[i];
    q.y=std::clamp(q.y+strength*shape,-.75f,.75f);
   }
@@ -40,13 +47,10 @@ public:
  void panic(){for(auto& q:bank_)q.x=q.y=0;contact_=false;armed_=false;lease_=refractory_=0;noise_=0x6d2b79f5u;}
  void select(unsigned scene){
   if(scene>=materials.size())return;
-  panic();rub_=false;scene_=int(scene);const auto& p=materials[scene];
+  panic();rub_=false;scene_=int(scene);
   for(int i=0;i<modes;++i){
-   const int m=i/4+1,n=i%4+1;
-   const float f=p.hz*std::sqrt((m*m+p.aspect*p.aspect*n*n)/(1+p.aspect*p.aspect));
-   const float r=std::exp(-1.f/(rate*p.decay/(1.f+.13f*(m+n-2))));
-   auto& q=bank_[i];q.c=r*std::cos(2*pi*f/rate);q.s=r*std::sin(2*pi*f/rate);
-   q.pickup=std::sin(pi*m*p.pickupX)*std::sin(pi*n*p.pickupY)/(1.f+.2f*(m+n-2));
+   const unsigned offset=2080+(scene*modes+i)*3;
+   auto& q=bank_[i];q.c=numericTable[offset];q.s=numericTable[offset+1];q.pickup=numericTable[offset+2];
   }
  }
  // Only a confirmed release rearms after panic/lease/scene; invalid data is not a release.
@@ -120,3 +124,7 @@ public:
  }
 };
 }
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC pop_options
+#endif

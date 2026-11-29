@@ -15,6 +15,9 @@ static void ppm(const std::string& path,const Snapshot& s){
  for(int y=0;y<height;++y){assert(p.row(y,row.data()));for(auto c:row){o.put(char(((c>>11)&31)*255/31));o.put(char(((c>>5)&63)*255/63));o.put(char((c&31)*255/31));}}assert(o.good());assert(!p.row(-1,row.data())&&!p.row(height,row.data()));
 }
 static uint64_t hash(const std::vector<int16_t>& a){uint64_t h=1469598103934665603ull;for(auto v:a){h^=uint16_t(v);h*=1099511628211ull;}return h;}
+// Exact M2R noncontracted native baseline, not a tolerance waiver.
+static constexpr uint64_t strikeHash[]={4535549118983122368ull,2806442521568883401ull,17165806519630426554ull,915719934381502135ull,4449139290665207981ull,12501608519179366991ull};
+static constexpr uint64_t rubHash[]={14358389189172173922ull,4374702977982764994ull,12467215102858253333ull,7380251499117149068ull,2856982693524147960ull,4513977574646770351ull};
 int main(int argc,char** argv){
  const std::string dir=argc>1?argv[1]:".";std::set<uint64_t> signatures;unsigned long long compared=0,pixels=0;
  for(unsigned scene=0;scene<materials.size();++scene){
@@ -28,7 +31,7 @@ int main(int argc,char** argv){
    if(k==270)witness=a.snapshot();
   }
   assert(pcm==other);compared+=pcm.size();for(auto v:pcm){nonzero+=v!=0;peak=std::max(peak,std::abs(int(v)));}
-  assert(nonzero>10000&&peak>100&&peak<=23592);assert(signatures.insert(hash(pcm)).second);
+  assert(nonzero>10000&&peak>100&&peak<=23592);assert(hash(pcm)==strikeHash[scene]);assert(signatures.insert(hash(pcm)).second);
   Panel p,q;p.capture(witness);q.capture(b.snapshot());std::array<uint16_t,width+2> row{},end{};row.front()=row.back()=0xabcd;unsigned difference=0;
   for(int y=0;y<height;++y){assert(p.row(y,row.data()+1)&&q.row(y,end.data()+1));assert(row.front()==0xabcd&&row.back()==0xabcd);for(int x=1;x<=width;++x)difference+=row[x]!=end[x];pixels+=width;}
   assert(difference>1000);wav(dir+"/"+materials[scene].name+".wav",pcm);ppm(dir+"/"+materials[scene].name+".ppm",witness);
@@ -59,7 +62,7 @@ int main(int argc,char** argv){
    for(unsigned j=0;j<120;++j){const int v=sound[pos+j];peak=std::max(peak,std::abs(v));spatial+=v!=c.sample();if(k>=200&&k<400)stationary+=uint64_t(v*v);if(k>=400&&k<600)energy+=uint64_t(v*v);if(k>=750)tail+=uint64_t(v*v);}
    if(k==550)witness=a.snapshot();
   }
-  assert(sound==split&&peak>100&&peak<=23592&&stationary>24000&&energy>24000&&energy>4*tail&&spatial>10000);assert(rubSignatures.insert(hash(sound)).second);rubCount+=sound.size();
+  assert(sound==split&&peak>100&&peak<=23592&&stationary>24000&&energy>24000&&energy>4*tail&&spatial>10000);assert(hash(sound)==rubHash[scene]);assert(rubSignatures.insert(hash(sound)).second);rubCount+=sound.size();
   assert(witness.rub&&witness.contact);Panel p;p.capture(witness);std::array<uint16_t,width> row{};assert(p.row(5,row.data()));assert(row[(2*scene+1)*width/12]==0x07ff);
   wav(dir+"/Rub-"+materials[scene].name+".wav",sound);ppm(dir+"/Rub-"+materials[scene].name+".ppm",witness);
   a.touch(true,true,100,110);for(int i=0;i<rate/8;++i)a.sample();assert(!a.snapshot().contact);a.touch(true,true,110,120);assert(!a.snapshot().contact);

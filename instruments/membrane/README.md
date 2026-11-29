@@ -15,17 +15,17 @@ Draft/HOLD, issue #28. Original TOUCH instrument; not an FM-1 port or a full fin
 From instruments/membrane, with output directories created first:
 
     mkdir -p gcc-media clang-media
-    g++ -std=c++17 -O2 -Wall -Wextra -Werror replay.cpp -o replay-gcc
+    g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror replay.cpp -o replay-gcc
     ./replay-gcc gcc-media
-    g++ -std=c++17 -O2 -Wall -Wextra -Werror board_test.cpp -o board-gcc
+    g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror board_test.cpp -o board-gcc
     ./board-gcc
-    clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all replay.cpp -o replay-clang
+    clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all replay.cpp -o replay-clang
     ./replay-clang clang-media
-    clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all board_test.cpp -o board-clang
+    clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all board_test.cpp -o board-clang
     ./board-clang
     diff -qr gcc-media clang-media
 
-Native SDK candidate (SDL2 development headers/libraries required): g++ -std=c++17 -O2 -Wall -Wextra -Werror desktop.cpp $(sdl2-config --cflags --libs) -o MEMBRANE; ./MEMBRANE --smoke runs a graphical/dummy-audio fixture, not physical execution. Hosted Windows recipe in touch-membrane.yml builds the same source, packages DLLs/notices, verifies exact source bytes and executes the extracted candidate.
+Native SDK candidate (SDL2 development headers/libraries required): g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror desktop.cpp $(sdl2-config --cflags --libs) -o MEMBRANE; ./MEMBRANE --smoke runs a graphical/dummy-audio fixture, not physical execution. Hosted Windows recipe in touch-membrane.yml builds the same source, packages DLLs/notices, verifies exact source bytes and executes the extracted candidate.
 
 Target compile-only: pio run -e cyd-membrane-digital (PlatformIO 6.1.18). Do not run upload. Target job retains map, ELF digest and dependency/notice receipts, no installable image.
 
@@ -44,3 +44,7 @@ Next: close exact-head hosted Windows and target gates, correct actual failures,
 ## M2 successor
 
 See [M2.md](M2.md) for the optional sustained-contact instrument, exact M1R author qualification pin, native comparisons and new qualification limits. The original six STRIKE specimens are retained; six Rub- WAVs and six Rub- PPMs add stationary hold, moving contact and release examples. No pressure, multitouch, hardware audio or install approval is implied.
+
+## M2R2 numerical correction (29 November 2026)
+
+Freeze all 2,368 binary32 touch basis and modal coefficient values from the exact M2R native GCC 14.2 noncontracted baseline. The table is 9,472 bytes of constant data (target placement and footprint pending actual build); no extra per-instance state. No audio callback trig or new allocations. Visual snapshot trig is unchanged. Preserve original 12 exact PCM regression hashes and existing assertions, require noncontracted arithmetic in supported builds, and retain QA026 adverse Windows evidence (3,436/1,152,000 PCM samples differ, max 1 LSB). Fresh GCC/Clang and GCC forced-FMA native runs each reproduce all 24 original native media byte-for-byte. Windows, target and independent successor qualification pending. No tolerance waiver or physical clearance.

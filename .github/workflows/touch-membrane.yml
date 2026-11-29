@@ -32,14 +32,14 @@ jobs:
           stage="$PWD/owner package"
           mkdir -p "$stage/media" "$stage/notices"
           git -c core.autocrlf=false -c core.eol=lf archive --format=tar HEAD instruments/membrane | tar -xf - --strip-components=2 -C "$stage"
-          for f in core.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md M1R.md M2.md verify-extracted.sh; do
+          for f in core.hpp numeric_table.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md M1R.md M2.md verify-extracted.sh; do
             test "$(git hash-object --no-filters "$stage/$f")" = "$(git rev-parse "HEAD:instruments/membrane/$f")"
           done
           git rev-parse HEAD HEAD^{tree} > "$stage/SOURCE.txt"
           cd "$stage"
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror replay.cpp -o replay.exe -static
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror board_test.cpp -o board-test.exe -static
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I/ucrt64/include/SDL2 desktop.cpp -o MEMBRANE.exe -lSDL2 -static-libgcc -static-libstdc++
+          g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror replay.cpp -o replay.exe -static
+          g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror board_test.cpp -o board-test.exe -static
+          g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror -I/ucrt64/include/SDL2 desktop.cpp -o MEMBRANE.exe -lSDL2 -static-libgcc -static-libstdc++
           ./replay.exe media
           ./board-test.exe
           g++ --version > TOOLCHAIN.txt
@@ -137,13 +137,13 @@ jobs:
           mkdir -p gcc-media clang-media target-receipts
           git rev-parse HEAD HEAD^{tree} > target-receipts/source.txt
           cp platformio.ini target-receipts/
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror replay.cpp -o replay-gcc
+          g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror replay.cpp -o replay-gcc
           ./replay-gcc gcc-media | tee target-receipts/replay-gcc.log
-          g++ -std=c++17 -O2 -Wall -Wextra -Werror board_test.cpp -o board-gcc
+          g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror board_test.cpp -o board-gcc
           ./board-gcc | tee target-receipts/board-gcc.log
-          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all replay.cpp -o replay-clang
+          clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all replay.cpp -o replay-clang
           ./replay-clang clang-media | tee target-receipts/replay-clang.log
-          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all board_test.cpp -o board-clang
+          clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all board_test.cpp -o board-clang
           ./board-clang | tee target-receipts/board-clang.log
           diff -qr gcc-media clang-media
           python -m pip install platformio==6.1.18 intelhex==2.3.0

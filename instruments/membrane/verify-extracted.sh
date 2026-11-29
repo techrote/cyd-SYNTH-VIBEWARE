@@ -12,7 +12,7 @@ mode=$5
 [[ $(git -C "$repo" rev-parse HEAD) == "$expected" ]]
 cmp "$source/SOURCE.txt" <(git -C "$repo" rev-parse HEAD 'HEAD^{tree}')
 (cd "$source" && sha256sum -c SHA256SUMS.txt)
-files=(core.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md M1R.md M2.md verify-extracted.sh)
+files=(core.hpp numeric_table.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md M1R.md M2.md verify-extracted.sh)
 for f in "${files[@]}"; do
   [[ $(git hash-object --no-filters "$source/$f") == $(git -C "$repo" rev-parse "HEAD:instruments/membrane/$f") ]]
 done
@@ -24,7 +24,7 @@ for f in "${files[@]}"; do
 done
 cd "$out"
 mkdir media
-flags=(-std=c++17 -O2 -Wall -Wextra -Werror)
+flags=(-std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror)
 if [[ "$mode" == windows ]]; then
   g++ "${flags[@]}" replay.cpp -o replay.exe -static
   g++ "${flags[@]}" board_test.cpp -o board-test.exe -static
