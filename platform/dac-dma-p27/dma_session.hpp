@@ -18,6 +18,7 @@ private:
     std::array<void*,descriptors> addresses_{};
     std::array<unsigned,descriptors> neutral_visits_{};
     Block neutral_{};
+    unsigned next_slot_=0; // callback-owned; learn first complete descriptor ring
     std::atomic<unsigned> head_{0},tail_{0},state_{0},progress_{0};
     enum : unsigned { priming=0, ready=1, running=2, fault=3 };
 public:
@@ -50,8 +51,19 @@ public:
         unsigned slot=0;
         for(;slot<descriptors;++slot)if(addresses_[slot]==address||!addresses_[slot])break;
         if(slot==descriptors){panic();return;}
-        addresses_[slot]=address;
+        // A repeated or skipped descriptor is not fresh DMA progress. Learn
+        // the first ring by address, then require the same cyclic order.
         auto s=state_.load(std::memory_order_acquire);
+        if(s!=fault&&slot!=next_slot_){panic();s=fault;}
+        if(s==fault){
+            // Refill only a validated address; never consume a queued block or
+            // publish progress after a fault. External isolation is mandatory.
+            addresses_[slot]=address;
+            (void)write(address,bytes,neutral_.data(),frames);
+            return;
+        }
+        addresses_[slot]=address;
+        next_slot_=(next_slot_+1)%descriptors;
         auto t=tail_.load(std::memory_order_relaxed);
         const Block* b=&neutral_;
         if(s==running){
@@ -66,7 +78,7 @@ public:
             bool all=true;for(auto n:neutral_visits_)all=all&&n==2;
             if(all){unsigned expected=priming;state_.compare_exchange_strong(expected,ready,std::memory_order_acq_rel);}
         }
-        progress_.fetch_add(1,std::memory_order_release);
+        if(!failed())progress_.fetch_add(1,std::memory_order_release);
     }
 };
 }

@@ -34,5 +34,16 @@ int main(){
     Fixture malformed;malformed.session.eof(nullptr,256,256,[](auto...){assert(false);return true;});assert(malformed.session.failed());
     Fixture extra;extra.prime();int unknown=0;extra.session.eof(&unknown,256,256,[](auto...){assert(false);return true;});assert(extra.session.failed());
     Fixture wrong_size;wrong_size.session.eof(wrong_size.dma[0].data(),256,128,[](auto...){assert(false);return true;});assert(wrong_size.session.failed());
+    // Duplicate/missing EOFs must never create fake DMA progress or prime a ring.
+    Fixture duplicate;duplicate.eof(0);auto dprogress=duplicate.session.progress();
+    duplicate.eof(0);assert(duplicate.session.failed()&&duplicate.session.progress()==dprogress);
+    duplicate.neutral(0);assert(!duplicate.session.arm(true));
+    Fixture skipped;skipped.prime();assert(skipped.session.push(pcm.data())&&skipped.session.push(pcm.data())&&skipped.session.arm(true));
+    skipped.eof(0);auto sprogress=skipped.session.progress(),queued=skipped.session.queued();
+    skipped.eof(2);assert(skipped.session.failed()&&skipped.session.progress()==sprogress&&skipped.session.queued()==queued);
+    skipped.neutral(2);skipped.eof(1);skipped.neutral(1);assert(skipped.session.progress()==sprogress);
+    Fixture permuted;for(unsigned i: {2u,0u,3u,1u,2u,0u,3u,1u})permuted.eof(i);
+    assert(permuted.session.primed()&&!permuted.session.failed());
+    std::cout<<"PASS duplicate EOF and skipped descriptor latch, no false progress or queue consumption, neutral fault refill, learned ring permutation\n";
     std::cout<<"PASS 524288 actual Grimoire DAC codes, "<<f.nonneutral<<" nonneutral, 8 neutral prime callbacks, 8 post-panic neutral callbacks, underrun, full queue, short write, invalid address/size, one-shot inhibit; sizeof Session="<<sizeof(Session)<<'\n';
 }
