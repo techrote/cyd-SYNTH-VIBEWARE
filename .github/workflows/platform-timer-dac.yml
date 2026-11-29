@@ -1,0 +1,137 @@
+name: PLATFORM P18 bounded display and timer-DAC qualification
+on:
+  pull_request:
+    paths:
+      - 'platform/dac-lifecycle/timer_lifecycle*'
+      - 'platform/dac-lifecycle/clock_sink.hpp'
+      - 'platform/dac-lifecycle/msvc/**'
+      - 'platform/dac-lifecycle/esp32_timer_dac.hpp'
+      - 'platform/dac-lifecycle/direct_irq_test.cpp'
+      - 'platform/dac-lifecycle/prepare_p15.py'
+      - 'platform/dac-lifecycle/prepare_p18.py'
+      - 'platform/dac-lifecycle/staged_start_test.py'
+      - 'platform/dac-lifecycle/p25_test.py'
+      - 'platform/dac-lifecycle/p26_test.py'
+      - 'platform/dac-lifecycle/combined_p18.cpp'
+      - 'platform/dac-lifecycle/dma_block.hpp'
+      - 'platform/dac-lifecycle/dma_p19_test.cpp'
+      - 'platform/dac-lifecycle/audit_p15.py'
+      - '.github/workflows/platform-timer-dac.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 88322674c1bef2692162d9f48402c6171a0c2c94
+          path: consumer
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Lifecycle and exact consumer native replay
+        run: |
+          set -euo pipefail
+          d=platform/dac-lifecycle
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror "$d/timer_lifecycle_test.cpp" -o lifecycle
+          ./lifecycle
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all "$d/timer_lifecycle_test.cpp" -o lifecycle-san
+          ./lifecycle-san
+          mkdir -p irq-mock/driver irq-mock/soc
+          touch irq-mock/{Arduino.h,esp_intr_alloc.h,esp_pm.h,driver/dac.h,driver/timer.h,soc/rtc_io_reg.h,soc/soc.h}
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq
+          ./direct-irq
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq-san
+          ./direct-irq-san
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -DCONFIG_PM_ENABLE=1 -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq-pm
+          ./direct-irq-pm
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -DCONFIG_PM_ENABLE=1 -I irq-mock "$d/direct_irq_test.cpp" -o direct-irq-pm-san
+          ./direct-irq-pm-san
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$d" consumer/instruments/fm1-ports/grimoire/audio_owner_test.cpp -o owner
+          ./owner
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I consumer/instruments/fm1-ports/grimoire "$d/dma_p19_test.cpp" -o dma-p19
+          ./dma-p19
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I consumer/instruments/fm1-ports/grimoire "$d/dma_p19_test.cpp" -o dma-p19-san
+          ./dma-p19-san
+          python "$d/prepare_p18.py" consumer
+          c=consumer/instruments/fm1-ports/grimoire
+          python "$d/staged_start_test.py" "$c/target/main.cpp"
+          python "$d/staged_start_test.py" "$c/target/main.cpp" --cxx clang++ --sanitize
+          python "$d/p25_test.py" "$c/target/main.cpp"
+          python "$d/p25_test.py" "$c/target/main.cpp" --cxx clang++ --sanitize
+          python "$d/p26_test.py" "$c/target/main.cpp"
+          python "$d/p26_test.py" "$c/target/main.cpp" --cxx clang++ --sanitize
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -I "$c" "$d/combined_p18.cpp" -o combined-p18
+          ./combined-p18
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$c" "$d/combined_p18.cpp" -o combined-p18-san
+          ./combined-p18-san
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror "$c/panel_test.cpp" -o panel-p18
+          ./panel-p18
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all "$c/panel_test.cpp" -o panel-p18-san
+          ./panel-p18-san
+      - name: Build actual combined target and inspect direct callback
+        run: |
+          set -euo pipefail
+          d=consumer/instruments/fm1-ports/grimoire
+          mkdir -p target-receipts
+          git rev-parse HEAD HEAD^{tree} > target-receipts/platform.txt
+          git -C consumer rev-parse HEAD HEAD^{tree} > target-receipts/consumer.txt
+          git -C consumer diff > target-receipts/adapter.patch
+          cp platform/dac-lifecycle/{clock_sink,timer_lifecycle,esp32_timer_dac}.hpp target-receipts/
+          cp "$d/platformio.ini" target-receipts/
+          python -m pip install platformio==6.1.18 intelhex==2.3.0
+          pio --version > target-receipts/toolchain.txt
+          pio run -d "$d" -e cyd-grimoire-frontpanel 2>&1 | tee target-receipts/build.log
+          pio pkg list -d "$d" > target-receipts/packages.txt
+          find "$d/.pio/libdeps" -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) -print0 | sort -z | xargs -0 -r sha256sum > target-receipts/notice-hashes.txt
+          elf="$d/.pio/build/cyd-grimoire-frontpanel/firmware.elf"
+          cp "${elf%.elf}.map" target-receipts/
+          sha256sum "$elf" > target-receipts/elf.sha256
+          objdump="$HOME/.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-objdump"
+          "$objdump" -t "$elf" > target-receipts/symbols.txt
+          "$objdump" -d -j .iram0.text "$elf" > target-receipts/iram-disassembly.txt
+          python platform/dac-lifecycle/audit_p15.py target-receipts --direct-handler
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platform-p18-target-receipts-no-firmware
+          path: target-receipts/
+          if-no-files-found: warn
+  msvc:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - name: Preserve raw source line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 88322674c1bef2692162d9f48402c6171a0c2c94
+          path: consumer
+      - uses: actions/checkout@v4
+        with:
+          ref: 287e1054f89fc62c01c8645ee051a7de92a57d34
+          path: phosphor-consumer
+      - name: Actual MSVC portable consumer and lifecycle execution
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git -C consumer rev-parse HEAD) -ne '88322674c1bef2692162d9f48402c6171a0c2c94') { throw 'Wrong Grimoire pin' }
+          if ((git -C phosphor-consumer rev-parse HEAD) -ne '287e1054f89fc62c01c8645ee051a7de92a57d34') { throw 'Wrong PHOSPHOR pin' }
+          $blob = git rev-parse HEAD:platform/dac-lifecycle/clock_sink.hpp
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve ClockSink blob' }
+          if ((git hash-object --no-filters platform/dac-lifecycle/clock_sink.hpp) -ne $blob) { throw 'ClockSink bytes mismatch' }
+          cmake -S platform/dac-lifecycle/msvc -B 'msvc build with spaces' -A x64 -DREQUIRE_MSVC=ON "-DGRIMOIRE_SOURCE=$PWD/consumer/instruments/fm1-ports/grimoire" "-DPHOSPHOR_SOURCE=$PWD/phosphor-consumer/instruments/phosphor"
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC configure failed' }
+          cmake --build 'msvc build with spaces' --config Release --parallel 3
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC build failed' }
+          ctest --test-dir 'msvc build with spaces' -C Release --output-on-failure -V
+          if ($LASTEXITCODE -ne 0) { throw 'MSVC execution failed' }
