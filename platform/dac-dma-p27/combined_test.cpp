@@ -26,5 +26,11 @@ int main(){
     Session stalled;LeaseMonitor startup(stalled,0xfffffff0u);assert(!startup.poll(0xfffffff0u+249u,false,true)&&!stalled.failed());assert(!startup.poll(0xfffffff0u+250u,false,true)&&stalled.failed());
     Session unhealthy;LeaseMonitor health(unhealthy,0);assert(!health.poll(1,false,false)&&unhealthy.failed());
     Session forged;LeaseMonitor bad_arm(forged,0);assert(!bad_arm.poll(1,true,true)&&forged.failed());
-    assert(nonneutral>10000);std::cout<<"PASS "<<frames<<" actual RGB565 frames, "<<blocks<<" DSP blocks, "<<renew<<" fresh-only lease decisions, digest="<<digest<<", nonneutral="<<nonneutral<<", startup rollover, stalled EOF, forged arm and unhealthy producer inhibit\n";
+    Session late;LeaseMonitor late_poll(late,0);
+    auto late_eof=[&](unsigned i){late.eof(dma[i%4].data(),256,256,[](auto...){return true;});};
+    for(unsigned i=0;i<8;++i){late_eof(i);assert(!late_poll.poll(i*5,false,true));}
+    assert(late.primed()&&late.push(pcm.data())&&late.push(pcm.data())&&late.arm(true));
+    late_eof(0);assert(late_poll.poll(40,true,true));
+    late_eof(1);assert(!late_poll.poll(60,true,true)&&late.failed()); // fresh EOF but late poll
+    assert(nonneutral>10000);std::cout<<"PASS "<<frames<<" actual RGB565 frames, "<<blocks<<" DSP blocks, "<<renew<<" fresh-only lease decisions, digest="<<digest<<", nonneutral="<<nonneutral<<", startup rollover, stalled EOF, forged arm, late poll with fresh EOF and unhealthy producer inhibit\n";
 }
