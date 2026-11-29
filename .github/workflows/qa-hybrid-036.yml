@@ -1,0 +1,152 @@
+name: QA036 independent M31 Linux and target reproduction
+on:
+  push:
+    branches: ['qa/hybrid-m31-034-20261129']
+    paths: ['.github/workflows/qa-hybrid-036.yml']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6cf297f13ea216cbbc93c0db2958fa6e5406410c
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b7ad6410eca359603195634059cb2e9b2cabc4ec
+          path: p14
+          persist-credentials: false
+      - name: Verify exact input before compiling
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = 6cf297f13ea216cbbc93c0db2958fa6e5406410c
+          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = b25c975b479a698671f0be318846e9f11671fa30
+          test -z "$(git -C candidate status --porcelain)"
+          test "$(git -C p14 rev-parse HEAD)" = b7ad6410eca359603195634059cb2e9b2cabc4ec
+          test "$(git hash-object p14/platform/dac-lifecycle/clock_sink.hpp)" = 0cc9887b6325cf79b414d5ef026c4c20946bfbf8
+      - name: Independent GCC release and Clang sanitizer runs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir receipts
+          g++ --version | tee receipts/gcc.txt
+          clang++ --version | tee receipts/clang.txt
+          for mode in release sanitizers; do
+            flags=()
+            if [ "$mode" = release ]; then
+              export CXX=g++
+              flags+=(-DCMAKE_BUILD_TYPE=Release)
+            else
+              export CXX=clang++
+              flags+=(-DCMAKE_BUILD_TYPE=Debug "-DCMAKE_CXX_FLAGS=-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -fno-pie" "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address,undefined -no-pie")
+            fi
+            build="QA build $mode"
+            cmake -S candidate/cluster -B "$build" "-DCLUSTER_CLOCK_SINK_INCLUDE=$PWD/p14/platform/dac-lifecycle" "${flags[@]}" 2>&1 | tee "receipts/$mode-configure.log"
+            cmake --build "$build" --parallel 2 2>&1 | tee "receipts/$mode-build.log"
+            ctest --test-dir "$build" --show-only=json-v1 > "receipts/$mode-tests.json"
+            python -c 'import json,sys; t=json.load(open(sys.argv[1]))["tests"]; assert len(t)==25 and any(x["name"]=="cluster_reaction_producer" for x in t), [x["name"] for x in t]' "receipts/$mode-tests.json"
+            ASAN_OPTIONS=halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 ctest --test-dir "$build" --output-on-failure -V --output-junit "$PWD/receipts/$mode.xml" 2>&1 | tee "receipts/$mode-ctest.log"
+            "$build/cluster_checkpoint" --gallery "QA gallery $mode"
+            test "$(find "QA gallery $mode" -maxdepth 1 -type f | wc -l)" -eq 9
+            (cd "QA gallery $mode" && sha256sum *) > "receipts/$mode-gallery.sha256"
+          done
+          diff -r 'QA gallery release' 'QA gallery sanitizers' | tee receipts/gallery-comparison.txt
+          git -C candidate diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa036-m31-linux-receipts
+          path: receipts/
+          if-no-files-found: warn
+  target:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - group: classic
+            profiles: cyd-coordinator cyd-worker cyd-field cyd-dual cyd-multi cyd-multi-field cyd-multi-field-bench cyd-lan cyd-ble-field cyd-spatial cyd-reaction cyd-reaction-checkpoint cyd-reaction-checkpoint-digital
+          - group: s3
+            profiles: s3-worker s3-lan-worker s3-ble-client s3-spatial-worker s3-reaction-worker s3-reaction-checkpoint
+          - group: c3
+            profiles: c3-worker c3-lan-worker c3-ble-client c3-spatial-worker c3-reaction-worker c3-reaction-checkpoint
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6cf297f13ea216cbbc93c0db2958fa6e5406410c
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.group == 'classic'
+        with:
+          ref: d33fbb23e5297871c1e6a8a51c022a6ade453024
+          path: p16
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Rebuild exact independent profile group; preserve engineering evidence only
+        shell: bash
+        env:
+          PROFILES: ${{ matrix.profiles }}
+          GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = 6cf297f13ea216cbbc93c0db2958fa6e5406410c
+          test "$(git -C candidate rev-parse 'HEAD^{tree}')" = b25c975b479a698671f0be318846e9f11671fa30
+          test -z "$(git -C candidate status --porcelain)"
+          mkdir receipts
+          pio --version > receipts/platformio.txt
+          failed=0
+          for profile in $PROFILES; do
+            out="$PWD/receipts/$profile"
+            mkdir "$out"
+            if [ "$profile" = cyd-reaction-checkpoint-digital ]; then
+              test "$(git -C p16 rev-parse HEAD)" = d33fbb23e5297871c1e6a8a51c022a6ade453024
+              header=p16/platform/dac-lifecycle/clock_sink.hpp
+              test "$(git hash-object "$header")" = 5bfd4df2805da51e57d17aa7f483e0403389c092
+              mkdir -p candidate/cluster/firmware/include
+              test ! -e candidate/cluster/firmware/include/clock_sink.hpp
+              cp "$header" candidate/cluster/firmware/include/clock_sink.hpp
+              git -C p16 rev-parse HEAD > "$out/clock-contract-commit.txt"
+              git hash-object "$header" > "$out/clock-contract-blob.txt"
+            fi
+            git -C candidate rev-parse HEAD > "$out/source-commit.txt"
+            git -C candidate rev-parse 'HEAD^{tree}' > "$out/source-tree.txt"
+            printf '%s\n' "$profile" > "$out/profile.txt"
+            if ! pio run -d candidate/cluster/firmware -e "$profile" -j 2 2>&1 | tee "$out/build.log"; then
+              printf '%s\tFAIL\n' "$profile" | tee -a receipts/results.tsv
+              failed=1
+              continue
+            fi
+            src="candidate/cluster/firmware/.pio/build/$profile"
+            test -s "$src/firmware.elf"
+            test -s "$src/firmware.map"
+            test -s "$src/firmware.bin"
+            pio pkg list -d candidate/cluster/firmware -e "$profile" > "$out/packages.txt"
+            cp "$src/firmware.map" "$out/"
+            readelf -h "$src/firmware.elf" > "$out/elf-header.txt"
+            (cd "$src" && sha256sum firmware.elf firmware.bin firmware.map) > "$out/build-products.sha256"
+            if [ -d "candidate/cluster/firmware/.pio/libdeps/$profile" ]; then
+              mkdir "$out/dependency-notices"
+              (cd "candidate/cluster/firmware/.pio/libdeps/$profile" && find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) -exec cp --parents '{}' "$out/dependency-notices/" \;)
+            fi
+            (cd "$out" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS && sha256sum -c SHA256SUMS)
+            printf '%s\tPASS\n' "$profile" | tee -a receipts/results.tsv
+          done
+          git -C candidate diff --exit-code
+          test "$failed" -eq 0
+          test "$(grep -c $'\tPASS$' receipts/results.tsv)" -eq "$(wc -w <<< "$PROFILES")"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa036-m31-target-${{ matrix.group }}-no-firmware
+          path: receipts/
+          if-no-files-found: warn
