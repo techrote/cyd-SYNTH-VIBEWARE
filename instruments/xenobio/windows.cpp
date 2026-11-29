@@ -17,11 +17,14 @@ static unsigned ticks=0;
 using Block=std::array<int16_t,128>;
 static bool nonzero(const Block& b){return std::any_of(b.begin(),b.end(),[](int v){return v!=0;});}
 static void audio(){
+    // A failed WinMM teardown may retain buffers until process exit. Never reuse them.
+    static std::atomic_flag entered=ATOMIC_FLAG_INIT;
+    if(entered.test_and_set()){audioStatus=-1;return;}
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;
     fmt.nSamplesPerSec=rate;fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=rate*2;
     HWAVEOUT dev=nullptr;
     if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){audioStatus=-1;return;}
-    std::array<Block,4> pcm{};std::array<WAVEHDR,4> hdr{};unsigned prepared=0;
+    static std::array<Block,4> pcm{};static std::array<WAVEHDR,4> hdr{};unsigned prepared=0;
     for(unsigned i=0;i<hdr.size();++i){hdr[i].lpData=reinterpret_cast<LPSTR>(pcm[i].data());hdr[i].dwBufferLength=sizeof(Block);
         if(waveOutPrepareHeader(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)break;++prepared;}
     audioStatus=prepared==hdr.size()?1:-1;
@@ -41,7 +44,12 @@ static void audio(){
         }
         if(!queued&&!retry)std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
-    waveOutReset(dev);for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&hdr[i],sizeof(WAVEHDR));waveOutClose(dev);
+    bool cleanupOk=waveOutReset(dev)==MMSYSERR_NOERROR;
+    for(unsigned i=0;i<prepared;++i){
+        if(waveOutUnprepareHeader(dev,&hdr[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)cleanupOk=false;
+    }
+    if(waveOutClose(dev)!=MMSYSERR_NOERROR)cleanupOk=false;
+    if(!cleanupOk)audioStatus=-1;
 }
 static void point(HWND h,LPARAM l,bool down){
     RECT r{};GetClientRect(h,&r);int x=GET_X_LPARAM(l),y=GET_Y_LPARAM(l);
@@ -98,5 +106,8 @@ int main(int argc,char** argv){
     if(!h)return 1;ShowWindow(h,SW_SHOW);if(!SetTimer(h,1,smoke?33:12,nullptr))return 1;
     std::thread worker;if(!smoke)worker=std::thread(audio);
     MSG msg{};int result=0;while((result=GetMessageA(&msg,nullptr,0,0))>0){TranslateMessage(&msg);DispatchMessageA(&msg);}
-    stopping.store(true);if(worker.joinable())worker.join();return result<0?1:int(msg.wParam);
+    stopping.store(true);if(worker.joinable())worker.join();
+    if(result<0)return 1;
+    const int code=int(msg.wParam);
+    return code!=0?code:(audioStatus.load()<0?1:0);
 }
