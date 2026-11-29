@@ -1,6 +1,8 @@
 name: QA041 independent eight-package successor
 on:
   pull_request:
+    # Historical pinned witness: do not repeat on every QA branch synchronization.
+    types: [opened, reopened]
     paths:
       - 'qualification/replay041.py'
       - '.github/workflows/qa041-cumulative.yml'

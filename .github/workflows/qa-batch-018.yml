@@ -1,6 +1,8 @@
 name: QA batch 018 integrated six-app and seven-profile replay
 on:
   pull_request:
+    # Historical pinned witness: do not repeat on every QA branch synchronization.
+    types: [opened, reopened]
     paths:
       - 'qualification/replay018.py'
       - '.github/workflows/qa-batch-018.yml'

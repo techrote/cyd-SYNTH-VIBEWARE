@@ -1,0 +1,32 @@
+name: QA046 independent Ecophon corrective replay
+on:
+  push:
+    branches:
+      - qa/owner-audition-001
+    paths:
+      - 'qualification/replay046.py'
+      - '.github/workflows/qa046-ecophon.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-ecophon:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify and execute exact extracted Ecophon package
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python qualification/replay046.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa046-ecophon-disposition
+          path: qa046-ecophon.json
+          if-no-files-found: error

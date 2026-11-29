@@ -1,6 +1,8 @@
 name: QA040 independent corrective cumulative gates
 on:
   pull_request:
+    # Historical pinned witness: do not repeat on every QA branch synchronization.
+    types: [opened, reopened]
     paths:
       - 'qualification/replay040.py'
       - '.github/workflows/qa040-cumulative.yml'

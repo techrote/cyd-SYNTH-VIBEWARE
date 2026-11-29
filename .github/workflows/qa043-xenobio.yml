@@ -1,6 +1,8 @@
 name: QA043 XENOBIO corrective replay
 on:
   pull_request:
+    # Historical pinned witness: do not repeat on every QA branch synchronization.
+    types: [opened, reopened]
     paths:
       - 'qualification/replay043.py'
       - 'qualification/qa043_xeno.cpp'

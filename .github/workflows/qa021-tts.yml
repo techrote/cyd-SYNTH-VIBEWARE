@@ -1,6 +1,8 @@
 name: QA021 exact TTS source replay
 on:
   pull_request:
+    # Historical pinned witness: do not repeat on every QA branch synchronization.
+    types: [opened, reopened]
     paths:
       - '.github/workflows/qa021-tts.yml'
   workflow_dispatch:

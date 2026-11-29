@@ -1,6 +1,8 @@
 name: QA044 independent HYBRID R1R3
 on:
   pull_request:
+    # Historical pinned witness: do not repeat on every QA branch synchronization.
+    types: [opened, reopened]
     paths:
       - 'qualification/replay044.py'
       - 'qualification/qa044_hybrid.cpp'

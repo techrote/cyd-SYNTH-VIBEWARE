@@ -1,6 +1,8 @@
 name: QA045 corrective Windows replay
 on:
   pull_request:
+    # Historical pinned witness: do not repeat on every QA branch synchronization.
+    types: [opened, reopened]
     paths:
       - 'qualification/replay045.py'
       - '.github/workflows/qa045-corrective.yml'

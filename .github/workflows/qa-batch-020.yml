@@ -1,6 +1,8 @@
 name: QA batch 020 two successor packages and target profiles
 on:
   pull_request:
+    # Historical pinned witness: do not repeat on every QA branch synchronization.
+    types: [opened, reopened]
     paths:
       - 'qualification/replay020.py'
       - '.github/workflows/qa-batch-020.yml'
