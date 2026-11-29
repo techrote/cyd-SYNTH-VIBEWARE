@@ -18,11 +18,18 @@ void waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
                    std::atomic<bool>& ok,Now now){
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=Rate;
     fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=Rate*2;
-    HWAVEOUT device=nullptr;
-    if(waveOutOpen(&device,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR)return;
     constexpr unsigned count=4,samples=256;
-    std::array<std::array<int16_t,samples>,count> pcm{};
-    std::array<WAVEHDR,count> headers{};
+    // One bounded process-lifetime slot per owner specialization. Never recycle
+    // memory if WinMM has not acknowledged release of the prepared buffers.
+    static std::atomic<bool> reserved{false};
+    static std::array<std::array<int16_t,samples>,count> pcm{};
+    static std::array<WAVEHDR,count> headers{};
+    if(reserved.exchange(true,std::memory_order_acq_rel))return;
+    pcm={};headers={};
+    HWAVEOUT device=nullptr;
+    if(waveOutOpen(&device,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){
+        reserved.store(false,std::memory_order_release);return;
+    }
     unsigned prepared=0;
     for(;prepared<count;++prepared){
         auto& h=headers[prepared];h.lpData=reinterpret_cast<LPSTR>(pcm[prepared].data());
@@ -58,9 +65,14 @@ void waveout_owner(std::atomic<uint32_t>& word,std::atomic<uint32_t>& stamp,
         }
     }
     ok.store(false);
-    // Retain existing teardown; a failed in-service reset never submits more PCM.
+    // A failed in-service reset never submits more PCM. If cleanup cannot
+    // establish ownership return, quarantine this slot until process exit.
     waveOutReset(device);
-    for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(device,&headers[i],sizeof(WAVEHDR));
-    waveOutClose(device);
+    bool released=true;
+    for(unsigned i=0;i<prepared;++i){
+        if(waveOutUnprepareHeader(device,&headers[i],sizeof(WAVEHDR))!=MMSYSERR_NOERROR)released=false;
+    }
+    if(waveOutClose(device)!=MMSYSERR_NOERROR)released=false;
+    if(released)reserved.store(false,std::memory_order_release);
 }
 }
