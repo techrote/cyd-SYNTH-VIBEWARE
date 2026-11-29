@@ -1,0 +1,23 @@
+name: QA035R combined Windows retry only
+on:
+  push:
+    branches: ['qa/hybrid-m31-034-20261129']
+    paths: ['qualification/combined035r.py', '.github/workflows/qa-delivery-035r.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  combined-entrypoints:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13.5'
+      - name: Recover exact frozen ZIP without forwarding API credentials and execute entrypoints
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python -O qualification/combined035r.py
