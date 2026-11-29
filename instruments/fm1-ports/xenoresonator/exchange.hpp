@@ -61,5 +61,25 @@ struct TargetGate {
     bus.send(true,x,y);
   }
 };
+// Digital-only engineering route: one owner, no peripheral audio sink.
+struct DigitalSession {
+  Exchange bus; TargetGate gate; Engine engine;
+  std::atomic<bool> armed{false};
+  bool fault=false; uint32_t due=0,last=0,alarm=0; unsigned fraction=0;
+  std::array<int16_t,128> pcm{};
+  volatile uint32_t witness=0;
+  void begin(uint32_t now){due=now;}
+  void poll(bool button,bool down,int x,int y){gate.poll(bus,armed,fault,button,down,x,y);}
+  bool service(uint32_t now){
+    const uint32_t late=now-due;
+    if(late>=0x80000000u)return false;
+    // Never burst to catch up or silently continue after a prolonged stall.
+    if(late>10667u){fault=true;gate.poll(bus,armed,true,false,false,0,0);due=now;fraction=0;}
+    if(armed.load())bus.pump(engine,last,alarm);else bus.discard(engine,last,alarm);
+    engine.render(pcm.data(),pcm.size());bus.publish(engine.view());
+    uint32_t hash=witness;for(auto sample:pcm)hash=hash*33u+uint16_t(sample);witness=hash;
+    due+=5333u;if(++fraction==3){++due;fraction=0;}return true;
+  }
+};
 static_assert(std::atomic<uint32_t>::is_always_lock_free,"32-bit snapshot atomics required");
 }

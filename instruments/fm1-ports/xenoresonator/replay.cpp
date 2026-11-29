@@ -111,4 +111,24 @@ static void target_gate_tests(){
   assert(!armed.load());silent();
   std::cout<<"PASS: target BOOT-held refusal, release-to-arm, one-shot drag panic, rearm and sticky fault\n";
 }
-int main(int argc,char** argv){target_gate_tests();exchange_tests();contact_safety_tests();rake_tests(argc,argv);int peak=0;for(unsigned m=0;m<4;++m){View v;auto a=phrase(m,true,128,&v),b=phrase(m,true,32);assert(a==b);assert(a!=phrase(m,false,128));for(int x:a)peak=std::max(peak,std::abs(x));assert(peak<=12000);if(argc>1){std::string p=std::string(argv[1])+"/material-"+std::to_string(m);wav(p+".wav",a);ppm(p+".ppm",v);}}Engine e;int16_t a[128];e.input(true,235,210);e.input(false,0,0);e.input(true,110,20);e.render(a,128);auto v=e.view();assert(v.level[0]>0&&v.level[3]==0&&v.level[4]==0&&v.level[5]==0);e.input(false,0,0);e.input(true,235,210);e.input(false,0,0);e.input(true,110,20);for(int i=0;i<32;++i)e.render(a,128);assert(e.view().level[3]>0);assert(!e.view().held);e.input(false,0,0);e.input(true,300,210);e.render(a,128);for(auto x:a)assert(x==0);for(int i=0;i<20000;++i){e.input(false,0,0);e.input(true,i%320,i%184);e.render(a,128);for(auto x:a)assert(std::abs(int(x))<=12000);}std::cout<<"PASS: four 96000-sample phrases partition-identical; coupling ablation, lease, panic; 2560000 stress samples; phrase peak "<<peak<<"; engine bytes "<<sizeof(Engine)<<"\n";}
+static void digital_session_tests(){
+  DigitalSession s;s.begin(UINT32_MAX-2000u);
+  auto tick=[&]{assert(s.service(s.due));assert(!s.service(s.due-1));};
+  auto silent=[&]{for(auto v:s.pcm)assert(v==0);};
+  for(int i=0;i<6;++i){s.poll(true,true,80,30);tick();silent();assert(!s.armed.load());}
+  for(int i=0;i<3;++i){s.poll(false,true,80,30);tick();}
+  for(int i=0;i<3;++i){s.poll(true,true,80,30);tick();}
+  for(int i=0;i<3;++i){s.poll(false,true,80,30);tick();silent();}
+  s.poll(false,false,0,0);tick();s.poll(false,true,80,30);tick();
+  assert(s.armed.load()&&s.bus.read().held);
+  assert(std::any_of(s.pcm.begin(),s.pcm.end(),[](int16_t v){return v!=0;}));
+  assert(s.witness!=0);
+  const auto t=s.due;tick();tick();tick();assert(s.due-t==16000u);
+  const auto stalled=s.due+10668u;assert(s.service(stalled));silent();
+  assert(s.fault&&!s.armed.load()&&!s.bus.read().held);assert(!s.service(stalled));
+  for(int i=0;i<3;++i){s.poll(false,false,0,0);tick();}
+  for(int i=0;i<3;++i){s.poll(true,true,80,30);tick();silent();}
+  assert(!s.armed.load()&&s.fault);
+  std::cout<<"PASS: digital-only block cadence, wrap, real PCM, stall latch, no catch-up or restart\n";
+}
+int main(int argc,char** argv){digital_session_tests();target_gate_tests();exchange_tests();contact_safety_tests();rake_tests(argc,argv);int peak=0;for(unsigned m=0;m<4;++m){View v;auto a=phrase(m,true,128,&v),b=phrase(m,true,32);assert(a==b);assert(a!=phrase(m,false,128));for(int x:a)peak=std::max(peak,std::abs(x));assert(peak<=12000);if(argc>1){std::string p=std::string(argv[1])+"/material-"+std::to_string(m);wav(p+".wav",a);ppm(p+".ppm",v);}}Engine e;int16_t a[128];e.input(true,235,210);e.input(false,0,0);e.input(true,110,20);e.render(a,128);auto v=e.view();assert(v.level[0]>0&&v.level[3]==0&&v.level[4]==0&&v.level[5]==0);e.input(false,0,0);e.input(true,235,210);e.input(false,0,0);e.input(true,110,20);for(int i=0;i<32;++i)e.render(a,128);assert(e.view().level[3]>0);assert(!e.view().held);e.input(false,0,0);e.input(true,300,210);e.render(a,128);for(auto x:a)assert(x==0);for(int i=0;i<20000;++i){e.input(false,0,0);e.input(true,i%320,i%184);e.render(a,128);for(auto x:a)assert(std::abs(int(x))<=12000);}std::cout<<"PASS: four 96000-sample phrases partition-identical; coupling ablation, lease, panic; 2560000 stress samples; phrase peak "<<peak<<"; engine bytes "<<sizeof(Engine)<<"\n";}
