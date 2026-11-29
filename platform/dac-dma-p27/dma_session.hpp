@@ -3,6 +3,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#if defined(ESP_PLATFORM)
+#define CYD_DMA_ISR_INLINE inline __attribute__((always_inline))
+#else
+#define CYD_DMA_ISR_INLINE inline
+#endif
 namespace cyd_dma {
 // Single producer (DSP owner), single callback consumer. Single lifetime.
 // Not an analog mute: a separate independent isolation interlock is required.
@@ -23,11 +28,11 @@ private:
     enum : unsigned { priming=0, ready=1, running=2, fault=3, draining=4, mask=7 };
     unsigned drain_token_=0, drain_count_=0; // callback only
     std::atomic<unsigned> running_progress_{0}, arm_progress_{0};
-    static unsigned phase(unsigned s){return s&mask;}
+    static CYD_DMA_ISR_INLINE unsigned phase(unsigned s){return s&mask;}
 public:
     Session(){neutral_.fill(midpoint);}
     Session(const Session&)=delete;
-    bool failed()const{return phase(state_.load(std::memory_order_acquire))==fault;}
+    CYD_DMA_ISR_INLINE bool failed()const{return phase(state_.load(std::memory_order_acquire))==fault;}
     bool primed()const{return phase(state_.load(std::memory_order_acquire))==ready;}
     bool is_running()const{return phase(state_.load(std::memory_order_acquire))==running;}
     bool starting()const{return phase(state_.load(std::memory_order_acquire))==priming;}
@@ -56,7 +61,7 @@ public:
     }
     unsigned progress()const{return progress_.load(std::memory_order_acquire);}
     unsigned queued()const{return head_.load(std::memory_order_acquire)-tail_.load(std::memory_order_acquire);}
-    void panic(){state_.store(fault,std::memory_order_release);}
+    CYD_DMA_ISR_INLINE void panic(){state_.store(fault,std::memory_order_release);}
     bool push(const std::int16_t* pcm){
         if(!pcm||(!primed()&&!is_running()))return false;
         auto h=head_.load(std::memory_order_relaxed);
@@ -80,7 +85,7 @@ public:
     }
     // Called only from serialized DMA EOF callback. Writer must copy immediately
     // into exactly this completed buffer; no retaining pointers or retrying.
-    template<class Write> void eof(void* address,std::size_t bytes,std::size_t converted,Write write){
+    template<class Write> CYD_DMA_ISR_INLINE void eof(void* address,std::size_t bytes,std::size_t converted,Write write){
         if(!address||bytes!=frames*2||converted!=bytes){panic();return;}
         unsigned slot=0;
         for(;slot<descriptors;++slot)if(addresses_[slot]==address||!addresses_[slot])break;
@@ -128,3 +133,5 @@ public:
     }
 };
 }
+
+#undef CYD_DMA_ISR_INLINE

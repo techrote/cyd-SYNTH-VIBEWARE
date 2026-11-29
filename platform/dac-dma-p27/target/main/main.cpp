@@ -2,7 +2,11 @@
 #include "lease_monitor.hpp"
 #include "fresh_intent.hpp"
 #include "panel.hpp"
+#if defined(ESP_PLATFORM)
+static DRAM_ATTR cyd_dma::Session session;
+#else
 static cyd_dma::Session session;
+#endif
 static cyd_dma::IdfBridge bridge(session);
 static grimoire::Engine engine;
 static grimoire::Touch touch(engine);

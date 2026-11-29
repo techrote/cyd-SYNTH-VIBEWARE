@@ -6,6 +6,11 @@
 #if !CONFIG_DAC_DMA_AUTO_16BIT_ALIGN
 #error "This bridge requires SDK 8-bit to 16-bit alignment"
 #endif
+#if defined(ESP_PLATFORM)
+#define CYD_DMA_ISR_LAMBDA __attribute__((always_inline))
+#else
+#define CYD_DMA_ISR_LAMBDA
+#endif
 namespace cyd_dma {
 // No board gate implementation here. This is an isolated driver worker, NOT
 // a safety controller. A separately powered/default-muted interlock must keep
@@ -18,7 +23,7 @@ class IdfBridge {
     static bool IRAM_ATTR done(dac_continuous_handle_t h,const dac_event_data_t* e,void* context){
         auto& s=*static_cast<Session*>(context);
         if(!e){s.panic();return false;}
-        s.eof(e->buf,e->buf_size,e->write_bytes,[h](void* b,std::size_t n,const std::uint8_t* data,std::size_t count){
+        s.eof(e->buf,e->buf_size,e->write_bytes,[h](void* b,std::size_t n,const std::uint8_t* data,std::size_t count) CYD_DMA_ISR_LAMBDA {
             std::size_t loaded=0;
             return dac_continuous_write_asynchronously(h,static_cast<std::uint8_t*>(b),n,data,count,&loaded)==ESP_OK&&loaded==count;
         });return false;
@@ -59,3 +64,5 @@ public:
     }
 };
 }
+
+#undef CYD_DMA_ISR_LAMBDA
