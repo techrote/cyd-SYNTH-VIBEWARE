@@ -46,7 +46,7 @@ jobs:
           Copy-Item instruments/phasespace/README.md phase-package
           # Include exact committed native source, independent of checkout CRLF conversion.
           $nativePaths = @('instruments/phasespace/CMakeLists.txt', 'instruments/phasespace/core.hpp', 'instruments/phasespace/replay.cpp', 'instruments/phasespace/windows.cpp')
-          git archive --format=zip --output=phase-native-source.zip HEAD $nativePaths
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output=phase-native-source.zip HEAD $nativePaths
           if ($LASTEXITCODE -ne 0) {throw 'Native source archive failed'}
           Expand-Archive phase-native-source.zip 'phase-package/source'
           foreach ($p in $nativePaths) {

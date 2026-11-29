@@ -46,7 +46,7 @@ jobs:
           Copy-Item instruments/chronogrid/README.md grid-package
           # Include exact committed native source, independent of checkout CRLF conversion.
           $nativePaths = @('instruments/chronogrid/CMakeLists.txt', 'instruments/chronogrid/core.hpp', 'instruments/chronogrid/replay.cpp', 'instruments/chronogrid/windows.cpp')
-          git archive --format=zip --output=grid-native-source.zip HEAD $nativePaths
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output=grid-native-source.zip HEAD $nativePaths
           if ($LASTEXITCODE -ne 0) {throw 'Native source archive failed'}
           Expand-Archive grid-native-source.zip 'grid-package/source'
           foreach ($p in $nativePaths) {
