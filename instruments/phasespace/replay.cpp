@@ -56,10 +56,12 @@ int main(int argc,char** argv){
         std::printf("%s hash=%016llx\n",patches[i].name,(unsigned long long)hashes[i]);
     }
     Surface s;s.touch(true,-20,-1);require(s.c.gate&&s.c.x==0&&s.c.y==0,"clamped contact");
-    s.touch(true,318,239);require(s.c.gate&&s.c.y==207&&!s.c.panic,"drag into toolbar");
+    s.touch(true,280,239);require(s.c.gate&&s.c.y==207&&!s.c.panic,"drag into toolbar");
     s.touch(false,0,0);require(!s.c.gate,"contact release");
     s.touch(true,180,235);require(s.c.preset==5&&!s.c.gate,"patch tap");
-    s.touch(true,290,235);require(!s.c.panic,"toolbar drag not retriggered");
+    s.touch(true,220,235);require(!s.c.panic&&!s.c.quant,"ordinary toolbar drag not retriggered");
+    s.touch(true,290,235);require(s.c.panic&&!s.c.gate,"toolbar drag panic");
+    s.touch(true,160,100);require(s.c.panic&&!s.c.gate,"held panic cannot restart");
     s.touch(false,0,0);s.touch(true,300,235);require(s.c.panic,"panic");
     s.touch(false,0,0);s.touch(true,160,100);require(s.c.gate&&!s.c.panic,"fresh gesture");
     Engine e;std::array<int16_t,4096> a{};e.render(s.c.pack(),a.data(),a.size());
