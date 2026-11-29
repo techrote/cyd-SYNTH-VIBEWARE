@@ -35,6 +35,7 @@ struct Sink {
     bool ack=false;
     cyd_platform::ClockSink real;
     bool acknowledged()const{return ack;}
+    bool starved()const{return real.starved();}
     std::uint32_t progress()const{return real.progress();}
 } sink;
 struct Life {

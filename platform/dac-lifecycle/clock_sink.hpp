@@ -29,7 +29,10 @@ public:
         return request_.load(std::memory_order_relaxed)==ack_.load(std::memory_order_acquire);
     }
     U progress() const { return progress_.load(std::memory_order_relaxed); }
-    bool faulted() const { return fault_.load(std::memory_order_acquire)!=0; }
+    bool faulted() const { return (fault_.load(std::memory_order_acquire)&1u)!=0; }
+    // Sticky starvation witness for one-shot engineering profiles. Epoch
+    // flush still clears the recoverable fault, not this lifetime evidence.
+    bool starved() const { return (fault_.load(std::memory_order_acquire)&2u)!=0; }
     U queued() const {
         return write_.load(std::memory_order_relaxed)-read_.load(std::memory_order_acquire);
     }
@@ -58,14 +61,14 @@ public:
         if(epoch!=seen_) {
             read_.store(write_.load(std::memory_order_acquire),std::memory_order_release);
             seen_=epoch;
-            fault_.store(0,std::memory_order_relaxed);
+            fault_.store(fault_.load(std::memory_order_relaxed)&2u,std::memory_order_relaxed);
             ack_.store(epoch,std::memory_order_release);
             return midpoint;
         }
         if(!running_.load(std::memory_order_acquire))return midpoint;
         const U r=read_.load(std::memory_order_relaxed);
         if(r==write_.load(std::memory_order_acquire)) {
-            fault_.store(1,std::memory_order_release);
+            fault_.store(3,std::memory_order_release);
             running_.store(0,std::memory_order_release);
             return midpoint;
         }

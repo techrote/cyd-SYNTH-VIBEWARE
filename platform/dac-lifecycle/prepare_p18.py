@@ -98,6 +98,22 @@ AudioOwner<cyd_platform::ClockSink> session(sink);''')
         }
     }
     if(std::uint32_t(now-touchAt)>=12)''')
+    # P26: retain starvation across epoch flush, then latch staged ownership
+    # off at the first returning service boundary. No automatic restart.
+    s = replace(s, 'void poll(std::uint32_t now){', '''bool stopOnStarvation(){
+    if(!ready||!lifecycle.live()||!sink.starved())return false;
+    session.disarm();lifecycle.stop();ready=false;return true;
+}
+void poll(std::uint32_t now){''')
+    s = replace(s, 'void audioService(std::uint32_t now){if(lifecycle.live()&&!clockPending)session.fill(now);}', '''void audioService(std::uint32_t now){
+    if(stopOnStarvation())return;
+    if(lifecycle.live()&&!clockPending)session.fill(now);
+    stopOnStarvation();
+}''')
+    s = replace(s, '    const auto now=millis();', '    if(stopOnStarvation())return;\n    const auto now=millis();')
+    s = replace(s, '    audioService(millis());present(now);audioService(millis());delay(1);', '''    audioService(millis());if(!ready)return;
+    present(now);if(!ready)return;
+    audioService(millis());delay(1);''')
     return '// P18 compile-only engineering comparison; no physical authorization.\n' + s
 
 

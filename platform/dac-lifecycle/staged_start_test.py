@@ -35,7 +35,7 @@ struct Digitizer {
     Point getPoint(){++reads;return {1000,2000,500};}
 } digitizer;
 int raw_axis(int v,int){return v;}
-struct Sink {bool ack=false; mutable std::uint32_t ticks=0; bool acknowledged()const{return ack;} std::uint32_t progress()const{return ++ticks;}} sink;
+struct Sink {bool ack=false; mutable std::uint32_t ticks=0; bool acknowledged()const{return ack;} bool starved()const{return false;} std::uint32_t progress()const{return ++ticks;}} sink;
 struct Life {
     unsigned starts=0,stops=0; bool active=false,fail=false,stopFail=false;
     bool live()const{return active;}
