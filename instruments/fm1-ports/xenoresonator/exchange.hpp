@@ -44,5 +44,22 @@ struct Exchange {
   void publish(const View& v){uint32_t b=0;for(unsigned i=0;i<6;++i)b|=(v.level[i]>>4)<<(i*4);b|=(v.material<<24)|(uint32_t(v.coupled)<<26)|(uint32_t(v.held)<<27)|(uint32_t(v.rake)<<28);meter.store(b,std::memory_order_release);}
   View read(){auto b=meter.load(std::memory_order_acquire);View v;for(unsigned i=0;i<6;++i)v.level[i]=((b>>(i*4))&15)*17;v.material=(b>>24)&3;v.coupled=(b>>26)&1;v.held=(b>>27)&1;v.rake=(b>>28)&1;auto q=input.load(std::memory_order_acquire);v.x=q&511;v.y=(q>>9)&255;return v;}
 };
+// Producer-only musical arm gate; it does not own or qualify the DAC driver.
+struct TargetGate {
+  unsigned history=7;
+  bool buttonReady=false,releaseRequired=true,failed=false;
+  void poll(Exchange& bus,std::atomic<bool>& armed,bool fault,bool button,bool down,int x,int y){
+    history=((history<<1)|unsigned(button))&7u;
+    if(fault){if(!failed){armed.store(false);bus.stop();failed=true;}return;}
+    if(failed)return;
+    if(history==0)buttonReady=true;
+    if(history==7&&buttonReady){buttonReady=false;armed.store(!armed.load());bus.stop();releaseRequired=true;return;}
+    if(!armed.load()||history!=0)return;
+    if(!down){releaseRequired=false;bus.send(false,0,0);return;}
+    if(releaseRequired)return;
+    if(x>=266&&y>=184){bus.stop();releaseRequired=true;return;}
+    bus.send(true,x,y);
+  }
+};
 static_assert(std::atomic<uint32_t>::is_always_lock_free,"32-bit snapshot atomics required");
 }
