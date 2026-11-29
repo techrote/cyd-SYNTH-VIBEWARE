@@ -2,7 +2,47 @@
 #include <cassert>
 #include <cstdio>
 using namespace ecophon;
+static void digital(){
+    DigitalSession d; Input in; Runtime ref; TargetGate gate;
+    uint32_t us=0xfffff000u,ms=0; d.begin(us);
+    unsigned samples=0;
+    auto poll=[&](bool boot,bool down=false,int x=20,int y=10){
+        d.poll(boot,down,x,y,ms);gate.poll(in,boot,down,x,y,ms,false);
+    };
+    uint64_t elapsed=0;
+    auto step=[&](uint32_t dt){
+        elapsed+=dt;us+=dt;ms=uint32_t(elapsed/1000);
+        const unsigned n=unsigned(elapsed*rate/1000000)-samples;
+        assert(d.service(us,ms)==n);samples+=n;ref.pump(in,ms);
+        unsigned peak=0;
+        for(unsigned i=0;i<n;++i){const int v=ref.engine.sample();peak=std::max(peak,unsigned(v<0?-v:v));}
+        assert(d.peak==peak&&d.runtime.engine.muted==ref.engine.muted&&d.gate.armed==gate.armed);
+        uint16_t a[320],b[320];row(d.runtime.engine,40,a);row(ref.engine,40,b);
+        assert(std::equal(a,a+320,b));
+    };
+    auto arm=[&]{
+        for(int i=0;i<3;++i){poll(false,true);step(12000);}
+        for(int i=0;i<3;++i){poll(true,true);step(12000);}
+        assert(d.gate.armed&&d.gate.releaseRequired);
+        for(int i=0;i<3;++i){poll(false,true);step(12000);}
+        assert(d.runtime.engine.muted);poll(false);step(12000);
+        poll(false,true);step(12000);assert(!d.runtime.engine.muted&&d.peak);
+        poll(false);step(12000);
+    };
+    arm();
+    for(unsigned i=0;i<1000;++i){if(i%10==0)poll(false);step(1000+i%17);}
+    poll(false,true,300,230);step(12000);assert(!d.gate.armed&&d.runtime.engine.muted&&d.peak==0);
+    poll(false,true);step(12000);assert(d.peak==0);
+    arm();step(32000);assert(!d.fault);
+    assert(d.service(us+32001,ms+32)==0&&d.fault&&d.gate.failed&&d.runtime.engine.muted&&d.peak==0);
+    for(int i=0;i<3;++i)d.poll(false,false,0,0,ms+33);
+    for(int i=0;i<3;++i)d.poll(true,false,0,0,ms+34);
+    assert(!d.gate.armed&&d.service(us+33000,ms+35)==0);
+    DigitalSession invalid;invalid.begin(0);invalid.latch(0);assert(invalid.fault&&invalid.gate.failed&&invalid.runtime.engine.muted);
+    std::printf("PASS digital cadence, wrap, reference peak/frame, panic and sticky fault; %u samples\n",samples);
+}
 int main(){
+    digital();
     Input in; Runtime r; TargetGate g; uint32_t now=0; int16_t pcm[128]{};
     auto poll=[&](bool b,bool d=false,int x=20,int y=10,bool fault=false){
         g.poll(in,b,d,x,y,now+=12,fault);r.render(in,now,pcm,128);
