@@ -39,7 +39,39 @@ static void queueRecovery(){
  poll(false,true);pump();assert(rt.engine.playing);
  std::puts("PASS actual queue: 2000 idle polls, active PCM, rejected release, held-contact suppression, silence, fresh restart");
 }
+static void digitalCadence(){
+ DigitalSession s;uint32_t us=0xfffffff0u,ms=0; s.begin(us);
+ auto step=[&](uint32_t d){us+=d;return s.service(us,ms);};
+ auto poll=[&](bool boot,bool down=false,int x=170,int y=220){
+  ms+=12;s.poll(boot,down,x,y,ms);assert(step(12000)==288);
+ };
+ for(int i=0;i<3;++i)poll(false);
+ for(int i=0;i<3;++i)poll(true);
+ assert(s.gate.armed&&!s.runtime.engine.playing);
+ poll(false);poll(false,true);poll(false);
+ assert(s.runtime.engine.playing);
+ Engine expected=s.runtime.engine;uint32_t fraction=0;unsigned total=0;
+ const uint32_t gaps[]={17,41,1001,12345,32000,11,999,24999};
+ // Advance the actual engine independently with exactly the expected samples.
+ // Different render partitions must preserve state and peak.
+ for(int k=0;k<80;++k)for(auto d:gaps){
+  const unsigned n=(d*rate+fraction)/1000000u;fraction=(d*rate+fraction)%1000000u;
+  unsigned peak=0;for(unsigned i=0;i<n;++i){int v=expected.sample();peak=std::max(peak,unsigned(v<0?-v:v));}
+  assert(step(d)==n&&s.peak==peak);total+=n;
+  assert(s.runtime.engine.master==expected.master&&s.runtime.engine.rng==expected.rng);
+  for(unsigned i=0;i<3;++i){const auto& a=s.runtime.engine.lane[i];const auto& b=expected.lane[i];assert(a.clock==b.clock&&a.phase==b.phase&&a.ticks==b.ticks&&a.env==b.env);}
+ }
+ poll(false,true,300,220);assert(!s.runtime.engine.playing&&s.peak==0);
+ poll(false,true);assert(!s.runtime.engine.playing&&s.peak==0);
+ poll(false);poll(false,true);assert(s.runtime.engine.playing);
+ assert(step(32000)==768);assert(step(32001)==0);
+ assert(s.fault&&!s.gate.armed&&!s.runtime.engine.playing&&s.peak==0);
+ s.poll(false,false,0,0,ms);s.poll(true,true,170,220,ms);
+ assert(step(12000)==0&&!s.runtime.engine.playing&&!s.gate.armed);
+ std::printf("PASS digital cadence: %u matched samples, wrap, panic, held-contact inhibition, recovery, 32ms bound and latched stall\n",total);
+}
 int main(){
+ digitalCadence();
  TargetGate g;Harness h;uint32_t now=0;
  auto poll=[&](bool b,bool d=false,int x=170,int y=220,bool f=false){g.poll(h,b,d,x,y,now+=12,f);};
  for(int i=0;i<9;++i)poll(true,true);
