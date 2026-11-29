@@ -1,0 +1,95 @@
+name: QA033 independent frozen eight-app and nine-profile replay
+on:
+  push:
+    branches:
+      - 'qa/frozen-033-20261129'
+    paths:
+      - 'qualification/replay033.py'
+      - '.github/workflows/qa-batch-033.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Recover all exact archives, execute and rebuild extracted source
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python qualification/replay033.py --execute
+  independent-target:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a5985efd6e4cb00d6e59fe65787158b9939cd5d
+          path: frozen-source
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18 intelhex==2.3.0
+      - name: Independently rebuild all nine frozen target profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C frozen-source rev-parse HEAD)" = 2a5985efd6e4cb00d6e59fe65787158b9939cd5d
+          test "$(git -C frozen-source rev-parse 'HEAD^{tree}')" = e6e6dbff698df7b57145badf4454bae64089c750
+          test -z "$(git -C frozen-source status --porcelain)"
+          export PLATFORMIO_CORE_DIR="$RUNNER_TEMP/qa033-pio"
+          test ! -e "$PLATFORMIO_CORE_DIR"
+          mkdir qa033-target
+          pio system info > qa033-target/system.txt
+          python -m pip freeze > qa033-target/python-packages.txt
+          build() {
+            local dir="frozen-source/instruments/$1" env="$2" out="qa033-target/$2"
+            mkdir "$out"
+            git -C frozen-source rev-parse HEAD > "$out/source-commit.txt"
+            git -C frozen-source rev-parse 'HEAD^{tree}' > "$out/source-tree.txt"
+            cp "$dir/platformio.ini" "$out/platformio.ini"
+            pio run -d "$dir" -e "$env" 2>&1 | tee "$out/build.txt"
+            pio pkg list -d "$dir" -e "$env" > "$out/toolchain.txt"
+            local b="$dir/.pio/build/$env"
+            test -s "$b/firmware.map"
+            test -s "$b/firmware.elf"
+            cp "$b/firmware.map" "$out/firmware.map"
+            sha256sum "$b/firmware.elf" > "$out/elf-sha256.txt"
+            find "$dir/.pio/libdeps/$env" -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) -print0 | sort -z | xargs -0 -r sha256sum > "$out/dependency-notice-hashes.txt"
+            (cd "$out" && sha256sum *.txt platformio.ini firmware.map > manifest.sha256 && sha256sum -c manifest.sha256)
+          }
+          failed=0
+          run_build() {
+            local status
+            if bash -euo pipefail -c "$(declare -f build); build \"\$@\"" qa-build "$@"; then
+              status=PASS
+            else
+              status=FAIL
+              failed=1
+            fi
+            printf '%s\t%s\n' "$2" "$status" | tee -a qa033-target/profile-status.tsv
+          }
+          run_build phasespace/firmware cyd-phasespace
+          run_build chronogrid/firmware cyd-chronogrid
+          run_build xenobio/firmware cyd-xenobio
+          run_build fm1-ports/xenoresonator cyd-port-xeno
+          run_build fm1-ports/chronomorph cyd-port-chrono
+          run_build fm1-ports/ecophon cyd-port-ecophon
+          run_build fm1-ports/ecophon cyd-port-ecophon-timer
+          run_build phosphor cyd-phosphor-frontpanel
+          run_build fm1-ports/grimoire cyd-grimoire-frontpanel
+          exit "$failed"
+      - name: Preserve only non-installable evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa033-nine-profile-receipts-no-firmware
+          path: qa033-target/
+          if-no-files-found: warn
