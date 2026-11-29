@@ -1,0 +1,45 @@
+name: QA041 independent eight-package successor
+on:
+  pull_request:
+    paths:
+      - 'qualification/replay041.py'
+      - '.github/workflows/qa041-cumulative.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-windows-eight:
+    if: github.event.pull_request.number == 15 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a946043ea23058d2b0e76a101eb8d4432662b6d7
+          fetch-depth: 2
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify nine predecessor target manifests and exact successor diff
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python qualification/replay041.py --audit-target
+      - name: Independently execute eight exact successor Windows archives
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python qualification/replay041.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa041-independent-disposition
+          path: |
+            qa041-windows.json
+            qa041-target.json
+          if-no-files-found: error
