@@ -1,0 +1,42 @@
+name: QA045 corrective Windows replay
+on:
+  pull_request:
+    paths:
+      - 'qualification/replay045.py'
+      - '.github/workflows/qa045-corrective.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-corrective:
+    if: github.event.pull_request.number == 15 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 256b3b149140935cd0e3e56d73a45bb975abbfbc
+          path: phasespace-candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 7310e48a52016a761d40782eddc01da3f97ad2db
+          path: chronogrid-candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent four-package corrective replay and clean checkout
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python qualification/replay045.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa045-corrective-disposition
+          path: qa045-corrective.json
+          if-no-files-found: error
