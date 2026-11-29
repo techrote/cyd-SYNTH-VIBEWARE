@@ -71,6 +71,13 @@ AudioOwner<cyd_platform::ClockSink> session(sink);''')
         }
         if(sink.acknowledged())clockPending=false;
     }''')
+    # P24: an invalidate after startup (arm, mute or control flush) also
+    # needs an IRQ acknowledgement. Start a non-renewable window on the
+    # first poll that observes a pending epoch. No ISR changes.
+    s = replace(s, '    if(clockPending){',
+                '    if(lifecycle.live()&&!clockPending&&!sink.acknowledged()){\n'
+                '        clockStartedAt=now;clockPending=true;\n'
+                '    }\n    if(clockPending){')
     return '// P18 compile-only engineering comparison; no physical authorization.\n' + s
 
 

@@ -120,6 +120,27 @@ int main(){
     assert(lifecycle.starts==1&&lifecycle.stops==1&&session.arms==0);
     assert(session.fills==failedFills&&session.polls==failedPolls);
     std::puts("PASS late acknowledgement across wrap and uncertain stop latch evaluator off");
+    reset();setup();tick(false,3);tick(true,3);sink.ack=true;tick(false,3);tick(true,3);
+    assert(session.armed());
+    // Model a real AudioOwner invalidation after arm; IRQ no longer acknowledges.
+    sink.ack=false;tick(false);const auto pendingAt=timeMs;
+    const auto pendingFills=session.fills,pendingPolls=session.polls;
+    timeMs=pendingAt+249u;loop();assert(ready&&lifecycle.live());
+    timeMs=pendingAt+250u;loop();assert(!ready&&!lifecycle.live()&&lifecycle.stops==1);
+    assert(!session.armed()&&session.fills==pendingFills&&session.polls==pendingPolls);
+    sink.ack=true;tick(false,3);tick(true,3);assert(lifecycle.starts==1&&lifecycle.stops==1&&session.arms==1);
+    std::puts("PASS missing post-arm acknowledgement halts without retry");
+    reset();setup();tick(false,3);tick(true,3);sink.ack=true;tick(false,3);tick(true,3);
+    tick(false,3);tick(true,3);assert(!session.armed());
+    timeMs=0xffffff80u;sink.ack=false;loop();const auto postWrap=timeMs;
+    timeMs=postWrap+249u;sink.ack=true;loop();assert(ready&&lifecycle.live());
+    tick(false,3);tick(true,3);assert(session.armed()&&session.arms==2);
+    std::puts("PASS post-mute acknowledgement across wrap permits fresh arm");
+    reset();setup();tick(false,3);tick(true,3);sink.ack=true;tick(false,3);tick(true,3);
+    sink.ack=false;tick(false);const auto failedAt=timeMs;lifecycle.stopFail=true;
+    timeMs=failedAt+250u;sink.ack=true;loop();assert(!ready&&lifecycle.stops==1&&!session.armed());
+    tick(false,3);tick(true,3);assert(lifecycle.starts==1&&lifecycle.stops==1&&session.arms==1);
+    std::puts("PASS late post-start acknowledgement with uncertain stop latches off");
 }
 '''
 
