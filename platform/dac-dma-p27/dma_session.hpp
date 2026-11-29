@@ -20,18 +20,38 @@ private:
     Block neutral_{};
     unsigned next_slot_=0; // callback-owned; learn first complete descriptor ring
     std::atomic<unsigned> head_{0},tail_{0},state_{0},progress_{0};
-    enum : unsigned { priming=0, ready=1, running=2, fault=3 };
+    enum : unsigned { priming=0, ready=1, running=2, fault=3, draining=4, mask=7 };
+    unsigned drain_token_=0, drain_count_=0; // callback only
+    std::atomic<unsigned> running_progress_{0}, arm_progress_{0};
+    static unsigned phase(unsigned s){return s&mask;}
 public:
     Session(){neutral_.fill(midpoint);}
     Session(const Session&)=delete;
-    bool failed()const{return state_.load(std::memory_order_acquire)==fault;}
-    bool primed()const{return state_.load(std::memory_order_acquire)==ready;}
-    bool is_running()const{return state_.load(std::memory_order_acquire)==running;}
+    bool failed()const{return phase(state_.load(std::memory_order_acquire))==fault;}
+    bool primed()const{return phase(state_.load(std::memory_order_acquire))==ready;}
+    bool is_running()const{return phase(state_.load(std::memory_order_acquire))==running;}
+    bool starting()const{return phase(state_.load(std::memory_order_acquire))==priming;}
+    unsigned generation()const{return state_.load(std::memory_order_acquire)>>3;}
+    unsigned running_progress()const{return running_progress_.load(std::memory_order_acquire);}
+    bool fresh_run()const{return running_progress()!=arm_progress_.load(std::memory_order_acquire);}
+    // Same producer as push/arm. Physical isolation must precede this call.
+    // A fresh request during drain restarts the full neutral ring witness.
+    bool request_mute(bool isolated){
+        auto s=state_.load(std::memory_order_acquire);
+        if(!isolated||s>=0xfffffff8u){panic();return false;}
+        if(phase(s)==fault)return false;
+        auto next=((s&~mask)+8u)|draining;
+        if(state_.compare_exchange_strong(s,next,std::memory_order_acq_rel))return true;
+        // A concurrent drain->ready transition may be retried once; fail closed otherwise.
+        if(phase(s)==ready && (s&~mask)==((next&~mask)-8u) &&
+           state_.compare_exchange_strong(s,next,std::memory_order_acq_rel))return true;
+        panic();return false;
+    }
     unsigned progress()const{return progress_.load(std::memory_order_acquire);}
     unsigned queued()const{return head_.load(std::memory_order_acquire)-tail_.load(std::memory_order_acquire);}
     void panic(){state_.store(fault,std::memory_order_release);}
     bool push(const std::int16_t* pcm){
-        if(!pcm||failed())return false;
+        if(!pcm||(!primed()&&!is_running()))return false;
         auto h=head_.load(std::memory_order_relaxed);
         if(h-tail_.load(std::memory_order_acquire)>=depth)return false;
         auto& b=queue_[h%depth];
@@ -41,8 +61,15 @@ public:
     // Only the external supervisor may authorize after independent isolation,
     // stable neutral measurement, and fresh user action. No automatic retry.
     bool arm(bool physical_permit){
-        unsigned expected=ready;
-        return physical_permit&&queued()>=2&&state_.compare_exchange_strong(expected,running,std::memory_order_acq_rel);
+        return arm_generation(0,physical_permit);
+    }
+    // Explicit fresh intent, never reuse pre-cancellation authorization.
+    bool arm_generation(unsigned token,bool physical_permit){
+        if(token>0x1fffffffu||!physical_permit||queued()<2)return false;
+        unsigned expected=(token<<3)|ready;
+        if(state_.load(std::memory_order_acquire)!=expected)return false;
+        arm_progress_.store(running_progress(),std::memory_order_release);
+        return state_.compare_exchange_strong(expected,(token<<3)|running,std::memory_order_acq_rel);
     }
     // Called only from serialized DMA EOF callback. Writer must copy immediately
     // into exactly this completed buffer; no retaining pointers or retrying.
@@ -53,7 +80,8 @@ public:
         if(slot==descriptors){panic();return;}
         // A repeated or skipped descriptor is not fresh DMA progress. Learn
         // the first ring by address, then require the same cyclic order.
-        auto s=state_.load(std::memory_order_acquire);
+        auto stamp=state_.load(std::memory_order_acquire);
+        auto s=phase(stamp);
         if(s!=fault&&slot!=next_slot_){panic();s=fault;}
         if(s==fault){
             // Refill only a validated address; never consume a queued block or
@@ -66,11 +94,16 @@ public:
         next_slot_=(next_slot_+1)%descriptors;
         auto t=tail_.load(std::memory_order_relaxed);
         const Block* b=&neutral_;
+        if(s==draining){
+            if(drain_token_!=stamp){drain_token_=stamp;drain_count_=0;}
+            // Only the callback owns tail. Producer has stopped publishing.
+            tail_.store(head_.load(std::memory_order_acquire),std::memory_order_release);
+        }
         if(s==running){
             if(t==head_.load(std::memory_order_acquire)){panic();s=fault;}
             else b=&queue_[t%depth];
         }
-        if(state_.load(std::memory_order_acquire)==fault)b=&neutral_;
+        if(state_.load(std::memory_order_acquire)!=stamp)b=&neutral_;
         if(!write(address,bytes,b->data(),frames)){panic();return;}
         if(b!=&neutral_)tail_.store(t+1,std::memory_order_release);
         if(s==priming){
@@ -78,6 +111,12 @@ public:
             bool all=true;for(auto n:neutral_visits_)all=all&&n==2;
             if(all){unsigned expected=priming;state_.compare_exchange_strong(expected,ready,std::memory_order_acq_rel);}
         }
+        if(s==draining&&++drain_count_==2*descriptors){
+            unsigned expected=stamp;
+            state_.compare_exchange_strong(expected,(stamp&~mask)|ready,std::memory_order_acq_rel);
+        }
+        if(s==running&&state_.load(std::memory_order_acquire)==stamp)
+            running_progress_.fetch_add(1,std::memory_order_release);
         if(!failed())progress_.fetch_add(1,std::memory_order_release);
     }
 };
