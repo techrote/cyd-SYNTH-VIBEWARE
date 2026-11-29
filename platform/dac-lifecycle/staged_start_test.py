@@ -37,10 +37,10 @@ struct Digitizer {
 int raw_axis(int v,int){return v;}
 struct Sink {bool ack=false; bool acknowledged()const{return ack;}} sink;
 struct Life {
-    unsigned starts=0,stops=0; bool active=false,fail=false;
+    unsigned starts=0,stops=0; bool active=false,fail=false,stopFail=false;
     bool live()const{return active;}
     bool start(){++starts;assert(!active);active=!fail;return active;}
-    bool stop(){++stops;active=false;return true;}
+    bool stop(){++stops;if(stopFail)return false;active=false;return true;}
 } lifecycle;
 struct Session {
     bool on=false; unsigned arms=0,disarms=0,fills=0,polls=0;
@@ -96,6 +96,30 @@ int main(){
     reset();digitizer.good=false;setup();tick(false,3);tick(true,3);
     assert(!ready&&lifecycle.starts==0&&session.fills==0);
     std::puts("PASS LCD and touch initialization failures do not activate DAC");
+    reset();setup();tick(false,3);tick(true,3);
+    const auto started=timeMs;
+    assert(lifecycle.live()&&session.arms==0);
+    timeMs=started+249;loop();assert(ready&&lifecycle.live());
+    timeMs=started+250;loop();assert(!ready&&!lifecycle.live()&&lifecycle.stops==1);
+    assert(session.fills==0&&session.polls==0&&session.disarms==1);
+    const auto stalledFills=session.fills, stalledPolls=session.polls;
+    sink.ack=true;tick(false,3);tick(true,3);
+    assert(lifecycle.starts==1&&lifecycle.stops==1&&session.arms==0);
+    assert(session.fills==stalledFills&&session.polls==stalledPolls);
+    std::puts("PASS missing initial IRQ acknowledgement halts at deadline, no retry");
+    reset();setup();timeMs=0xffffff00u;tick(false,3);tick(true,3);
+    const auto wrapStart=timeMs;
+    timeMs=wrapStart+249u;sink.ack=true;loop();assert(ready&&lifecycle.live());
+    tick(false,3);tick(true,3);assert(session.arms==1&&session.armed());
+    std::puts("PASS timely acknowledgement across millis wrap permits separate arm");
+    reset();setup();timeMs=0xffffff00u;tick(false,3);tick(true,3);
+    lifecycle.stopFail=true;
+    timeMs+=250u;sink.ack=true;loop();assert(!ready&&lifecycle.stops==1&&session.arms==0);
+    const auto failedFills=session.fills, failedPolls=session.polls;
+    tick(false,3);tick(true,3);
+    assert(lifecycle.starts==1&&lifecycle.stops==1&&session.arms==0);
+    assert(session.fills==failedFills&&session.polls==failedPolls);
+    std::puts("PASS late acknowledgement across wrap and uncertain stop latch evaluator off");
 }
 '''
 
@@ -107,7 +131,7 @@ def main():
     p.add_argument('--sanitize', action='store_true')
     a = p.parse_args()
     s = a.staged.read_text(encoding='utf-8')
-    start = 'void poll(std::uint32_t now){'
+    start = 'bool clockPending=false;' if 'bool clockPending=false;' in s else 'void poll(std::uint32_t now){'
     if s.count(start) != 1 or s.count('void setup(){') != 1 or s.count('void loop(){') != 1:
         raise SystemExit('unexpected staged control source')
     with tempfile.TemporaryDirectory(prefix='p22 staged control ') as tmp:

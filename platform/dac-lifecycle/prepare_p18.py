@@ -48,6 +48,29 @@ AudioOwner<cyd_platform::ClockSink> session(sink);''')
     s = replace(s, 'void audioService(std::uint32_t now){session.fill(now);}',
                 'void audioService(std::uint32_t now){if(lifecycle.live())session.fill(now);}')
     s = replace(s, 'digitalBlock(micros());present(now);delay(1);', 'if(!ready){delay(100);return;}\n    audioService(millis());present(now);audioService(millis());delay(1);')
+    # P23: require the initial interrupt acknowledgement within a finite
+    # engineering startup window. This is a polled software deadline, not a
+    # bound on SDK calls, loop stalls, or physical analog isolation.
+    s = replace(s, 'void poll(std::uint32_t now){',
+                'bool clockPending=false;\nstd::uint32_t clockStartedAt=0;\n'
+                'constexpr std::uint32_t clockAckLimitMs=250;\nvoid poll(std::uint32_t now){')
+    s = replace(s, 'if(!lifecycle.start())ready=false;',
+                'if(!lifecycle.start())ready=false;\n'
+                '            else {clockStartedAt=millis();clockPending=true;}')
+    s = replace(s, 'else if(sink.acknowledged())session.arm();',
+                'else if(!clockPending&&sink.acknowledged())session.arm();')
+    s = replace(s, 'if(boot||buttonHistory!=0||!lifecycle.live())return;',
+                'if(boot||buttonHistory!=0||!lifecycle.live()||clockPending)return;')
+    s = replace(s, 'if(lifecycle.live())session.fill(now);',
+                'if(lifecycle.live()&&!clockPending)session.fill(now);')
+    s = replace(s, 'void setup(){', 'void setup(){\n    clockPending=false;clockStartedAt=0;')
+    s = replace(s, 'const auto now=millis();', '''const auto now=millis();
+    if(clockPending){
+        if(std::uint32_t(now-clockStartedAt)>=clockAckLimitMs){
+            session.disarm();lifecycle.stop();ready=false;return;
+        }
+        if(sink.acknowledged())clockPending=false;
+    }''')
     return '// P18 compile-only engineering comparison; no physical authorization.\n' + s
 
 
