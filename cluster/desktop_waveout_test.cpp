@@ -14,9 +14,9 @@ constexpr unsigned WAVE_FORMAT_PCM=1,WAVE_MAPPER=0,CALLBACK_NULL=0,MMSYSERR_NOER
 namespace {
 std::atomic<unsigned> writes{0},resets{0},nonzero{0},clock_ms{100},after_reset_writes{0};
 std::atomic<bool> fail_reset{false},fail_write{false};
-std::array<WAVEHDR*,4> driver{};unsigned prepared=0;
+std::array<WAVEHDR*,4> driver{};unsigned driver_prepared=0;
 unsigned waveOutOpen(HWAVEOUT* d,unsigned,WAVEFORMATEX*,unsigned,unsigned,unsigned){*d=&driver;return 0;}
-unsigned waveOutPrepareHeader(HWAVEOUT,WAVEHDR* h,std::size_t){driver[prepared++]=h;return 0;}
+unsigned waveOutPrepareHeader(HWAVEOUT,WAVEHDR* h,std::size_t){driver[driver_prepared++]=h;return 0;}
 unsigned waveOutWrite(HWAVEOUT,WAVEHDR* h,std::size_t){
     if(fail_write.load())return 1;
     const auto* p=reinterpret_cast<const int16_t*>(h->lpData);
@@ -27,7 +27,7 @@ unsigned waveOutWrite(HWAVEOUT,WAVEHDR* h,std::size_t){
 }
 unsigned waveOutReset(HWAVEOUT){
     const auto n=++resets;if(fail_reset.load()&&n==1)return 1;
-    for(unsigned i=0;i<prepared;++i)driver[i]->dwFlags&=~WHDR_INQUEUE;
+    for(unsigned i=0;i<driver_prepared;++i)driver[i]->dwFlags&=~WHDR_INQUEUE;
     return 0;
 }
 unsigned waveOutUnprepareHeader(HWAVEOUT,WAVEHDR*,std::size_t){return 0;}
@@ -42,7 +42,7 @@ uint32_t ms(){return clock_ms.load();}
 void require(bool value,const char* msg){if(!value){std::cerr<<"FAIL: "<<msg<<'\n';std::abort();}}
 template<class Predicate> bool wait_for(Predicate p){for(unsigned n=0;n<250;++n){if(p())return true;std::this_thread::sleep_for(std::chrono::milliseconds(2));}return p();}
 void short_wait(){std::this_thread::sleep_for(std::chrono::milliseconds(40));}
-void init(){writes=0;resets=0;nonzero=0;clock_ms=100;after_reset_writes=0;fail_reset=false;fail_write=false;prepared=0;audio_word=0x003f3f3fu;audio_stamp=100;audio_epoch=0;audio_stop=false;audio_ok=false;}
+void init(){writes=0;resets=0;nonzero=0;clock_ms=100;after_reset_writes=0;fail_reset=false;fail_write=false;driver_prepared=0;audio_word=0x003f3f3fu;audio_stamp=100;audio_epoch=0;audio_stop=false;audio_ok=false;}
 void panic(){desktop::emergency(audio_word,audio_epoch);}
 template<class Voice,unsigned Rate> void exercise(const char* name){
     auto launch=[](){return std::thread([]{desktop::waveout_owner<Voice,Rate>(audio_word,audio_stamp,audio_epoch,audio_stop,audio_ok,ms);});};
