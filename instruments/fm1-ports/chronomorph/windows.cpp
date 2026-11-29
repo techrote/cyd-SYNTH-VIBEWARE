@@ -4,7 +4,7 @@
 #include <windowsx.h>
 #include <mmsystem.h>
 #include <thread>
-#include "runtime.hpp"
+#include "desktop_audio.hpp"
 using namespace chronocyd;
 static Input controls;
 static Ring<Engine,4> snapshots;
@@ -25,7 +25,16 @@ static void audio(){
  if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){failed=true;return;}
  int16_t pcm[3][128]{};WAVEHDR h[3]{};unsigned prepared=0;
  for(unsigned i=0;i<3;++i){h[i].lpData=reinterpret_cast<LPSTR>(pcm[i]);h[i].dwBufferLength=sizeof(pcm[i]);if(waveOutPrepareHeader(dev,&h[i],sizeof(h[i]))!=MMSYSERR_NOERROR){failed=true;break;}++prepared;}
- while(!closing&&!failed){bool work=false;for(unsigned i=0;i<prepared;++i){if(h[i].dwFlags&WHDR_INQUEUE)continue;fill(r,pcm[i]);if(waveOutWrite(dev,&h[i],sizeof(h[i]))!=MMSYSERR_NOERROR){failed=true;break;}work=true;}if(!work)Sleep(1);}
+ DesktopQueue queue;
+ auto reset=[&]{return waveOutReset(dev)==MMSYSERR_NOERROR;};
+ while(!closing&&!failed){
+  bool work=queue.service(r,controls,prepared,[]{return GetTickCount();},reset,
+   [&](unsigned i){return (h[i].dwFlags&WHDR_INQUEUE)!=0;},
+   [&](unsigned i){fill(r,pcm[i]);},
+   [&](unsigned i){return waveOutWrite(dev,&h[i],sizeof(h[i]))==MMSYSERR_NOERROR;});
+  if(queue.failed)failed=true;
+  if(!work)Sleep(1);
+ }
  waveOutReset(dev);for(unsigned i=0;i<prepared;++i)waveOutUnprepareHeader(dev,&h[i],sizeof(h[i]));waveOutClose(dev);
 }
 static void send(){controls.send(held,x,y,GetTickCount());}
