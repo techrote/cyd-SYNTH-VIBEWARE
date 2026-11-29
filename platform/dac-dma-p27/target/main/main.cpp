@@ -23,9 +23,20 @@ extern "C" bool cyd_dma_stage_block(){
     std::array<std::int16_t,cyd_dma::Session::frames> pcm{};
     engine.process(pcm.data(),pcm.size());return session.push(pcm.data());
 }
-extern "C" void cyd_dma_stage_touch(bool down,int x,int y){
-    if(!down)touch.up();else if(touch.contact())touch.move(x,y);else touch.down(x,y);
-    if(engine.snapshot().muted)session.panic();
+// Validated contact observations only; never translate acquisition failure to
+// release. Caller must independently isolate before a flush-class command.
+// An ordinary musical cancellation is not a terminal driver panic.
+extern "C" bool cyd_dma_stage_touch(bool down,int x,int y,cyd_dma::IsolationCheck isolated){
+    if(session.failed())return false;
+    if(down&&(x<0||x>=grimoire::width||y<0||y>=grimoire::height||
+              (x>=256&&y<32))){
+        touch.cancel();intent.reset();session.panic();return false;
+    }
+    if(!down){touch.up();return true;}
+    const bool flush=touch.contact()?touch.move(x,y):touch.down(x,y);
+    if(!flush)return !session.failed();
+    intent.reset();
+    return session.request_mute(isolated&&isolated());
 }
 extern "C" bool cyd_dma_stage_rows(int first,int count,std::uint16_t* dst){
     if(first==0)raster.begin(grimoire::capture_panel(engine,touch));

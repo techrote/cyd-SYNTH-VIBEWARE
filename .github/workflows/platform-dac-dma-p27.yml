@@ -63,6 +63,9 @@ jobs:
           bash "$p/reproduce.sh" "$c" | tee p27-receipts/native.log
           g++ -DESP_PLATFORM -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$p" -I "$p/mock" -I "$c" "$p/target_link_test.cpp" -o /tmp/p27-target-link
           /tmp/p27-target-link | tee p27-receipts/target-link-model.log
+          for mode in denied denied-mute invalid panic; do
+            /tmp/p27-target-link "$mode" | tee -a p27-receipts/target-link-model.log
+          done
           mkdir -p "$p/target/main/consumer"
           for header in core panel strip touch; do
             cp "$c/$header.hpp" "$p/target/main/consumer/$header.hpp"
