@@ -1,0 +1,8 @@
+# QA048 — exact cumulative target disposition
+30 November 2026. #17 a4ceda144ad25525865d936d0b8f054fbfeb61b5, tree 83483b659714bbb09778152522dae8662bd832e9.
+- Author 28/28, nine target profiles; QA047 Windows eight extracted apps PASS, exact PCM/frame, two extracted MSVC rebuilds, 21 modeled PORT cases. Private audition accepted.
+- Independent QA047 target job 141560293769, run 46330925829, harness d6cac5b2d8aa9a81eae597487bf4c764199a6212: actual nine isolated PIO builds SUCCESS, exact source/tree confirmed in log. Downloaded artifact 15338411921 SHA256 1141b93e66159995f7e4819c95120e0b1ace4c26939dac42803392e708dc0404 matched log and metadata; 74 entries CRC, 63/63 nested hashes, 9/9 status and source/tree, map and build log confirmed. No ELF/bin in archive. Target compile/link ACCEPTED; not binary reproducibility (PORT reported 32-byte flash delta, differing ELF hashes). No physical or actual endpoint qualification.
+- Actual independent run: https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46330925829/job/141560293769
+- Artifact: https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46330925829/artifacts/15338411921
+- HYBRID R1R4 separate candidate 92ced2861f1238770a8548a972fd31e9069221f7: author archive verified previously; independently authored fresh replay and modeled process exits requested, NOT RUN until actual job evidence. GUI source review: field and spatial audio worker writes result, main joins before computing exit status; smoke bypasses endpoint. No real endpoint cancellation or deadline claim.
+- Physical DAC/DMA and output isolation, actual Windows endpoint faults, release and mainline remain HOLD. No rerun of passing cumulative gates. No change to #17 or #10.
