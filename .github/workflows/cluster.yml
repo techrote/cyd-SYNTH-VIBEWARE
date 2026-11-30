@@ -139,7 +139,16 @@ jobs:
             Add-Content -Encoding ascii "$pkg/pe-dependencies.txt" $exe.Name
             Add-Content -Encoding ascii "$pkg/pe-dependencies.txt" $imports
           }
-          $packageFiles = @(Get-ChildItem $pkg -File -Recurse | Sort-Object FullName)
+          # Preserve raw committed native source and reviewed P14 fixture; no checkout newline conversion.
+          $packageRoot = (Resolve-Path $pkg).Path
+          git archive --format=zip "--output=$packageRoot/native-source.zip" HEAD cluster
+          if ($LASTEXITCODE -ne 0) { throw 'Native source export failed' }
+          git -C platform-contract archive --format=zip "--output=$packageRoot/p14-source.zip" HEAD platform/dac-lifecycle/clock_sink.hpp
+          if ($LASTEXITCODE -ne 0) { throw 'P14 source export failed' }
+          git rev-parse HEAD:cluster | Set-Content -Encoding ascii "$pkg/source-cluster-tree.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Cluster subtree receipt failed' }
+          @('b7ad6410eca359603195634059cb2e9b2cabc4ec','0cc9887b6325cf79b414d5ef026c4c20946bfbf8','platform/dac-lifecycle/clock_sink.hpp') | Set-Content -Encoding ascii "$pkg/p14-source.txt"
+          $packageFiles = @(Get-ChildItem $pkg -File -Recurse -Force | Sort-Object FullName)
           $root = (Resolve-Path $pkg).Path
           foreach ($file in $packageFiles) {
             $relative = $file.FullName.Substring($root.Length+1)
@@ -149,13 +158,53 @@ jobs:
           Compress-Archive -Path "$pkg/*" -DestinationPath cluster-native-windows.zip
           Expand-Archive cluster-native-windows.zip 'extracted cluster'
           $extracted = (Resolve-Path 'extracted cluster').Path
+          $seen = @{}
           foreach ($entry in Get-Content "$extracted/files.sha256") {
             if ($entry -notmatch '^([0-9A-Fa-f]{64})  (.+)$') { throw 'Malformed package checksum' }
             $expected = $Matches[1]
-            $file = Join-Path $extracted $Matches[2]
+            $relative = $Matches[2]
+            if ($seen.ContainsKey($relative)) { throw "Duplicate extracted manifest entry: $relative" }
+            $seen[$relative] = $true
+            $file = Join-Path $extracted $relative
             if (-not (Test-Path $file -PathType Leaf)) { throw "Missing extracted file: $file" }
             if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw "Extracted checksum mismatch: $file" }
           }
+          $actualFiles = @(Get-ChildItem -LiteralPath $extracted -File -Recurse -Force | Where-Object { $_.FullName -ne (Join-Path $extracted 'files.sha256') })
+          if ($actualFiles.Count -ne $seen.Count) { throw 'Extracted package manifest count mismatch' }
+          foreach ($file in $actualFiles) {
+            if (-not $seen.ContainsKey($file.FullName.Substring($extracted.Length+1))) { throw "Unlisted extracted payload: $($file.FullName)" }
+          }
+          # Rebuild only from packaged raw source, outside the original checkout.
+          $sourceRoot = Join-Path $env:RUNNER_TEMP 'cluster fresh extracted native source'
+          $buildRoot = Join-Path $env:RUNNER_TEMP 'cluster fresh extracted native build'
+          if ((Test-Path $sourceRoot) -or (Test-Path $buildRoot)) { throw 'Clean rebuild paths already exist' }
+          Expand-Archive -LiteralPath "$extracted/native-source.zip" -DestinationPath $sourceRoot
+          Expand-Archive -LiteralPath "$extracted/p14-source.zip" -DestinationPath "$sourceRoot/p14"
+          $treeEntries = @(git ls-tree -r HEAD -- cluster)
+          if ($LASTEXITCODE -ne 0 -or $treeEntries.Count -ne 77) { throw 'Unexpected cluster source inventory' }
+          $sourceFiles = @(Get-ChildItem -LiteralPath "$sourceRoot/cluster" -File -Recurse -Force)
+          if ($sourceFiles.Count -ne $treeEntries.Count) { throw 'Extracted source inventory mismatch' }
+          foreach ($line in $treeEntries) {
+            if ($line -notmatch '^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$') { throw "Unsupported tracked source: $line" }
+            $expectedBlob = $Matches[1]
+            $sourceFile = Join-Path $sourceRoot $Matches[2]
+            $actualBlob = git hash-object --no-filters -- $sourceFile
+            if ($LASTEXITCODE -ne 0 -or $actualBlob -ne $expectedBlob) { throw "Raw extracted source mismatch: $sourceFile" }
+          }
+          $p14Header = Join-Path $sourceRoot 'p14/platform/dac-lifecycle/clock_sink.hpp'
+          $actualP14 = git hash-object --no-filters -- $p14Header
+          if ($LASTEXITCODE -ne 0 -or $actualP14 -ne '0cc9887b6325cf79b414d5ef026c4c20946bfbf8') { throw 'Raw extracted P14 mismatch' }
+          if (@(Get-ChildItem -LiteralPath "$sourceRoot/p14" -File -Recurse -Force).Count -ne 1) { throw 'Unexpected P14 source inventory' }
+          Write-Host 'PASS 77 raw cluster source identities and one pinned P14 blob'
+          cmake -S "$sourceRoot/cluster" -B "$buildRoot" -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCLUSTER_CLOCK_SINK_INCLUDE=$sourceRoot/p14/platform/dac-lifecycle"
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted source configure failed' }
+          cmake --build "$buildRoot" --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted source rebuild failed' }
+          $rebuilt = @(Get-ChildItem -LiteralPath "$buildRoot/Release" -Filter '*.exe' -File)
+          if ($rebuilt.Count -ne 23) { throw 'Extracted source executable count mismatch' }
+          ctest --test-dir "$buildRoot" -C Release -R '^(cluster_reaction_producer|cluster_desktop_waveout)$' --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { throw 'Rebuilt source contract/audio smoke failed' }
+          @($env:PR_HEAD_SHA,'77 raw cluster blobs; exact P14 header; clean extracted build 23 EXEs; producer/audio CTests PASS') | Set-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt'
           $audioReceipt = (& './extracted cluster/cluster_desktop_waveout_test.exe' | Out-String)
           if ($LASTEXITCODE -ne 0) { throw 'Extracted R1R4 modeled driver regression failed' }
           Write-Host $audioReceipt
@@ -249,6 +298,7 @@ jobs:
           name: cluster-native-windows
           path: |
             cluster-native-windows.zip
+            cluster-extracted-source-rebuild.txt
             cluster-native-windows.sha256
           if-no-files-found: error
   reaction-gallery-cross-platform:

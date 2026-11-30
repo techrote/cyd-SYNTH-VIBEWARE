@@ -16,11 +16,23 @@ jobs:
         profile: [cyd-coordinator, s3-worker, c3-worker, cyd-worker, cyd-field, cyd-dual, cyd-multi, cyd-multi-field, cyd-multi-field-bench, cyd-lan, s3-lan-worker, c3-lan-worker, cyd-ble-field, s3-ble-client, c3-ble-client, cyd-spatial, s3-spatial-worker, c3-spatial-worker, cyd-reaction, s3-reaction-worker, c3-reaction-worker, cyd-reaction-checkpoint, s3-reaction-checkpoint, c3-reaction-checkpoint, cyd-reaction-checkpoint-digital]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Verify exact candidate and immutable cluster subtree before staging
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD:cluster)" = 21f98c9b6290d989569e1a5f59d8622168d45d15
       - name: Stage reviewed P16 software sink for digital-only profile
         if: matrix.profile == 'cyd-reaction-checkpoint-digital'
         uses: actions/checkout@v4
         with:
           ref: d33fbb23e5297871c1e6a8a51c022a6ade453024
+          persist-credentials: false
           path: digital-platform-contract
       - name: Verify and stage immutable sink
         if: matrix.profile == 'cyd-reaction-checkpoint-digital'
@@ -45,6 +57,7 @@ jobs:
           src="cluster/firmware/.pio/build/$profile"
           mkdir -p evidence
           git rev-parse HEAD > evidence/source-commit.txt
+          git rev-parse HEAD:cluster > evidence/source-cluster-tree.txt
           git rev-parse HEAD^{tree} > evidence/source-tree.txt
           pio pkg list -d cluster/firmware -e "$profile" > evidence/packages.txt
           cp "$src/firmware.elf" "$src/firmware.bin" "$src/firmware.map" evidence/
