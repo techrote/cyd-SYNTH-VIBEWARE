@@ -133,6 +133,9 @@ jobs:
           screen_rc=0
           python3 "$p/audit_iram.py" p27-receipts/disassembly.txt | tee p27-receipts/iram-audit.txt || screen_rc=$?
           test "$helper_rc" = 0 && test "$screen_rc" = 0
+          # Separate successor: collect new bounded instruction-entry evidence from this same link.
+          # Keep the original placement/screen gate unchanged; decoder failure fails this campaign.
+          bash "$p/evidence/cache-edge-triage/capture_hook.sh" "$b/cyd_dma_p27.elf" p27-receipts
       - uses: actions/upload-artifact@v4
         if: always()
         with:
