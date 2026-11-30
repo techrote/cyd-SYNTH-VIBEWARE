@@ -1,0 +1,133 @@
+{
+  "head": "b56e6b320e34bfed6df4917c14b197fa6b8ba013",
+  "archive_sha256": "4227a62f01aed1299839449766530e51a1bc977c3397d2550e004b83bdf82f98",
+  "rows": [
+    {
+      "pc": "400842b9",
+      "function": "s_dac_default_intr_handler",
+      "instruction": "callx8 a9",
+      "disposition": "UNRESOLVED",
+      "classification": "runtime-or-unclassified",
+      "interior_branch_targets": [
+        "40084248"
+      ]
+    },
+    {
+      "pc": "400842e2",
+      "function": "s_dac_default_intr_handler",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "runtime-or-unclassified",
+      "interior_branch_targets": [
+        "40084248"
+      ]
+    },
+    {
+      "pc": "400844a2",
+      "function": "s_dac_load_data_into_buf",
+      "instruction": "call0 4000ce44 <__moddi3+0xf8>",
+      "disposition": "UNRESOLVED",
+      "classification": "decode-alignment-review",
+      "interior_branch_targets": [
+        "400844a0"
+      ]
+    },
+    {
+      "pc": "40085c6b",
+      "function": "prvCopyDataToQueue",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "adjacent-absolute-symbol-candidate",
+      "interior_branch_targets": [
+        "40085c64",
+        "40085cbc"
+      ],
+      "literal_pool": "4008048c",
+      "candidate_address": "4000c2c8",
+      "candidate_symbol": "memcpy"
+    },
+    {
+      "pc": "40085c8a",
+      "function": "prvCopyDataToQueue",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "adjacent-absolute-symbol-candidate",
+      "interior_branch_targets": [
+        "40085c64",
+        "40085cbc"
+      ],
+      "literal_pool": "4008048c",
+      "candidate_address": "4000c2c8",
+      "candidate_symbol": "memcpy"
+    },
+    {
+      "pc": "40085cea",
+      "function": "prvCopyDataFromQueue",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "adjacent-absolute-symbol-candidate",
+      "literal_pool": "4008048c",
+      "candidate_address": "4000c2c8",
+      "candidate_symbol": "memcpy"
+    },
+    {
+      "pc": "40086689",
+      "function": "xPortInIsrContext",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "adjacent-absolute-symbol-candidate",
+      "literal_pool": "400804d8",
+      "candidate_address": "4000bfdc",
+      "candidate_symbol": "_xtos_set_intlevel"
+    },
+    {
+      "pc": "4008675a",
+      "function": "xPortEnterCriticalTimeout",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "adjacent-absolute-symbol-candidate",
+      "interior_branch_targets": [
+        "400866cc",
+        "40086700",
+        "40086730"
+      ],
+      "literal_pool": "400804d8",
+      "candidate_address": "4000bfdc",
+      "candidate_symbol": "_xtos_set_intlevel"
+    },
+    {
+      "pc": "400867f9",
+      "function": "vPortExitCritical",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "adjacent-absolute-symbol-candidate",
+      "interior_branch_targets": [
+        "400867c9"
+      ],
+      "literal_pool": "400804d8",
+      "candidate_address": "4000bfdc",
+      "candidate_symbol": "_xtos_set_intlevel"
+    },
+    {
+      "pc": "4008b766",
+      "function": "ra_to_str",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "adjacent-absolute-symbol-candidate",
+      "literal_pool": "40080b28",
+      "candidate_address": "400566b4",
+      "candidate_symbol": "itoa"
+    },
+    {
+      "pc": "4008b78f",
+      "function": "__assert_func",
+      "instruction": "callx8 a8",
+      "disposition": "UNRESOLVED",
+      "classification": "adjacent-absolute-symbol-candidate",
+      "literal_pool": "40080484",
+      "candidate_address": "4000c44c",
+      "candidate_symbol": "memset"
+    }
+  ],
+  "cache_safety": "BLOCKED"
+}
