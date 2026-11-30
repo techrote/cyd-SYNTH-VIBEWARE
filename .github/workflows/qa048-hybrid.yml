@@ -1,11 +1,6 @@
 name: QA048 independent HYBRID R1R4
 on:
-  pull_request:
-    types: [synchronize]
-    paths:
-      - 'qualification/replay048.py'
-      - 'qualification/qa048_hybrid.cpp'
-      - '.github/workflows/qa048-hybrid.yml'
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read

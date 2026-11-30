@@ -1,0 +1,42 @@
+name: QA049 independent Grimoire corrective successor
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['qualification/replay049.py', 'qualification/qa049_grimoire.cpp', '.github/workflows/qa049-grimoire.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-grimoire:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a99c13ddd5861980a84ae1e27226758599e44c68
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc
+      - name: Resolve compiler
+        shell: msys2 {0}
+        run: |
+          printf 'QA049_CXX=%s\n' "$(cygpath -w "$(command -v g++)")" >> "$GITHUB_ENV"
+      - name: Independently exercise held-contact panic and clean extracted rebuild
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python qualification/replay049.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa049-grimoire-disposition
+          path: qa049-grimoire.json
+          if-no-files-found: warn

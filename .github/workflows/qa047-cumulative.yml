@@ -1,10 +1,6 @@
 name: QA047 independent corrective cumulative gates
 on:
-  pull_request:
-    types: [synchronize]
-    paths:
-      - 'qualification/replay047.py'
-      - '.github/workflows/qa047-cumulative.yml'
+  workflow_dispatch:
 permissions:
   contents: read
   actions: read
