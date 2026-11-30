@@ -1,0 +1,141 @@
+name: PLATFORM P27 dedicated DAC DMA compile-only qualification
+on:
+  pull_request:
+    paths:
+      - 'platform/dac-dma-p27/**'
+      - '.github/workflows/platform-dac-dma-p27.yml'
+permissions:
+  contents: read
+jobs:
+  sdk-link:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container: espressif/idf:v5.4.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 68e0d8606dd20099e1e4d3fef950182ae60f1b9d
+          path: consumer
+          persist-credentials: false
+      - name: Pinned SDK and consumer, real ESP32 link (no firmware artifact)
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=platform/dac-dma-p27
+          c="$PWD/consumer/instruments/fm1-ports/grimoire"
+          b="$PWD/p27-build"
+          mkdir -p p27-receipts
+          git config --global --add safe.directory "$IDF_PATH"
+          git config --global --add safe.directory "$PWD"
+          git config --global --add safe.directory "$PWD/consumer"
+          test "$(git -C "$IDF_PATH" rev-parse HEAD)" = f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0
+          test "$(git hash-object "$IDF_PATH/components/esp_driver_dac/dac_continuous.c")" = b3f8f9c25e01c374879dd5b3479e8d64b5327dc8
+          test "$(git hash-object "$IDF_PATH/components/esp_driver_dac/include/driver/dac_continuous.h")" = ad7668309f89f55ff32d2dacbf67889131f6957d
+          test "$(git -C consumer rev-parse HEAD)" = 68e0d8606dd20099e1e4d3fef950182ae60f1b9d
+          test "$(git hash-object "$c/core.hpp")" = 795adf3691a93badda0371e4c4f7b07d64b5ef7f
+          test "$(git hash-object "$c/panel.hpp")" = 0c36fdd78f9c857e3c0d02e782d099dc42f6bc78
+          test "$(git hash-object "$c/strip.hpp")" = 504f71f4948ad62c320e171ee5952f560224bb0a
+          test "$(git hash-object "$c/touch.hpp")" = b4cecd86d4691b0a9fe8c785e011b5033e0cf001
+          git rev-parse HEAD HEAD^{tree} > p27-receipts/platform.txt
+          git -C consumer rev-parse HEAD HEAD^{tree} > p27-receipts/consumer.txt
+          git -C "$IDF_PATH" rev-parse HEAD > p27-receipts/sdk.txt
+          # Build-local SDK overlay only: pin the original and modified fragment.
+          # R6 linked the public API in IRAM but not its static refill helper.
+          lf="$IDF_PATH/components/esp_driver_dac/linker.lf"
+          test "$(git hash-object "$lf")" = c58fa57831d5bb69bf4eb800aea6226eeb692c8f
+          sed -i '/^        dac_continuous: dac_continuous_write_asynchronously (noflash)$/a\        dac_continuous: s_dac_load_data_into_buf (noflash)' "$lf"
+          test "$(git hash-object "$lf")" = 6031cc7419d2b4a872fd1893f4f2c0bdae8c3b78
+          printf '%s\n' 'upstream linker blob c58fa57831d5bb69bf4eb800aea6226eeb692c8f' 'build-local linker blob 6031cc7419d2b4a872fd1893f4f2c0bdae8c3b78' > p27-receipts/sdk-linker-overlay.txt
+          git -C "$IDF_PATH" diff -- components/esp_driver_dac/linker.lf > p27-receipts/sdk-linker-overlay.diff
+          test -s p27-receipts/sdk-linker-overlay.diff
+          # Build-local one-shot startup overlay against Apache-2.0 pinned SDK.
+          # Reject preexisting transactions instead of spinning indefinitely.
+          driver="$IDF_PATH/components/esp_driver_dac/dac_continuous.c"
+          python3 "$p/patch_start.py" "$driver" | tee p27-receipts/sdk-start-witness.txt
+          # Roll back the registered CH1 channel if handle allocation fails.
+          python3 "$p/patch_alloc.py" "$driver" "$IDF_PATH" | tee p27-receipts/sdk-alloc-witness.txt
+          # Preserve the previous overlays; initialize the admitted exact DMA ring to midpoint.
+          python3 "$p/patch_neutral.py" "$driver" "$IDF_PATH" | tee p27-receipts/sdk-neutral-witness.txt
+          git -C "$IDF_PATH" diff -- components/esp_driver_dac/dac_continuous.c > p27-receipts/sdk-start-overlay.diff
+          test -s p27-receipts/sdk-start-overlay.diff
+          bash "$p/reproduce.sh" "$c" | tee p27-receipts/native.log
+          g++ -DESP_PLATFORM -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$p" -I "$p/mock" -I "$c" "$p/target_link_test.cpp" -o /tmp/p27-target-link
+          /tmp/p27-target-link | tee p27-receipts/target-link-model.log
+          for mode in denied denied-mute invalid panic; do
+            /tmp/p27-target-link "$mode" | tee -a p27-receipts/target-link-model.log
+          done
+          g++ -DESP_PLATFORM -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -I "$p" -I "$p/mock" -I "$c" "$p/acquisition_loss_test.cpp" -o /tmp/p27-acquisition-loss
+          for mode in running queued denied; do
+            /tmp/p27-acquisition-loss "$mode" | tee -a p27-receipts/target-link-model.log
+          done
+          mkdir -p "$p/target/main/consumer"
+          for header in core panel strip touch; do
+            cp "$c/$header.hpp" "$p/target/main/consumer/$header.hpp"
+            cmp "$c/$header.hpp" "$p/target/main/consumer/$header.hpp"
+          done
+          # Execute the pinned assertion wrapper against a nonreturning host sink.
+          # Both modes must retain evaluation and fail on the same false condition.
+          assert_header="$IDF_PATH/components/newlib/platform_include/assert.h"
+          test "$(git hash-object "$assert_header")" = 1834290fc64d843b408f4bf247ade13a99fc0e63
+          test "$(git hash-object "$IDF_PATH/components/newlib/assert.c")" = 633b19af918e8eacd6fe02a4f1cf0434b64a7e55
+          witness=$(mktemp -d)
+          cp "$assert_header" "$witness/assert.h"
+          for silent in 0 1; do
+            printf '#define CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT %s\n' "$silent" > "$witness/sdkconfig.h"
+            gcc -std=c11 -Wall -Wextra -Werror -O2 -I "$witness" "$p/assert_contract.c" -o "$witness/test"
+            "$witness/test"
+            rc=0
+            "$witness/test" fail || rc=$?
+            test "$rc" = 86
+            printf 'mode=%s normal=0 failure=%s PASS\n' "$silent" "$rc" | tee -a p27-receipts/assert-contract.txt
+          done
+          if gcc -DNDEBUG -I "$witness" "$p/assert_contract.c" -o "$witness/disabled" 2>"$witness/negative.log"; then
+            echo 'FAIL: disabled assertions accepted' >&2
+            exit 1
+          fi
+          grep -F 'Assertions must not be disabled' "$witness/negative.log" >> p27-receipts/assert-contract.txt
+          rm -rf "$witness"
+          # SDK export script is not guaranteed nounset-clean.
+          set +u
+          . "$IDF_PATH/export.sh"
+          set -u
+          idf.py --version >> p27-receipts/sdk.txt
+          idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 build 2>&1 | tee p27-receipts/build.log
+          cp "$b/cyd_dma_p27.map" p27-receipts/
+          cp "$p/target/sdkconfig" p27-receipts/
+          sha256sum "$b/cyd_dma_p27.elf" > p27-receipts/elf.sha256
+          xtensa-esp32-elf-nm -S "$b/cyd_dma_p27.elf" > p27-receipts/symbols.txt
+          for symbol in cyd_dma_worker_start cyd_dma_worker_stop cyd_dma_stage_block cyd_dma_stage_touch cyd_dma_stage_rows cyd_dma_stage_mute cyd_dma_stage_capture cyd_dma_stage_intent cyd_dma_stage_rearm cyd_dma_stage_lease_poll dac_continuous_new_channels dac_continuous_start_async_writing dac_continuous_write_asynchronously dac_continuous_disable; do
+            grep -E "[[:space:]]$symbol$" p27-receipts/symbols.txt
+          done
+          xtensa-esp32-elf-objdump -d "$b/cyd_dma_p27.elf" > p27-receipts/disassembly.txt
+          idf.py -C "$p/target" -B "$b" -D IDF_TARGET=esp32 size | tee p27-receipts/size.txt
+          for option in DAC_ISR_IRAM_SAFE DAC_CTRL_FUNC_IN_IRAM COMPILER_OPTIMIZATION_CHECKS_SILENT COMPILER_OPTIMIZATION_ASSERTIONS_SILENT; do
+            grep -Fx "CONFIG_${option}=y" p27-receipts/sdkconfig
+          done
+          grep -Fx 'CONFIG_COMPILER_OPTIMIZATION_ASSERTION_LEVEL=1' p27-receipts/sdkconfig
+          if grep -Fx 'CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y' p27-receipts/sdkconfig; then exit 1; fi
+          grep -E '[[:space:]]__assert_func$' p27-receipts/symbols.txt
+          # Preserve both the focused operational-path placement check and
+          # the original conservative screen, including its negative evidence.
+          helper_rc=0
+          if test "$(grep -c -E '[[:space:]]s_dac_load_data_into_buf$' p27-receipts/symbols.txt)" = 1 &&
+             grep -E '^400[89][[:xdigit:]]{4}[[:space:]]+[[:xdigit:]]+[[:space:]]+[tT][[:space:]]+s_dac_load_data_into_buf$' p27-receipts/symbols.txt | tee p27-receipts/refill-helper-placement.txt; then
+            echo 'PASS: linked refill helper in IRAM (placement only)' | tee -a p27-receipts/refill-helper-placement.txt
+          else
+            helper_rc=1
+            echo 'FAIL: missing, ambiguous or non-IRAM refill helper' | tee -a p27-receipts/refill-helper-placement.txt
+          fi
+          screen_rc=0
+          python3 "$p/audit_iram.py" p27-receipts/disassembly.txt | tee p27-receipts/iram-audit.txt || screen_rc=$?
+          test "$helper_rc" = 0 && test "$screen_rc" = 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p27-sdk-link-receipts-no-firmware
+          path: p27-receipts/
+          if-no-files-found: warn
