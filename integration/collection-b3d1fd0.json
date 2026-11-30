@@ -1,0 +1,15 @@
+{
+  "head": "b3d1fd0a223f7aa7168939f660f2f40dd7ba8955",
+  "tree": "1968abe9d549fda37ef49de588ffdeb5dd114f7f",
+  "apps": [
+    {"name":"PHASESPACE","run":46197702618,"artifact":15283979417,"sha256":"8c64d4b9cccaeac68231eb60376a7a1f4bd9a549877689cfe8a95ec03537ff89","zip":"phasespace-windows.zip","zip_sha_file":"phasespace-windows.sha256","manifest":"SHA256SUMS.txt","exe":"phasespace.exe"},
+    {"name":"Xenoresonator","run":46197702587,"artifact":15283429727,"sha256":"21218af60c5ffb111a8377b9e28de27d45ae0d5e294924ae351cc53aeb9c2d46","zip":"Xenoresonator.zip","zip_sha_file":"Xenoresonator.sha256","manifest":"SHA256SUMS.txt","exe":"Xenoresonator.exe"},
+    {"name":"CHRONOGRID","run":46197702601,"artifact":15283329938,"sha256":"ed8020709ea0001ef7b1318c8c8b75298129515e7604a616dbbe2234872ee29e","zip":"chronogrid-windows.zip","zip_sha_file":"chronogrid-windows.sha256","manifest":"manifest.sha256","single":true,"exe":"chronogrid.exe"},
+    {"name":"Chronomorph","run":46197702578,"artifact":15284302985,"sha256":"b43974fe8cfffd6690b98609088b9bb094527b315e98007c8b5f5b0d98ab155b","zip":"Chronomorph.zip","manifest":"SHA256SUMS.txt","exe":"Chronomorph.exe"},
+    {"name":"XENOBIO","run":46197702640,"artifact":15283954328,"sha256":"7ddea1bc70d58f6d7940f83693fcd3d7d9f415512a50225a6ee124780d7ac8f7","zip":"Xenobio-Windows.zip","zip_sha_file":"Xenobio-Windows.sha256","manifest":"manifest.sha256","single":true,"exe":"Xenobio.exe"},
+    {"name":"Ecophon","run":46197702609,"artifact":15284278383,"sha256":"55473bfa9f39d70f57882622b080e59e238582c80b8f2935e5a86646a66f40e5","zip":"Ecophon.zip","manifest":"SHA256SUMS.txt","exe":"Ecophon.exe"},
+    {"name":"PHOSPHOR","run":46197702576,"artifact":15283728856,"sha256":"08d90310368cfe1ac8f1f87c0fd94b9253a87b06841afa70014c2a4fa882359b","zip":"PHOSPHOR Windows.zip","manifest":"SHA256SUMS.txt","dot":true,"exe":"PHOSPHOR.exe","target_audio":"digital-only"},
+    {"name":"Grimoire","run":46197702634,"artifact":15284183437,"sha256":"cbc60dafbac4dca53cc371fbc1ca79285436fff4b3594850d15f71b40806af3b","zip":"Grimoire-Windows.zip","zip_sha_file":"Grimoire-Windows.sha256","manifest":"SHA256SUMS.txt","exe":"Grimoire.exe","target_audio":"digital-only"}
+  ],
+  "board": {"run":46197702602,"artifact":15284626319,"sha256":"bb3eb03f23ff6582fb8db45d6f0ac8d44d06b9cc48a72b68d4fd96282f38880e","profiles":["cyd-phasespace","cyd-chronogrid","cyd-port-xeno","cyd-port-chrono","cyd-xenobio","cyd-port-ecophon","cyd-port-ecophon-timer","cyd-phosphor-frontpanel","cyd-grimoire-frontpanel"]}
+}
