@@ -36,6 +36,13 @@ jobs:
           ./desktop-audio-san
           clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined target_gate_test.cpp -o gate-san
           ./gate-san
+          mkdir -p winmm-fixture
+          sed -n '/^static void audio(){/,/^static void send(){/{ /^static void send(){/d; p; }' windows.cpp > winmm-fixture/selected.inc
+          test -s winmm-fixture/selected.inc
+          for cc in g++ clang++; do
+            "$cc" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -Iwinmm-fixture winmm_teardown_test.cpp -o winmm-fixture/test
+            for scenario in {0..6}; do ASAN_OPTIONS=detect_stack_use_after_return=1 winmm-fixture/test "$scenario"; done
+          done
           diff -qr media san
           sha256sum media/* > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
@@ -62,7 +69,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $repoRoot = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
-          $nativePaths = @('instruments/fm1-ports/chronomorph/core.hpp', 'instruments/fm1-ports/chronomorph/replay.cpp', 'instruments/fm1-ports/chronomorph/runtime.hpp', 'instruments/fm1-ports/chronomorph/runtime_test.cpp', 'instruments/fm1-ports/chronomorph/target_gate.hpp', 'instruments/fm1-ports/chronomorph/target_gate_test.cpp', 'instruments/fm1-ports/chronomorph/windows.cpp', 'instruments/fm1-ports/chronomorph/desktop_audio.hpp', 'instruments/fm1-ports/chronomorph/desktop_audio_test.cpp')
+          $nativePaths = @('instruments/fm1-ports/chronomorph/core.hpp', 'instruments/fm1-ports/chronomorph/replay.cpp', 'instruments/fm1-ports/chronomorph/runtime.hpp', 'instruments/fm1-ports/chronomorph/runtime_test.cpp', 'instruments/fm1-ports/chronomorph/target_gate.hpp', 'instruments/fm1-ports/chronomorph/target_gate_test.cpp', 'instruments/fm1-ports/chronomorph/windows.cpp', 'instruments/fm1-ports/chronomorph/desktop_audio.hpp', 'instruments/fm1-ports/chronomorph/desktop_audio_test.cpp', 'instruments/fm1-ports/chronomorph/winmm_teardown_test.cpp')
           $head = git -C $repoRoot rev-parse HEAD
           if ($LASTEXITCODE -ne 0 -or $head -ne "${{ github.event.pull_request.head.sha }}") { throw 'Wrong source head before raw restoration' }
           foreach ($p in $nativePaths) {
@@ -97,7 +104,7 @@ jobs:
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread desktop_audio_test.cpp -o "owner package/desktop-audio-test.exe" -static
           "owner package/desktop-audio-test.exe"
           g++ -std=c++17 -O2 -Wall -Wextra -Werror target_gate_test.cpp -o "owner package/gate-test.exe" -static
-          cp desktop_audio.hpp desktop_audio_test.cpp core.hpp runtime.hpp runtime_test.cpp target_gate.hpp target_gate_test.cpp replay.cpp windows.cpp README.md "owner package/"
+          cp winmm_teardown_test.cpp desktop_audio.hpp desktop_audio_test.cpp core.hpp runtime.hpp runtime_test.cpp target_gate.hpp target_gate_test.cpp replay.cpp windows.cpp README.md "owner package/"
           g++ --version > "owner package/TOOLCHAIN.txt"
           "owner package/replay.exe" "owner package/media"
           "owner package/runtime-test.exe"
@@ -110,7 +117,7 @@ jobs:
           # Recheck actual extracted source bytes; no newline normalization is accepted.
           $repoRoot = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
-          $nativePaths = @('instruments/fm1-ports/chronomorph/core.hpp', 'instruments/fm1-ports/chronomorph/replay.cpp', 'instruments/fm1-ports/chronomorph/runtime.hpp', 'instruments/fm1-ports/chronomorph/runtime_test.cpp', 'instruments/fm1-ports/chronomorph/target_gate.hpp', 'instruments/fm1-ports/chronomorph/target_gate_test.cpp', 'instruments/fm1-ports/chronomorph/windows.cpp', 'instruments/fm1-ports/chronomorph/desktop_audio.hpp', 'instruments/fm1-ports/chronomorph/desktop_audio_test.cpp')
+          $nativePaths = @('instruments/fm1-ports/chronomorph/core.hpp', 'instruments/fm1-ports/chronomorph/replay.cpp', 'instruments/fm1-ports/chronomorph/runtime.hpp', 'instruments/fm1-ports/chronomorph/runtime_test.cpp', 'instruments/fm1-ports/chronomorph/target_gate.hpp', 'instruments/fm1-ports/chronomorph/target_gate_test.cpp', 'instruments/fm1-ports/chronomorph/windows.cpp', 'instruments/fm1-ports/chronomorph/desktop_audio.hpp', 'instruments/fm1-ports/chronomorph/desktop_audio_test.cpp', 'instruments/fm1-ports/chronomorph/winmm_teardown_test.cpp')
           $sourceRoot = 'extracted audition'
           foreach ($p in $nativePaths) {
             $expected = git -C $repoRoot rev-parse "HEAD:$p"
@@ -119,7 +126,7 @@ jobs:
             $actual = git hash-object --no-filters -- (Join-Path $sourceRoot $rel)
             if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Extracted native source mismatch: $p" }
           }
-          Write-Host 'PASS 9 exact extracted native source identities'
+          Write-Host 'PASS 10 exact extracted native source identities'
           # Verify every packaged payload before executing extracted binaries.
           $root = (Resolve-Path "extracted audition").Path
           $manifest = Join-Path $root "SHA256SUMS.txt"
@@ -167,6 +174,19 @@ jobs:
           & "./extracted audition/Chronomorph.exe" --smoke
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-FileHash Chronomorph.zip
+      - name: Execute modeled teardown from extracted production source
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d -t 'chronomorph teardown.XXXXXX')
+          trap 'rm -rf "$scratch"' EXIT
+          cp "extracted audition/windows.cpp" "extracted audition/winmm_teardown_test.cpp" "$scratch/"
+          cd "$scratch"
+          mkdir -p winmm-fixture
+          sed -n '/^static void audio(){/,/^static void send(){/{ /^static void send(){/d; p; }' windows.cpp > winmm-fixture/selected.inc
+          test -s winmm-fixture/selected.inc
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Iwinmm-fixture winmm_teardown_test.cpp -o winmm-fixture/test.exe -static
+          for scenario in {0..6}; do winmm-fixture/test.exe "$scenario"; done
       - uses: actions/upload-artifact@v4
         with:
           name: chronomorph-windows

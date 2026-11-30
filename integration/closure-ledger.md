@@ -132,3 +132,34 @@ QA: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7258480
 - Independent QA040 [46292017269](https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46292017269): nine-target job 141437511258 SUCCESS, Windows seven job 141437511063 FAILURE; XENOBIO harness path issue reported by PORT, QA owns correction. No combined acceptance. [QA handoff](https://github.com/techrote/cyd-SYNTH-VIBEWARE/pull/17#issuecomment-7260009430), [PORT exact nine-blob fixture](https://github.com/techrote/cyd-SYNTH-VIBEWARE/pull/17#issuecomment-7260408139).
 - Repair only Chronomorph Windows prebuild restore: reuse proven Ecophon Python binary Git blob path, setup Python before restore, enforce exact PR head and check raw Git hashes after writing all nine sources. Existing post-extraction identity, checksum, media, graphical, native and target gates unchanged. Local Git 2.47.3 fixture: nine CRLF negatives, nine binary restoration and nine extraction identities PASS; missing blob and tampered extraction rejected. Seven historical packaged source files plus two synthetic fixtures; PORT separately exercised all nine exact corrective pins. Neither fixture establishes hosted Windows success or precise root cause.
 - Next: actual corrective Windows CI and archive, QA independently fixes its own XENOBIO harness and qualifies exact successor; no merge, release or physical clearance.
+
+
+## Checkpoint 046 — independently admitted desktop teardown batch (30 Nov 2026)
+
+Frozen predecessor a946043ea23058d2b0e76a101eb8d4432662b6d7 / 4029c8a6a4dc31221e18cabefaaaa9dbaf9db70f; main bf08fb5a38a7fa692026af3bfb08943fb72506ef. QA042 private audition acceptance preserved for predecessor only; no public distribution or promotion. QA046 formally admits all six scoped desktop inputs: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7264857425 ; catalogue https://github.com/techrote/cyd-SYNTH-VIBEWARE/blob/ad17d860f7f74447aa2613ab1fe88f99e968df95/catalogue/qa046-corrective.md .
+
+| Source | Exact admitted SHA | Author run (success) | Adoption |
+|---|---|---|---|
+| #11 | 256b3b149140935cd0e3e56d73a45bb975abbfbc | 46313272106 | Windows adapter only |
+| #18 | 7310e48a52016a761d40782eddc01da3f97ad2db | 46313281898 | Windows adapter only |
+| #20 | d60ba81eaa7a9f0d59383bb108784d7d534ce41a | 46307976788 | Windows adapter only |
+| #35 | 4f01bf0c078c0471d3ed49b472b9ef68729ea4fb | 46312039685 | Windows adapter + fixture |
+| #37 | c4237488f6c1dcc99914e8bbf327b7079053ff0b | 46316883022 | Windows adapter + fixture |
+| #38 | db73c712e2d7e09ef6d833a889c39162058647f5 | 46322547401 | Windows adapter + fixture |
+
+All six live heads match admitted pins; actual six author workflow conclusions success. Applied each exact corrective commit Windows diff to frozen source in memory: 6/6 unique hunk matches and complete result byte-text equality to donor. All three reconciled workflow target suffixes identical to predecessor; removed lines limited to expanded source inventories, manifest and copy commands, count messages. Three previously tested provisional workflows incorporate modeled teardown fixtures in Linux and extracted Windows replay, preserving raw identity/media/package controls. No runtime target, DSP, board registry, other instrument or QA-owned files adopted. Exact objects:
+
+- `instruments/phasespace/windows.cpp` `3433a621bd8c35cead3bc41e9f27321e30a1bcb5`
+- `instruments/chronogrid/windows.cpp` `57b2a4fd934f2678b1b8457a710efdd5b402b3f9`
+- `instruments/xenobio/windows.cpp` `03773dec80cc9278e1599e8ef8e0088c8323a93c`
+- `instruments/fm1-ports/xenoresonator/windows.cpp` `b266d346c89be33d3ac81237e12bbe803dbced31`
+- `instruments/fm1-ports/chronomorph/windows.cpp` `9619405d0f3789afc7d39b33c687aafc6fe00ab4`
+- `instruments/fm1-ports/ecophon/windows.cpp` `88c8e83250290ad78d23c12c228c8ca0a8164857`
+- `instruments/fm1-ports/xenoresonator/winmm_teardown_test.cpp` `dee444d42526d73f344dccb35fbb2f703d6ca58a`
+- `instruments/fm1-ports/chronomorph/winmm_teardown_test.cpp` `07c32612c769d3b98a0bd087dfac69adc972731e`
+- `instruments/fm1-ports/ecophon/winmm_teardown_test.cpp` `d31b194b2f09ac054f92392d51ee5d98d100c3c4`
+- `.github/workflows/port-xenoresonator.yml` `bafc3608a3d2a92146616a964796066d28825bc5`
+- `.github/workflows/port-chronomorph.yml` `aaf4013a1b67410513a98b92510dcd94f43af512`
+- `.github/workflows/port-ecophon.yml` `2c462206ef4e4cb1a73f0d6bd41a750c0a50dbb5`
+
+Remaining gates: fresh exact cumulative author CI, eight fresh Windows artifacts and nine-profile build, clean extraction/rebuild, independent integrated Windows/target qualification and catalogue disposition, exact owner authorization, guarded promotion. Standalone package gaps are not waived; retain cumulative packaging. Modeled faults are not endpoint or physical audio tests. Physical/output isolation/release HOLD. Keep successor, HYBRID, TTS and platform separate. Rollback: retain predecessor and use normal reviewed revert, never force-push main. No merge authorization.

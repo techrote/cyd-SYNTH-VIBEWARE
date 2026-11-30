@@ -22,12 +22,14 @@ static void generate(Runtime& rt,int16_t* pcm){
     if(changed&&rt.engine.muted&&!sound)stopped=true;
 }
 static void audio(){
+    static std::atomic<bool> reserved{false};
+    if(reserved.exchange(true,std::memory_order_acq_rel)){failed=true;return;}
     Runtime rt;views.publish(rt.engine);
     WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=1;fmt.nSamplesPerSec=rate;
     fmt.wBitsPerSample=16;fmt.nBlockAlign=2;fmt.nAvgBytesPerSec=rate*2;
     HWAVEOUT dev=nullptr;
     if(waveOutOpen(&dev,WAVE_MAPPER,&fmt,0,0,CALLBACK_NULL)!=MMSYSERR_NOERROR){failed=true;return;}
-    int16_t pcm[3][128]{};WAVEHDR hdr[3]{};unsigned prepared=0;
+    static int16_t pcm[3][128]{};static WAVEHDR hdr[3]{};unsigned prepared=0;
     for(unsigned i=0;i<3;++i){
         hdr[i].lpData=reinterpret_cast<LPSTR>(pcm[i]);hdr[i].dwBufferLength=sizeof(pcm[i]);
         if(waveOutPrepareHeader(dev,&hdr[i],sizeof(hdr[i]))!=MMSYSERR_NOERROR){failed=true;break;}

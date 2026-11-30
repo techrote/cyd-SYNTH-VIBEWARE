@@ -25,6 +25,11 @@ jobs:
           ./desktop-audio-test
           clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all desktop_audio_test.cpp -o desktop-audio-san
           ./desktop-audio-san
+          awk '/^static void audio\(\)\{/ {p=1} /^static void send\(\)\{/ {p=0} p' windows.cpp > selected.inc
+          for cc in g++ clang++; do
+            "$cc" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -no-pie winmm_teardown_test.cpp -o teardown-test
+            for i in 0 1 2 3 4 5 6; do ASAN_OPTIONS=detect_stack_use_after_return=1:halt_on_error=1 ./teardown-test "$i"; done
+          done
           sha256sum media/*
       - uses: actions/upload-artifact@v4
         with:
@@ -45,7 +50,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $repoRoot = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
-          $nativePaths = @('instruments/fm1-ports/xenoresonator/core.hpp', 'instruments/fm1-ports/xenoresonator/exchange.hpp', 'instruments/fm1-ports/xenoresonator/replay.cpp', 'instruments/fm1-ports/xenoresonator/windows.cpp', 'instruments/fm1-ports/xenoresonator/desktop_audio.hpp', 'instruments/fm1-ports/xenoresonator/desktop_audio_test.cpp')
+          $nativePaths = @('instruments/fm1-ports/xenoresonator/core.hpp', 'instruments/fm1-ports/xenoresonator/exchange.hpp', 'instruments/fm1-ports/xenoresonator/replay.cpp', 'instruments/fm1-ports/xenoresonator/windows.cpp', 'instruments/fm1-ports/xenoresonator/desktop_audio.hpp', 'instruments/fm1-ports/xenoresonator/desktop_audio_test.cpp', 'instruments/fm1-ports/xenoresonator/winmm_teardown_test.cpp')
           git -C $repoRoot -c core.autocrlf=false -c core.eol=lf checkout-index --force -- $nativePaths
           if ($LASTEXITCODE -ne 0) { throw 'Raw native source checkout failed' }
           foreach ($p in $nativePaths) {
@@ -77,9 +82,9 @@ jobs:
           g++ -std=c++17 -O2 desktop_audio_test.cpp -o "owner package/desktop-audio-test.exe" -static
           "owner package/desktop-audio-test.exe"
           cp README.md "owner package/"
-          cp desktop_audio.hpp desktop_audio_test.cpp core.hpp exchange.hpp replay.cpp windows.cpp "owner package/"
+          cp desktop_audio.hpp desktop_audio_test.cpp core.hpp exchange.hpp replay.cpp windows.cpp winmm_teardown_test.cpp "owner package/"
           "owner package/replay.exe" "owner package/media"
-          (cd "owner package" && sha256sum *.exe media/* README.md core.hpp exchange.hpp replay.cpp windows.cpp desktop_audio.hpp desktop_audio_test.cpp source-commit.txt source-tree.txt > SHA256SUMS.txt)
+          (cd "owner package" && sha256sum *.exe media/* README.md core.hpp exchange.hpp replay.cpp windows.cpp desktop_audio.hpp desktop_audio_test.cpp winmm_teardown_test.cpp source-commit.txt source-tree.txt > SHA256SUMS.txt)
       - shell: pwsh
         run: |
           Compress-Archive -Path "owner package/*" -DestinationPath Xenoresonator.zip
@@ -87,7 +92,7 @@ jobs:
           # Recheck actual extracted source bytes; no newline normalization is accepted.
           $repoRoot = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
-          $nativePaths = @('instruments/fm1-ports/xenoresonator/core.hpp', 'instruments/fm1-ports/xenoresonator/exchange.hpp', 'instruments/fm1-ports/xenoresonator/replay.cpp', 'instruments/fm1-ports/xenoresonator/windows.cpp', 'instruments/fm1-ports/xenoresonator/desktop_audio.hpp', 'instruments/fm1-ports/xenoresonator/desktop_audio_test.cpp')
+          $nativePaths = @('instruments/fm1-ports/xenoresonator/core.hpp', 'instruments/fm1-ports/xenoresonator/exchange.hpp', 'instruments/fm1-ports/xenoresonator/replay.cpp', 'instruments/fm1-ports/xenoresonator/windows.cpp', 'instruments/fm1-ports/xenoresonator/desktop_audio.hpp', 'instruments/fm1-ports/xenoresonator/desktop_audio_test.cpp', 'instruments/fm1-ports/xenoresonator/winmm_teardown_test.cpp')
           $sourceRoot = 'extracted audition'
           foreach ($p in $nativePaths) {
             $expected = git -C $repoRoot rev-parse "HEAD:$p"
@@ -96,7 +101,7 @@ jobs:
             $actual = git hash-object --no-filters -- (Join-Path $sourceRoot $rel)
             if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Extracted native source mismatch: $p" }
           }
-          Write-Host 'PASS 6 exact extracted native source identities'
+          Write-Host 'PASS 7 exact extracted native source identities'
           python ../../../integration/package_gate.py selftest
           if ($LASTEXITCODE -ne 0) {throw 'Package gate selftest failed'}
           python ../../../integration/package_gate.py verify "extracted audition"
@@ -117,6 +122,24 @@ jobs:
       - shell: msys2 {0}
         run: |
           cd 'extracted audition'
+          sha256sum -c SHA256SUMS.txt
+      - name: Replay modeled teardown from exact extracted package sources
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          work="$scratch/teardown replay"
+          mkdir -p "$work"
+          cp "extracted audition/windows.cpp" "extracted audition/winmm_teardown_test.cpp" "$work/"
+          (
+            cd "$work"
+            awk '/^static void audio\(\)\{/ {p=1} /^static void send\(\)\{/ {p=0} p' windows.cpp > selected.inc
+            test -s selected.inc
+            g++ -std=c++17 -O2 -Wall -Wextra -Werror winmm_teardown_test.cpp -o teardown-test.exe -static
+            for i in 0 1 2 3 4 5 6; do ./teardown-test.exe "$i"; done
+          )
+          cd "extracted audition"
           sha256sum -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
