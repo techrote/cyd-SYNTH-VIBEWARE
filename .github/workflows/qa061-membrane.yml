@@ -1,0 +1,113 @@
+name: QA061 independent cumulative MEMBRANE Windows admission
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['.github/workflows/qa061-membrane.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-membrane:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b9f86bd0d0a1b456bffebd0afb88fb6a0f66da39
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: membrane-windows-owner-candidate
+          run-id: 46450873415
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: qa061-input
+      - name: Verify immutable package, exact source and complete manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $head = 'b9f86bd0d0a1b456bffebd0afb88fb6a0f66da39'
+          $tree = '46d33a64ab23467ed3530ebfc69b3885775494d7'
+          if ((git rev-parse HEAD) -cne $head -or (git rev-parse 'HEAD^{tree}') -cne $tree) { throw 'Wrong candidate' }
+          function Hash($p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() }
+          $zip = (Resolve-Path 'qa061-input/MEMBRANE Windows.zip').Path
+          if ((Hash $zip) -cne '4c874e8ed79135f3b0d8e94bd83e99e71900d52f61ca3053ec64578a3bdf9ffc') { throw 'Wrong package' }
+          $pkg = Join-Path $PWD 'QA061 consumer extracted'
+          $src = Join-Path $PWD 'QA061 clean source'
+          $evidence = Join-Path $PWD 'qa061-evidence'
+          foreach ($p in @($pkg,$src,$evidence)) { if (Test-Path $p) { throw 'Non-fresh path' } }
+          New-Item -ItemType Directory $src,$evidence | Out-Null
+          Expand-Archive -LiteralPath $zip -DestinationPath $pkg
+          $receipt = @(Get-Content "$pkg/SOURCE.txt")
+          if ($receipt.Count -ne 2 -or $receipt[0] -cne $head -or $receipt[1] -cne $tree) { throw 'Source receipt' }
+          $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+          foreach ($line in Get-Content "$pkg/SHA256SUMS.txt") {
+            if ($line -notmatch '^([a-f0-9]{64}) \*\./(.+)$') { throw 'Manifest syntax' }
+            $expected = $Matches[1]; $name = $Matches[2]
+            if ($name -match '(^/|:|\\|(^|/)\.\.(/|$))' -or -not $seen.Add($name)) { throw 'Manifest path' }
+            if ((Hash (Join-Path $pkg $name)) -cne $expected) { throw "Bad payload $name" }
+          }
+          $files = @(Get-ChildItem -LiteralPath $pkg -File -Recurse -Force | ForEach-Object { [IO.Path]::GetRelativePath($pkg,$_.FullName).Replace('\','/') } | Where-Object { $_ -cne 'SHA256SUMS.txt' })
+          if ($seen.Count -ne 47 -or $files.Count -ne 47 -or @($files | Where-Object { -not $seen.Contains($_) }).Count) { throw 'Manifest coverage' }
+          $entries = @(git ls-tree -r HEAD -- instruments/membrane)
+          if ($entries.Count -ne 12) { throw 'Raw source count' }
+          foreach ($line in $entries) {
+            if ($line -notmatch '^100(?:644|755) blob ([0-9a-f]{40})\tinstruments/membrane/(.+)$') { throw 'Invalid tree' }
+            $expected = $Matches[1]; $name = $Matches[2]
+            $file = Join-Path $pkg $name
+            if ((git hash-object --no-filters -- $file) -cne $expected) { throw "Blob mismatch $name" }
+            $dest = Join-Path $src $name
+            New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+            Copy-Item -LiteralPath $file -Destination $dest
+            if ((git hash-object --no-filters -- $dest) -cne $expected) { throw "Clean copy mismatch $name" }
+          }
+          @($head,$tree,'artifact 15394805227','47 payloads and 12 raw source blobs PASS') | Set-Content "$evidence/source.txt"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 diffutils
+      - name: Independent extracted-source rebuild and exact native media
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          pkg="$PWD/QA061 consumer extracted"
+          evidence="$PWD/qa061-evidence"
+          cd "$PWD/QA061 clean source"
+          mkdir media
+          flags=(-std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror)
+          g++ "${flags[@]}" replay.cpp -o replay.exe -static
+          g++ "${flags[@]}" board_test.cpp -o board-test.exe -static
+          g++ "${flags[@]}" -I/ucrt64/include/SDL2 desktop.cpp -o MEMBRANE.exe -lSDL2 -static-libgcc -static-libstdc++
+          cp "$pkg/"*.dll .
+          ./replay.exe media | tee "$evidence/rebuilt-native.txt"
+          ./board-test.exe | tee "$evidence/rebuilt-board.txt"
+          diff -qr "$pkg/media" media
+          test "$(find media -type f | wc -l)" -eq 24
+          cp -r media "$evidence/rebuilt-media"
+          g++ --version > "$evidence/compiler.txt"
+      - name: Independently execute extracted and rebuilt graphical/audio models
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $evidence = Join-Path $PWD 'qa061-evidence'
+          foreach ($name in @('QA061 consumer extracted','QA061 clean source')) {
+            Push-Location $name
+            try {
+              foreach ($mode in @('--smoke','--rub-smoke')) {
+                $output = (& .\MEMBRANE.exe $mode | Out-String)
+                if ($LASTEXITCODE -ne 0 -or $output -notmatch 'post_panic_nonzero=0' -or $output -notmatch 'nonzero_pcm=[1-9][0-9]{2,}') { throw "Graphical replay failed $name $mode" }
+                "$name $mode" | Add-Content "$evidence/graphical.txt"
+                $output | Add-Content "$evidence/graphical.txt"
+                Write-Host $output
+              }
+              & .\board-test.exe
+              if ($LASTEXITCODE -ne 0) { throw 'Board fixture failed' }
+            } finally { Pop-Location }
+          }
+          'Independent Windows extracted/rebuilt STRIKE/RUB dummy-audio and 24 exact media PASS; no physical claim' | Set-Content "$evidence/disposition.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa061-membrane-windows-evidence
+          path: qa061-evidence/
+          if-no-files-found: error
