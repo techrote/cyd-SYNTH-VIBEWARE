@@ -51,6 +51,13 @@ extern "C" bool cyd_dma_stage_mute(cyd_dma::IsolationCheck isolated){
 // Capture before the acquisition starts; retain unchanged through delivery.
 extern "C" unsigned cyd_dma_stage_capture(){return session.ready_stamp();}
 extern "C" bool cyd_dma_stage_intent(cyd_dma::FreshIntent::Input input,unsigned capture_stamp,cyd_dma::IsolationCheck isolated){
+    // Loss of a valid acquisition is cancellation, never a release edge.
+    // Revoke active/queued audio only after the caller confirms isolation.
+    if(input==cyd_dma::FreshIntent::Input::invalid){
+        const bool accepted=(session.is_running()||session.queued())
+            ?cyd_dma_stage_mute(isolated):!session.failed();
+        touch.cancel();intent.reset();return accepted;
+    }
     intent.observe(session,input,capture_stamp);
     // Ready-phase PCM prepared for abandoned intent cannot become the next
     // gesture's PCM. Start a new isolated generation, not a queue reuse.
