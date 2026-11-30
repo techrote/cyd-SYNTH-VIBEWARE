@@ -23,11 +23,13 @@ def main():
         need(n in files and n not in seen and sha(files[n])==h.lower(),'manifest '+n);seen.add(n)
     need(seen==set(files)-{'SHA256SUMS.txt'} and len(seen)==54,'coverage')
     need(files['SOURCE.txt'].decode('utf-8-sig').splitlines()==[HEAD,TREE],'source receipt')
-    names='audio_owner_test.cpp audio_owner.hpp clock_sink.hpp core.hpp panel_test.cpp panel.hpp register_default_test.cpp register_test.cpp replay.cpp strip_test.cpp strip.hpp touch_test.cpp touch.hpp windows.cpp target/main.cpp'.split()
-    # clock_sink is tracked in instrument; dependency headers are checked separately by author. Verify exact native blobs here.
+    names='audio_owner_test.cpp audio_owner.hpp platformio.ini core.hpp panel_test.cpp panel.hpp register_default_test.cpp register_test.cpp replay.cpp strip_test.cpp strip.hpp touch_test.cpp touch.hpp windows.cpp target/main.cpp'.split()
+    # Verify native source and independently pinned dependency Git blob identities.
     for n in names:
         expected=subprocess.check_output(['git','-C',str(src),'cat-file','blob',HEAD+':instruments/fm1-ports/grimoire/'+n])
         need(files[n]==expected,'raw source '+n)
+    for n,h in [('clock_sink.hpp','0cc9887b6325cf79b414d5ef026c4c20946bfbf8'),('predecessor_core.hpp','32257b4dd0ca79d2f365c4c6990fd584c7a71a66')]:
+        b=files[n];need(hashlib.sha1(('blob '+str(len(b))+'\0').encode()+b).hexdigest()==h,'dependency '+n)
     env={k:v for k,v in os.environ.items() if k.upper() not in ('GH_TOKEN','GITHUB_TOKEN','GH_ENTERPRISE_TOKEN','GITHUB_ENTERPRISE_TOKEN')}
     cxx=Path(os.environ['QA049_CXX']);need(cxx.is_file(),'compiler')
     env['PATH']=str(cxx.parent)+os.pathsep+env['PATH']
