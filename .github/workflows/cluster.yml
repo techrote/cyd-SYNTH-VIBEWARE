@@ -1,0 +1,444 @@
+name: Cluster native qualification
+on:
+  pull_request:
+    paths:
+      - 'cluster/**'
+      - '.github/workflows/cluster.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD:cluster)" = 21f98c9b6290d989569e1a5f59d8622168d45d15
+      - uses: actions/checkout@v4
+        with:
+          ref: b7ad6410eca359603195634059cb2e9b2cabc4ec
+          path: platform-contract
+          persist-credentials: false
+      - shell: bash
+        run: |
+          test "$(git -C platform-contract rev-parse HEAD)" = b7ad6410eca359603195634059cb2e9b2cabc4ec
+          test "$(git hash-object platform-contract/platform/dac-lifecycle/clock_sink.hpp)" = 0cc9887b6325cf79b414d5ef026c4c20946bfbf8
+      - run: cmake -S cluster -B build/cluster -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCLUSTER_CLOCK_SINK_INCLUDE="${{ github.workspace }}/platform-contract/platform/dac-lifecycle"
+      - run: cmake --build build/cluster --config Release
+      - shell: bash
+        run: |
+          set -euo pipefail
+          ctest --test-dir build/cluster -C Release --show-only=json-v1 | python -c 'import json,sys; t=json.load(sys.stdin)["tests"]; names={x["name"] for x in t}; sys.exit(0 if len(t)==26 and len(names)==26 and {"cluster_reaction_producer","cluster_desktop_waveout"} <= names else "Unexpected exact-head CTest registration")'
+          ctest --test-dir build/cluster -C Release --output-on-failure -V --no-tests=error
+      - run: python cluster/checkpoint_capture_test.py
+      - if: runner.os == 'Linux'
+        shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir cluster-gallery-linux
+          build/cluster/cluster_checkpoint --gallery cluster-gallery-linux/reaction-gallery
+          build/cluster/cluster_checkpoint --gallery 'linux reaction replay'
+          diff -r cluster-gallery-linux/reaction-gallery 'linux reaction replay'
+          test "$(find cluster-gallery-linux/reaction-gallery -maxdepth 1 -type f | wc -l)" -eq 9
+          printf '%s\n' "$PR_HEAD_SHA" > cluster-gallery-linux/source-pr-head.txt
+          git rev-parse HEAD > cluster-gallery-linux/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > cluster-gallery-linux/source-tree.txt
+          (cd cluster-gallery-linux && sha256sum reaction-gallery/* > gallery.sha256)
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cluster-reaction-gallery-linux
+          path: cluster-gallery-linux/
+          if-no-files-found: error
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pkg = 'cluster-package'
+          New-Item -ItemType Directory -Path $pkg | Out-Null
+          Copy-Item build/cluster/Release/cluster_desktop_waveout_test.exe $pkg
+          'R1R4 cumulative CANDIDATE ONLY: integrated independent review pending; driver-fault teardown modeled; actual sound-device cancellation not measured. Interactive exit status 2=no endpoint, 3=audio operation failure, 4=cleanup refusal; smoke does not open audio. Physical, merge, release, flash HOLD.' | Set-Content -Encoding ascii "$pkg/DELIVERY-HOLD.txt"
+          '${{ github.sha }}' | Set-Content -Encoding ascii "$pkg/harness-commit.txt"
+          Copy-Item build/cluster/Release/cluster_native.exe $pkg
+          Copy-Item build/cluster/Release/cluster_udp.exe $pkg
+          Copy-Item build/cluster/Release/cluster_field.exe $pkg
+          Copy-Item build/cluster/Release/cluster_field_replay.exe $pkg
+          Copy-Item build/cluster/Release/cluster_dual_test.exe $pkg
+          Copy-Item build/cluster/Release/cluster_dual_udp.exe $pkg
+          Copy-Item build/cluster/Release/cluster_multi_test.exe $pkg
+          Copy-Item build/cluster/Release/cluster_multi_field_test.exe $pkg
+          Copy-Item build/cluster/Release/cluster_multi_field.exe $pkg
+          Copy-Item cluster/multi_field_smoke.py $pkg
+          Copy-Item cluster/bench_capture.py $pkg
+          Copy-Item cluster/bench_capture_test.py $pkg
+          Copy-Item cluster/transport_capture.py $pkg
+          Copy-Item cluster/transport_capture_test.py $pkg
+          Copy-Item build/cluster/Release/cluster_bench_test.exe $pkg
+          Copy-Item build/cluster/Release/cluster_lan_test.exe $pkg
+          Copy-Item build/cluster/Release/cluster_ble_test.exe $pkg
+          Copy-Item build/cluster/Release/cluster_multi_udp.exe $pkg
+          Copy-Item cluster/multi_udp_test.py $pkg
+          Copy-Item cluster/dual_udp_test.py $pkg
+          Copy-Item cluster/udp_test.py $pkg
+          Copy-Item cluster/field_udp_smoke.py $pkg
+          & "$pkg/cluster_field_replay.exe" "$pkg/field-demo"
+          if ($LASTEXITCODE -ne 0) { throw 'Field replay/media failed' }
+          & "$pkg/cluster_dual_test.exe" "$pkg/dual-demo.wav"
+          if ($LASTEXITCODE -ne 0) { throw 'Dual replay/media failed' }
+          Copy-Item build/cluster/Release/cluster_spatial.exe $pkg
+          Copy-Item build/cluster/Release/cluster_spatial_bench.exe $pkg
+          Copy-Item build/cluster/Release/cluster_reaction.exe $pkg
+          Copy-Item build/cluster/Release/cluster_reaction_bench.exe $pkg
+          Copy-Item build/cluster/Release/cluster_pairing.exe $pkg
+          Copy-Item cluster/spatial_udp_test.py $pkg
+          Copy-Item cluster/spatial_capture.py $pkg
+          Copy-Item cluster/spatial_capture_test.py $pkg
+          Copy-Item cluster/spatial_view_smoke.py $pkg
+          Copy-Item build/cluster/Release/cluster_reaction_view.exe $pkg
+          Copy-Item build/cluster/Release/cluster_spatial_handoff.exe $pkg
+          Copy-Item build/cluster/Release/cluster_checkpoint.exe $pkg
+          Copy-Item build/cluster/Release/cluster_checkpoint_udp.exe $pkg
+          Copy-Item cluster/checkpoint_udp_test.py $pkg
+          Copy-Item cluster/checkpoint_capture.py $pkg
+          Copy-Item cluster/checkpoint_capture_test.py $pkg
+          & "$pkg/cluster_checkpoint.exe" --gallery "$pkg/reaction-gallery"
+          if ($LASTEXITCODE -ne 0) { throw 'Reaction gallery generation failed' }
+          Copy-Item cluster/README.md $pkg
+          $env:PR_HEAD_SHA | Set-Content -Encoding ascii "$pkg/source-pr-head.txt"
+          git rev-parse HEAD | Set-Content -Encoding ascii "$pkg/source-commit.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Source commit receipt failed' }
+          git rev-parse 'HEAD^{tree}' | Set-Content -Encoding ascii "$pkg/source-tree.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Source tree receipt failed' }
+          $vswhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'Visual Studio discovery failed' }
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dumpbin) { throw 'PE dependency inspector unavailable' }
+          $executables = @(Get-ChildItem $pkg -Filter '*.exe' -File)
+          if ($executables.Count -ne 23) { throw "Unexpected package executable count: $($executables.Count)" }
+          foreach ($exe in $executables) {
+            $imports = (& $dumpbin.FullName /dependents $exe.FullName | Out-String)
+            if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') { throw "PE dependency inspection failed: $($exe.Name)" }
+            if ($imports -match '(?im)^\s*(MSVCP\d+[^.\r\n]*|VCRUNTIME\d+[^.\r\n]*|CONCRT\d+[^.\r\n]*|MSVCR\d+[^.\r\n]*|UCRTBASED)\.dll\s*$') { throw "External MSVC runtime import: $($exe.Name)" }
+            Add-Content -Encoding ascii "$pkg/pe-dependencies.txt" $exe.Name
+            Add-Content -Encoding ascii "$pkg/pe-dependencies.txt" $imports
+          }
+          # Preserve raw committed native source and reviewed P14 fixture; no checkout newline conversion.
+          $packageRoot = (Resolve-Path $pkg).Path
+          git archive --format=zip "--output=$packageRoot/native-source.zip" HEAD cluster
+          if ($LASTEXITCODE -ne 0) { throw 'Native source export failed' }
+          git -C platform-contract archive --format=zip "--output=$packageRoot/p14-source.zip" HEAD platform/dac-lifecycle/clock_sink.hpp
+          if ($LASTEXITCODE -ne 0) { throw 'P14 source export failed' }
+          git rev-parse HEAD:cluster | Set-Content -Encoding ascii "$pkg/source-cluster-tree.txt"
+          if ($LASTEXITCODE -ne 0) { throw 'Cluster subtree receipt failed' }
+          @('b7ad6410eca359603195634059cb2e9b2cabc4ec','0cc9887b6325cf79b414d5ef026c4c20946bfbf8','platform/dac-lifecycle/clock_sink.hpp') | Set-Content -Encoding ascii "$pkg/p14-source.txt"
+          $packageFiles = @(Get-ChildItem $pkg -File -Recurse -Force | Sort-Object FullName)
+          $root = (Resolve-Path $pkg).Path
+          foreach ($file in $packageFiles) {
+            $relative = $file.FullName.Substring($root.Length+1)
+            $hash = (Get-FileHash $file.FullName -Algorithm SHA256).Hash
+            Add-Content -Encoding ascii "$pkg/files.sha256" "$hash  $relative"
+          }
+          Compress-Archive -Path "$pkg/*" -DestinationPath cluster-native-windows.zip
+          Expand-Archive cluster-native-windows.zip 'extracted cluster'
+          $extracted = (Resolve-Path 'extracted cluster').Path
+          $seen = @{}
+          foreach ($entry in Get-Content "$extracted/files.sha256") {
+            if ($entry -notmatch '^([0-9A-Fa-f]{64})  (.+)$') { throw 'Malformed package checksum' }
+            $expected = $Matches[1]
+            $relative = $Matches[2]
+            if ($seen.ContainsKey($relative)) { throw "Duplicate extracted manifest entry: $relative" }
+            $seen[$relative] = $true
+            $file = Join-Path $extracted $relative
+            if (-not (Test-Path $file -PathType Leaf)) { throw "Missing extracted file: $file" }
+            if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $expected) { throw "Extracted checksum mismatch: $file" }
+          }
+          $actualFiles = @(Get-ChildItem -LiteralPath $extracted -File -Recurse -Force | Where-Object { $_.FullName -ne (Join-Path $extracted 'files.sha256') })
+          if ($actualFiles.Count -ne $seen.Count) { throw 'Extracted package manifest count mismatch' }
+          foreach ($file in $actualFiles) {
+            if (-not $seen.ContainsKey($file.FullName.Substring($extracted.Length+1))) { throw "Unlisted extracted payload: $($file.FullName)" }
+          }
+          # Rebuild only from packaged raw source, outside the original checkout.
+          $sourceRoot = Join-Path $env:RUNNER_TEMP 'cluster fresh extracted native source'
+          $buildRoot = Join-Path $env:RUNNER_TEMP 'cluster fresh extracted native build'
+          if ((Test-Path $sourceRoot) -or (Test-Path $buildRoot)) { throw 'Clean rebuild paths already exist' }
+          Expand-Archive -LiteralPath "$extracted/native-source.zip" -DestinationPath $sourceRoot
+          Expand-Archive -LiteralPath "$extracted/p14-source.zip" -DestinationPath "$sourceRoot/p14"
+          $treeEntries = @(git ls-tree -r HEAD -- cluster)
+          if ($LASTEXITCODE -ne 0 -or $treeEntries.Count -ne 77) { throw 'Unexpected cluster source inventory' }
+          $sourceFiles = @(Get-ChildItem -LiteralPath "$sourceRoot/cluster" -File -Recurse -Force)
+          if ($sourceFiles.Count -ne $treeEntries.Count) { throw 'Extracted source inventory mismatch' }
+          foreach ($line in $treeEntries) {
+            if ($line -notmatch '^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$') { throw "Unsupported tracked source: $line" }
+            $expectedBlob = $Matches[1]
+            $sourceFile = Join-Path $sourceRoot $Matches[2]
+            $actualBlob = git hash-object --no-filters -- $sourceFile
+            if ($LASTEXITCODE -ne 0 -or $actualBlob -ne $expectedBlob) { throw "Raw extracted source mismatch: $sourceFile" }
+          }
+          $p14Header = Join-Path $sourceRoot 'p14/platform/dac-lifecycle/clock_sink.hpp'
+          $actualP14 = git hash-object --no-filters -- $p14Header
+          if ($LASTEXITCODE -ne 0 -or $actualP14 -ne '0cc9887b6325cf79b414d5ef026c4c20946bfbf8') { throw 'Raw extracted P14 mismatch' }
+          if (@(Get-ChildItem -LiteralPath "$sourceRoot/p14" -File -Recurse -Force).Count -ne 1) { throw 'Unexpected P14 source inventory' }
+          Write-Host 'PASS 77 raw cluster source identities and one pinned P14 blob'
+          cmake -S "$sourceRoot/cluster" -B "$buildRoot" -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded "-DCLUSTER_CLOCK_SINK_INCLUDE=$sourceRoot/p14/platform/dac-lifecycle"
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted source configure failed' }
+          cmake --build "$buildRoot" --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted source rebuild failed' }
+          $rebuilt = @(Get-ChildItem -LiteralPath "$buildRoot/Release" -Filter '*.exe' -File)
+          if ($rebuilt.Count -ne 23) { throw 'Extracted source executable count mismatch' }
+          ctest --test-dir "$buildRoot" -C Release -R '^(cluster_reaction_producer|cluster_desktop_waveout)$' --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { throw 'Rebuilt source contract/audio smoke failed' }
+          @($env:PR_HEAD_SHA,'77 raw cluster blobs; exact P14 header; clean extracted build 23 EXEs; producer/audio CTests PASS') | Set-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt'
+          $audioReceipt = (& './extracted cluster/cluster_desktop_waveout_test.exe' | Out-String)
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted R1R4 modeled driver regression failed' }
+          Write-Host $audioReceipt
+          if ($audioReceipt -notmatch 'VECTORFIELD: 7/7 modeled driver scenarios PASS' -or $audioReceipt -notmatch 'REACTION: 7/7 modeled driver scenarios PASS') { throw 'Incomplete R1R4 modeled driver receipt' }
+          if ([regex]::Matches($audioReceipt,'8/8 exit disposition scenarios PASS').Count -ne 2) { throw 'Incomplete R1R4 exit disposition receipt' }
+          $PSNativeCommandUseErrorActionPreference = $false
+          $expectedExit = @{normal=0;open=2;prepare=3;reset=4;unprepare=4;close=4}
+          foreach ($case in $expectedExit.Keys) {
+            & './extracted cluster/cluster_desktop_waveout_test.exe' "--exit-$case"
+            if ($LASTEXITCODE -ne $expectedExit[$case]) { throw "Incorrect modeled process exit for ${case}: $LASTEXITCODE" }
+            Write-Host "R1R4 extracted modeled process exit ${case}: $LASTEXITCODE PASS"
+          }
+          & './extracted cluster/cluster_pairing.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted pairing replay failed' }
+          & './extracted cluster/cluster_spatial_bench.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted matched spatial benchmark failed' }
+          & './extracted cluster/cluster_native.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted replay failed' }
+          python './extracted cluster/udp_test.py' './extracted cluster/cluster_udp.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted UDP loopback failed' }
+          & './extracted cluster/cluster_field_replay.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted field replay failed' }
+          & './extracted cluster/cluster_field.exe' --smoke
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted GDI smoke failed' }
+          python './extracted cluster/field_udp_smoke.py' './extracted cluster/cluster_udp.exe' './extracted cluster/cluster_field.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted GDI UDP smoke failed' }
+          & './extracted cluster/cluster_dual_test.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted dual replay failed' }
+          python './extracted cluster/dual_udp_test.py' './extracted cluster/cluster_dual_udp.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted dual UDP failed' }
+          & './extracted cluster/cluster_multi_test.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted multi replay failed' }
+          python './extracted cluster/multi_udp_test.py' './extracted cluster/cluster_multi_udp.exe' './extracted cluster/cluster_udp.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted multi UDP failed' }
+          & './extracted cluster/cluster_multi_field_test.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted multi field replay failed' }
+          & './extracted cluster/cluster_multi_field.exe' --smoke
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted multi field GDI smoke failed' }
+          python './extracted cluster/multi_field_smoke.py' './extracted cluster/cluster_udp.exe' './extracted cluster/cluster_multi_field.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted multi field GDI UDP failed' }
+          & './extracted cluster/cluster_bench_test.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted bench replay failed' }
+          python './extracted cluster/bench_capture_test.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted bench capture failed' }
+          & './extracted cluster/cluster_lan_test.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted LAN admission failed' }
+          python './extracted cluster/transport_capture_test.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted transport capture failed' }
+          & './extracted cluster/cluster_ble_test.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted BLE control failed' }
+          & './extracted cluster/cluster_spatial.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted spatial replay failed' }
+          python './extracted cluster/spatial_udp_test.py' './extracted cluster/cluster_spatial.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted spatial UDP failed' }
+          & './extracted cluster/cluster_reaction.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted reaction replay failed' }
+          & './extracted cluster/cluster_reaction_bench.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted reaction benchmark failed' }
+          python './extracted cluster/spatial_udp_test.py' './extracted cluster/cluster_reaction.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted reaction UDP failed' }
+          python './extracted cluster/spatial_capture_test.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted spatial capture failed' }
+          python './extracted cluster/checkpoint_capture_test.py'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted checkpoint capture failed' }
+          & './extracted cluster/cluster_spatial_handoff.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted handoff replay failed' }
+          & './extracted cluster/cluster_reaction_view.exe' --smoke
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted reaction GDI failed' }
+          python './extracted cluster/spatial_view_smoke.py' './extracted cluster/cluster_reaction.exe' './extracted cluster/cluster_reaction_view.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted reaction GDI UDP failed' }
+          python './extracted cluster/spatial_view_smoke.py' './extracted cluster/cluster_checkpoint_udp.exe' './extracted cluster/cluster_reaction_view.exe' checkpoint
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted reaction GDI checkpoint/override failed' }
+          & './extracted cluster/cluster_checkpoint.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted checkpoint replay failed' }
+          & './extracted cluster/cluster_checkpoint.exe' --gallery 'reaction replay'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted reaction gallery failed' }
+          $gallery = @(Get-ChildItem "$extracted/reaction-gallery" -File)
+          if ($gallery.Count -ne 9) { throw 'Unexpected reaction gallery file count' }
+          foreach ($file in $gallery) {
+            $replay = Join-Path 'reaction replay' $file.Name
+            if ((Get-FileHash $file.FullName -Algorithm SHA256).Hash -ne (Get-FileHash $replay -Algorithm SHA256).Hash) {
+              throw "Reaction gallery replay mismatch: $($file.Name)"
+            }
+          }
+          python './extracted cluster/checkpoint_udp_test.py' './extracted cluster/cluster_checkpoint_udp.exe'
+          if ($LASTEXITCODE -ne 0) { throw 'Extracted checkpoint UDP failed' }
+          (Get-FileHash cluster-native-windows.zip -Algorithm SHA256).Hash | Set-Content cluster-native-windows.sha256
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cluster-native-windows
+          path: |
+            cluster-native-windows.zip
+            cluster-extracted-source-rebuild.txt
+            cluster-native-windows.sha256
+          if-no-files-found: error
+  reaction-gallery-cross-platform:
+    needs: native
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cluster-reaction-gallery-linux
+          path: linux-gallery
+      - uses: actions/download-artifact@v4
+        with:
+          name: cluster-native-windows
+          path: windows-package
+      - shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q windows-package/cluster-native-windows.zip -d windows-gallery
+          for receipt in source-pr-head.txt source-commit.txt source-tree.txt; do
+            test -s "linux-gallery/$receipt"
+            test -s "windows-gallery/$receipt"
+            diff "linux-gallery/$receipt" <(tr -d '\r' < "windows-gallery/$receipt")
+          done
+          (cd linux-gallery && sha256sum -c gallery.sha256)
+          test "$(find linux-gallery/reaction-gallery -maxdepth 1 -type f | wc -l)" -eq 9
+          test "$(find windows-gallery/reaction-gallery -maxdepth 1 -type f | wc -l)" -eq 9
+          diff -r linux-gallery/reaction-gallery windows-gallery/reaction-gallery
+          echo 'PASS exact Linux/Windows reaction gallery (eight WAVs and metrics CSV)'
+  sanitizers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD:cluster)" = 21f98c9b6290d989569e1a5f59d8622168d45d15
+      - uses: actions/checkout@v4
+        with:
+          ref: b7ad6410eca359603195634059cb2e9b2cabc4ec
+          path: platform-contract
+          persist-credentials: false
+      - shell: bash
+        run: |
+          test "$(git -C platform-contract rev-parse HEAD)" = b7ad6410eca359603195634059cb2e9b2cabc4ec
+          test "$(git hash-object platform-contract/platform/dac-lifecycle/clock_sink.hpp)" = 0cc9887b6325cf79b414d5ef026c4c20946bfbf8
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wshadow -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -Iplatform-contract/platform/dac-lifecycle cluster/reaction_producer_test.cpp -o producer_sanitized
+      - run: ./producer_sanitized
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/native.cpp -o cluster_sanitized
+      - run: ./cluster_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/field_replay.cpp -o field_sanitized
+      - run: ./field_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/dual_test.cpp -o dual_sanitized
+      - run: ./dual_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/multi_test.cpp -o multi_sanitized
+      - run: ./multi_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/multi_field_test.cpp -o multi_field_sanitized
+      - run: ./multi_field_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/bench_test.cpp -o bench_sanitized
+      - run: ./bench_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/lan_test.cpp -o lan_sanitized
+      - run: ./lan_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/ble_control_test.cpp -o ble_sanitized
+      - run: ./ble_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/spatial_native.cpp -o spatial_sanitized
+      - run: ./spatial_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/spatial_bench.cpp -o spatial_bench_sanitized
+      - run: ./spatial_bench_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -DCLUSTER_SPATIAL_REACTION=1 -fsanitize=address,undefined -fno-omit-frame-pointer cluster/spatial_native.cpp -o reaction_sanitized
+      - run: ./reaction_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/spatial_handoff_test.cpp -o handoff_sanitized
+      - run: ./handoff_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/checkpoint_test.cpp -o checkpoint_sanitized
+      - run: ./checkpoint_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/checkpoint_udp.cpp -o checkpoint_udp_sanitized
+      - run: python cluster/checkpoint_udp_test.py ./checkpoint_udp_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1
+
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wshadow -pedantic -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie cluster/desktop_waveout_test.cpp -o desktop_waveout_sanitized
+      - run: ./desktop_waveout_sanitized
+        env:
+          UBSAN_OPTIONS: halt_on_error=1
+          ASAN_OPTIONS: halt_on_error=1:detect_stack_use_after_return=1
