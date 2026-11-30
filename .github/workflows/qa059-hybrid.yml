@@ -1,0 +1,108 @@
+name: QA059 independent cumulative HYBRID Windows admission
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['.github/workflows/qa059-hybrid.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-extracted-hybrid:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 688975bed21fc2fbfca3663d9d48540d600f5aa4
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: cluster-native-windows
+          run-id: 46429082845
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: qa059-input
+      - name: Independently replay immutable consumer package and rebuild extracted source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $out = Join-Path $PWD 'qa059-evidence'
+          New-Item -ItemType Directory $out | Out-Null
+          Start-Transcript -Path "$out/replay.txt"
+          function Invoke-Checked([string]$Program, [string[]]$Arguments, [int]$Expected = 0) {
+            & $Program @Arguments
+            if ($LASTEXITCODE -ne $Expected) { throw "Unexpected exit $LASTEXITCODE from $Program $Arguments" }
+          }
+          function Hash([string]$Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
+          try {
+            $head = '688975bed21fc2fbfca3663d9d48540d600f5aa4'
+            if ((git rev-parse HEAD) -cne $head -or (git rev-parse 'HEAD^{tree}') -cne '365cd08bed5b8eadd39c5aa6f8553010635a3f9d') { throw 'Wrong candidate' }
+            $zip = (Resolve-Path 'qa059-input/cluster-native-windows.zip').Path
+            if ((Hash $zip) -cne '42bf7db42b7a602bcd43ce0f859ff463033213665dedf58106a493e1f3b191ea') { throw 'Wrong immutable package' }
+            $pkg = Join-Path $env:RUNNER_TEMP 'QA059 consumer extracted with spaces'
+            $src = Join-Path $env:RUNNER_TEMP 'QA059 clean extracted source'
+            $build = Join-Path $env:RUNNER_TEMP 'QA059 independent build'
+            foreach ($p in @($pkg,$src,$build)) { if (Test-Path $p) { throw 'Non-fresh path' } }
+            Expand-Archive -LiteralPath $zip -DestinationPath $pkg
+            if ((Get-Content "$pkg/source-commit.txt" -Raw).Trim() -cne $head) { throw 'Package source mismatch' }
+            $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach ($line in Get-Content "$pkg/files.sha256") {
+              if ($line -notmatch '^([A-Fa-f0-9]{64})  (.+)$') { throw 'Malformed manifest' }
+              $expected = $Matches[1].ToLowerInvariant()
+              $name = $Matches[2].Replace('\','/')
+              if ($name -match '(^/|:|(^|/)\.\.(/|$))' -or -not $seen.Add($name)) { throw 'Invalid manifest path' }
+              if ((Hash (Join-Path $pkg $name)) -cne $expected) { throw "Manifest mismatch: $name" }
+            }
+            $files = @(Get-ChildItem -LiteralPath $pkg -File -Recurse -Force | ForEach-Object { [IO.Path]::GetRelativePath($pkg,$_.FullName).Replace('\','/') } | Where-Object { $_ -cne 'files.sha256' })
+            if ($seen.Count -ne 62 -or $files.Count -ne 62 -or @($files | Where-Object { -not $seen.Contains($_) }).Count) { throw 'Manifest coverage mismatch' }
+            $consumer = @(Get-ChildItem -LiteralPath $pkg -Filter '*.exe' -File | ForEach-Object Name)
+            if ($consumer.Count -ne 23 -or $consumer -contains 'cluster_reaction_producer.exe') { throw 'Consumer inventory' }
+            Expand-Archive -LiteralPath "$pkg/native-source.zip" -DestinationPath $src
+            Expand-Archive -LiteralPath "$pkg/p14-source.zip" -DestinationPath "$src/p14"
+            $entries = @(git ls-tree -r HEAD -- cluster)
+            if ($entries.Count -ne 77 -or @(Get-ChildItem "$src/cluster" -File -Recurse -Force).Count -ne 77) { throw 'Source inventory' }
+            foreach ($line in $entries) {
+              if ($line -notmatch '^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$') { throw 'Unsupported tree entry' }
+              $expected = $Matches[1]; $name = $Matches[2]
+              if ((git hash-object --no-filters -- (Join-Path $src $name)) -cne $expected) { throw "Source mismatch $name" }
+            }
+            $p14 = Join-Path $src 'p14/platform/dac-lifecycle'
+            if ((git hash-object --no-filters -- "$p14/clock_sink.hpp") -cne '0cc9887b6325cf79b414d5ef026c4c20946bfbf8' -or @(Get-ChildItem "$src/p14" -File -Recurse).Count -ne 1) { throw 'P14 mismatch' }
+            Write-Host 'QA059 PASS 62 payload hashes, 77 raw blobs and P14'
+            Push-Location $pkg
+            try {
+              $audio = (& "$pkg/cluster_desktop_waveout_test.exe" | Out-String)
+              if ($LASTEXITCODE -ne 0 -or $audio -notmatch 'VECTORFIELD: 7/7 modeled driver scenarios PASS' -or $audio -notmatch 'REACTION: 7/7 modeled driver scenarios PASS' -or [regex]::Matches($audio,'8/8 exit disposition scenarios PASS').Count -ne 2) { throw 'Incomplete modeled audio witness' }
+              Write-Host $audio
+              foreach ($case in @{normal=0;open=2;prepare=3;reset=4;unprepare=4;close=4}.GetEnumerator()) {
+                Invoke-Checked "$pkg/cluster_desktop_waveout_test.exe" @("--exit-$($case.Key)") $case.Value
+              }
+              foreach ($viewer in @('cluster_field','cluster_multi_field','cluster_reaction_view')) {
+                Invoke-Checked "$pkg/$viewer.exe" @('--smoke')
+              }
+              Invoke-Checked python @("$pkg/spatial_view_smoke.py","$pkg/cluster_checkpoint_udp.exe","$pkg/cluster_reaction_view.exe")
+              Invoke-Checked "$pkg/cluster_checkpoint.exe" @('--gallery',"$out/replayed gallery")
+              $original = @(Get-ChildItem "$pkg/reaction-gallery" -File)
+              if ($original.Count -ne 9 -or @(Get-ChildItem "$out/replayed gallery" -File).Count -ne 9) { throw 'Gallery inventory' }
+              foreach ($f in $original) {
+                if ((Hash $f.FullName) -cne (Hash (Join-Path "$out/replayed gallery" $f.Name))) { throw "Replay mismatch $($f.Name)" }
+              }
+            } finally { Pop-Location }
+            Write-Host 'QA059 PASS extracted GDI, checkpoint loopback, modeled audio faults, exact gallery replay'
+            Invoke-Checked cmake @('-S',"$src/cluster",'-B',$build,'-DCMAKE_BUILD_TYPE=Release','-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded',"-DCLUSTER_CLOCK_SINK_INCLUDE=$p14")
+            Invoke-Checked cmake @('--build',$build,'--config','Release','--parallel','2')
+            $rebuilt = @(Get-ChildItem "$build/Release" -Filter '*.exe' -File | ForEach-Object Name)
+            if ($rebuilt.Count -ne 24 -or @(Compare-Object -CaseSensitive -ReferenceObject @($consumer+'cluster_reaction_producer.exe') -DifferenceObject $rebuilt).Count) { throw 'Rebuilt inventory mismatch' }
+            Invoke-Checked ctest @('--test-dir',$build,'-C','Release','-R','^(cluster_reaction_producer|cluster_desktop_waveout)$','--output-on-failure','--no-tests=error')
+            Invoke-Checked "$build/Release/cluster_checkpoint.exe" @('--gallery',"$out/rebuilt gallery")
+            foreach ($f in $original) {
+              if ((Hash $f.FullName) -cne (Hash (Join-Path "$out/rebuilt gallery" $f.Name))) { throw "Rebuilt gallery mismatch $($f.Name)" }
+            }
+            @($head,'artifact 15383082983','23 consumer + 1 producer; actual extracted replay and rebuilt gallery parity PASS','modeled audio only; no physical audio/RF/flash/release') | Set-Content "$out/disposition.txt"
+          } finally { Stop-Transcript }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa059-hybrid-windows-evidence
+          path: qa059-evidence/
+          if-no-files-found: error
