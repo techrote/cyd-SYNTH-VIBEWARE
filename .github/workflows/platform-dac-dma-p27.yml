@@ -58,6 +58,8 @@ jobs:
           python3 "$p/patch_start.py" "$driver" | tee p27-receipts/sdk-start-witness.txt
           # Roll back the registered CH1 channel if handle allocation fails.
           python3 "$p/patch_alloc.py" "$driver" "$IDF_PATH" | tee p27-receipts/sdk-alloc-witness.txt
+          # Preserve the previous overlays; initialize the admitted exact DMA ring to midpoint.
+          python3 "$p/patch_neutral.py" "$driver" "$IDF_PATH" | tee p27-receipts/sdk-neutral-witness.txt
           git -C "$IDF_PATH" diff -- components/esp_driver_dac/dac_continuous.c > p27-receipts/sdk-start-overlay.diff
           test -s p27-receipts/sdk-start-overlay.diff
           bash "$p/reproduce.sh" "$c" | tee p27-receipts/native.log
