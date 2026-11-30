@@ -14,16 +14,27 @@ constexpr Path ribbon={{{16,64},{32,104},{64,116},{96,96},{112,64},{96,24},{64,1
 constexpr Path crown={{{5,90},{24,110},{48,100},{72,120},{100,100},{122,90},{82,80},{40,85}}};
 constexpr Path pendulum={{{22,24},{42,36},{64,48},{85,36},{104,24},{85,12},{64,8},{42,12}}};
 constexpr std::array<int,24> pitch_mhz={110000,116541,123471,130813,138591,146832,155563,164814,174614,184997,195998,207652,220000,233082,246942,261626,277183,293665,311127,329628,349228,369994,391995,415305};
-constexpr std::uint32_t increment(int x) { return std::uint32_t((std::uint64_t(pitch_mhz[std::clamp(x,0,127)*24/128])<<32)/(rate*1000ull)); }
+// Independently derived equal-tempered transposition, -9 semitones.
+constexpr auto reference_steps() {
+    std::array<std::uint32_t,24> steps{};
+    for(std::size_t i=0;i<steps.size();++i)
+        steps[i]=std::uint32_t((std::uint64_t(pitch_mhz[i])*594604ull*(1ull<<24)/1000000ull)*256ull/(rate*1000ull));
+    return steps;
+}
+constexpr auto reference_step=reference_steps();
+constexpr std::uint32_t increment(int x,bool reference=false) {
+    const auto i=std::clamp(x,0,127)*24/128;
+    return reference?reference_step[i]:std::uint32_t((std::uint64_t(pitch_mhz[i])<<32)/(rate*1000ull));
+}
 constexpr int triangle(std::uint32_t p) { const int n=int(p>>16); return n<32768?2*n-32768:98303-2*n; }
-struct Snapshot { Path path; Point xy; std::array<std::uint32_t,3> phase; int material, envelope; bool auto_on,manual,muted; std::uint32_t cursor; };
+struct Snapshot { Path path; Point xy; std::array<std::uint32_t,3> phase; int material, envelope; bool auto_on,manual,muted; std::uint32_t cursor; bool reference=false; };
 // Single-owner engine: commands and process() must run on the same serialized audio owner.
 // A backend must provide a bounded event handoff and independently drain queued audio on panic.
 class Engine {
     Path path_=ribbon; Point xy_{64,64}; std::array<std::uint32_t,3> phase_{};
     std::uint32_t cursor_=0, pitch_=increment(64), lease_=0;
     int material_=0, speed_=1, direction_=1, env_=0, low_=0, blend_=0;
-    Point resume_{64,64}; bool automatic_=false,manual_=false,muted_=false;
+    Point resume_{64,64}; bool automatic_=false,manual_=false,muted_=false,reference_=false;
     static constexpr std::uint32_t cycle=8u*65536u;
     Point orbit() const {
         const auto i=cursor_>>16, f=cursor_&65535u;
@@ -33,6 +44,7 @@ class Engine {
 public:
     void panic() { automatic_=manual_=false; muted_=true; env_=low_=blend_=0; lease_=0; }
     void material(int v) { panic(); material_=std::clamp(v,0,2); }
+    void toggle_register() { panic(); reference_=!reference_; pitch_=increment(xy_.x,reference_); }
     bool set_path(const Path& p) { for(auto v:p) if(v.x<0||v.x>127||v.y<0||v.y>127) return false; resume_=xy_; blend_=1600; path_=p; return true; }
     void direction(int v) { direction_=v<0?-1:1; }
     void speed(int v) { speed_=v<=1?1:v<=2?2:4; }
@@ -42,7 +54,7 @@ public:
     void move(Point p) { if(manual_) { xy_=clamp(p); lease_=rate/4; } }
     void up() { if(manual_) { manual_=false; lease_=0; resume_=xy_; blend_=1600; } }
     void cancel() { panic(); }
-    Snapshot snapshot() const { return {path_,xy_,phase_,material_,env_,automatic_,manual_,muted_,cursor_}; }
+    Snapshot snapshot() const { return {path_,xy_,phase_,material_,env_,automatic_,manual_,muted_,cursor_,reference_}; }
     std::int16_t sample() {
         if(manual_ && lease_ && --lease_==0) up();
         if(automatic_) {
@@ -54,7 +66,7 @@ public:
         const bool gate=manual_||automatic_;
         env_=gate?std::min(4096,env_+16):std::max(0,env_-3);
         if(!env_) { low_=0; return 0; }
-        const int diff=int(increment(xy_.x))-int(pitch_);
+        const int diff=int(increment(xy_.x,reference_))-int(pitch_);
         pitch_=std::uint32_t(int(pitch_)+diff/32+(diff>0&&diff<32?1:diff<0&&diff>-32?-1:0));
         constexpr int ratio[3][2]={{2,3},{3,5},{1,7}};
         phase_[0]+=pitch_; phase_[1]+=pitch_*std::uint32_t(ratio[material_][0]); phase_[2]+=pitch_*std::uint32_t(ratio[material_][1]);
@@ -72,7 +84,7 @@ inline void row(const Snapshot& s,int y,std::uint16_t* dst) {
     const auto p=screen(s.xy);
     for(int x=0;x<width;++x) dst[x]=(y<32?0x2104:(x%40==0||y%40==0?0x2945:0x0842));
     if(y<32) {
-        for(int x=0;x<width;++x) { const int group=x/64; if((group<3&&group==s.material)||(group==3&&s.auto_on)||(group==4&&s.muted)) dst[x]=0x5d8b; }
+        for(int x=0;x<width;++x) { const int group=x/64; if((group<3&&group==s.material)||(group==3&&s.auto_on)||(group==4&&s.muted)) dst[x]=(group<3&&s.reference)?0x03ff:0x5d8b; }
         return;
     }
     for(std::size_t i=0;i<8;++i) {

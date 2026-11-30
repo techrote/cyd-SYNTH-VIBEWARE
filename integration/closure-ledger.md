@@ -163,3 +163,26 @@ All six live heads match admitted pins; actual six author workflow conclusions s
 - `.github/workflows/port-ecophon.yml` `2c462206ef4e4cb1a73f0d6bd41a750c0a50dbb5`
 
 Remaining gates: fresh exact cumulative author CI, eight fresh Windows artifacts and nine-profile build, clean extraction/rebuild, independent integrated Windows/target qualification and catalogue disposition, exact owner authorization, guarded promotion. Standalone package gaps are not waived; retain cumulative packaging. Modeled faults are not endpoint or physical audio tests. Physical/output isolation/release HOLD. Keep successor, HYBRID, TTS and platform separate. Rollback: retain predecessor and use normal reviewed revert, never force-push main. No merge authorization.
+
+
+## Checkpoint 048 — Grimoire held-contact Panic correction (30 Nov 2026)
+
+Frozen predecessor a4ceda144ad25525865d936d0b8f054fbfeb61b5 / 83483b659714bbb09778152522dae8662bd832e9: ten author workflows success; QA047 independently accepted private Windows audition (job 141560574802), QA048 independently accepted nine exact-profile compile/link (job 141560293769, artifact 15338411921, 63/63 manifest). See https://github.com/techrote/cyd-SYNTH-VIBEWARE/pull/17#issuecomment-7266441549 . Historical scope only; newly reproduced Grimoire held Orbit/toolbar-to-Panic failure (1024/1024 nonzero subsequent samples vs 0/1024 with donor): https://github.com/techrote/cyd-SYNTH-VIBEWARE/pull/17#issuecomment-7266896815 . Do not promote predecessor or treat its Grimoire emergency mute as qualified.
+
+Exact donor #23 68e0d8606dd20099e1e4d3fef950182ae60f1b9d, author run 46237453322 success; QA031 scoped native admission recommendation https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7253378814 . Adopt admitted Grimoire register/panic dependency set only, from exact donor blobs; reuse Grimoire-only staged workflow d384405f29592591af3524c094709be5858ce241 from 8af175b426f8e8d1928ed59814e2212906b2f8af, never the entire older tree. Static workflow preflight: target job unchanged, existing Linux and Windows tests preserved, two 15-file raw inventories, dependency pins and extracted rebuild/media/manifest gates present. Actual successor CI and independent integrated execution not yet run.
+
+- `instruments/fm1-ports/grimoire/core.hpp` `795adf3691a93badda0371e4c4f7b07d64b5ef7f`
+- `instruments/fm1-ports/grimoire/panel.hpp` `0c36fdd78f9c857e3c0d02e782d099dc42f6bc78`
+- `instruments/fm1-ports/grimoire/strip.hpp` `504f71f4948ad62c320e171ee5952f560224bb0a`
+- `instruments/fm1-ports/grimoire/touch.hpp` `b4cecd86d4691b0a9fe8c785e011b5033e0cf001`
+- `instruments/fm1-ports/grimoire/touch_test.cpp` `df710747f81d9858dd640c90f3811ec5223d3fb6`
+- `instruments/fm1-ports/grimoire/windows.cpp` `97789cddf402d40f9499a34920e29cc63e842828`
+- `instruments/fm1-ports/grimoire/register_test.cpp` `3e07605cd5c5c21871d573c9dee6a907efcf2bd8`
+- `instruments/fm1-ports/grimoire/register_default_test.cpp` `2779342ab32a807814be8f7463267ccc197a5081`
+- `instruments/fm1-ports/grimoire/compare_reference.cpp` `ef22b7d5a104b76441fdcab2096cfe819b1b65ed`
+- `instruments/fm1-ports/grimoire/M6-preflight.md` `baf869b3b817d5ba323bc233be6d347df9a94a22`
+- `instruments/fm1-ports/grimoire/M6R-delivery.md` `28c6d9d98089c182350db0af64ad62b950edb4fe`
+- `instruments/fm1-ports/grimoire/M6R.md` `64402df31ede4f4eb4c2fda33ae910898b7c5c4f`
+- `instruments/fm1-ports/grimoire/README.md` `e758348cafcebfb96e628213dc385382bc35015b`
+
+No other instrument, profile registry, QA-owned paths, platform or HYBRID/TTS/MEMBRANE changes. Next: fresh exact-head author CI; independent graphical held-contact panic, clean extracted source rebuild, cumulative Windows replay and nine-profile compile/link. No physical or actual endpoint claim; physical/release/mainline HOLD. Owner decision only after applicable gates. Preserve predecessor for audit; reviewed revert if later authorized merge needs rollback.
