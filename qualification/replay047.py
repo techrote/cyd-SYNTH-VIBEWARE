@@ -108,7 +108,7 @@ def main():
                     start=win.index('static void audio(){'); end=win.index('static void send(){',start)
                     (fixture/'selected.inc').write_text(win[start:end],encoding='utf-8')
                     (fixture/'winmm_teardown_test.cpp').write_bytes(files['winmm_teardown_test.cpp'])
-                    compiler=Path(r'C:\\msys64\\ucrt64\\bin\\g++.exe')
+                    compiler=Path(os.environ['QA047_CXX'])
                     need(compiler.is_file(),'UCRT64 compiler missing')
                     env['PATH']=str(compiler.parent)+os.pathsep+env['PATH']
                     run(compiler,'-std=c++17','-O2','-Wall','-Wextra','-Werror','-I.', 'winmm_teardown_test.cpp','-o','teardown.exe','-static',cwd=fixture)

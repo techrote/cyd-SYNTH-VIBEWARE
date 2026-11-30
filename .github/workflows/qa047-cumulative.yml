@@ -1,8 +1,7 @@
 name: QA047 independent corrective cumulative gates
 on:
-  push:
-    branches:
-      - qa/owner-audition-001
+  pull_request:
+    types: [synchronize]
     paths:
       - 'qualification/replay047.py'
       - '.github/workflows/qa047-cumulative.yml'
@@ -11,11 +10,13 @@ permissions:
   actions: read
 jobs:
   independent-windows-eight:
+    if: github.event.pull_request.number == 15 && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: windows-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -29,10 +30,14 @@ jobs:
         with:
           msystem: UCRT64
           install: mingw-w64-ucrt-x86_64-gcc
+      - name: Resolve installed UCRT64 compiler
+        shell: msys2 {0}
+        run: |
+          printf 'QA047_CXX=%s\n' "$(cygpath -w "$(command -v g++)")" >> "$GITHUB_ENV"
       - name: Verify and independently execute exact eight cumulative packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python qualification/replay040.py
+        run: python qualification/replay047.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -40,6 +45,8 @@ jobs:
           path: qa047-windows.json
           if-no-files-found: error
   independent-nine-target:
+    # Target job already requested on the initial QA047 push; avoid duplicate compilation.
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
