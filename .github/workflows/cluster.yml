@@ -139,11 +139,11 @@ jobs:
             Add-Content -Encoding ascii "$pkg/pe-dependencies.txt" $exe.Name
             Add-Content -Encoding ascii "$pkg/pe-dependencies.txt" $imports
           }
-          # Preserve raw committed native source and reviewed P14 fixture; no checkout newline conversion.
+          # Override runner/repository CRLF settings for both archives; raw blob gates below remain authoritative.
           $packageRoot = (Resolve-Path $pkg).Path
-          git archive --format=zip "--output=$packageRoot/native-source.zip" HEAD cluster
+          git -c core.autocrlf=false -c core.eol=lf archive --format=zip "--output=$packageRoot/native-source.zip" HEAD cluster
           if ($LASTEXITCODE -ne 0) { throw 'Native source export failed' }
-          git -C platform-contract archive --format=zip "--output=$packageRoot/p14-source.zip" HEAD platform/dac-lifecycle/clock_sink.hpp
+          git -C platform-contract -c core.autocrlf=false -c core.eol=lf archive --format=zip "--output=$packageRoot/p14-source.zip" HEAD platform/dac-lifecycle/clock_sink.hpp
           if ($LASTEXITCODE -ne 0) { throw 'P14 source export failed' }
           git rev-parse HEAD:cluster | Set-Content -Encoding ascii "$pkg/source-cluster-tree.txt"
           if ($LASTEXITCODE -ne 0) { throw 'Cluster subtree receipt failed' }
