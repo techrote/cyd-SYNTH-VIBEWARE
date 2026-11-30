@@ -186,3 +186,9 @@ Exact donor #23 68e0d8606dd20099e1e4d3fef950182ae60f1b9d, author run 46237453322
 - `instruments/fm1-ports/grimoire/README.md` `e758348cafcebfb96e628213dc385382bc35015b`
 
 No other instrument, profile registry, QA-owned paths, platform or HYBRID/TTS/MEMBRANE changes. Next: fresh exact-head author CI; independent graphical held-contact panic, clean extracted source rebuild, cumulative Windows replay and nine-profile compile/link. No physical or actual endpoint claim; physical/release/mainline HOLD. Owner decision only after applicable gates. Preserve predecessor for audit; reviewed revert if later authorized merge needs rollback.
+
+
+## Checkpoint 049 — staged PHOSPHOR safety correction (30 Nov 2026)
+- Historical a4ceda14 QA047/048 accepted private Windows/compile only, not promotion; adverse Grimoire and PHOSPHOR findings prevent software promotion. Current a99c13dd author 10/10 workflow success; independent focused Grimoire Windows job 141599573968 completed success, formal QA disposition outstanding.
+- Exact PHOSPHOR M5R3 donor 4372af924d40aaf326af60afc53f0b6acf5eec0f, four-path delta against merge base 287e1054f89fc62c01c8645ee051a7de92a57d34. All four base paths equal merge-base blobs, all four donor blobs match TOUCH witness 7267166731 (72/72 negative vs 72/72 corrected); prior QA030 scoped recommendation 7252736765. Preserve existing cumulative workflow, seven other instruments and target sources. No fresh integrated test claimed. Staged object only pending formal Grimoire disposition; then guarded ref and missing exact-head integrated qualification. No standalone rerun.
+- HYBRID R1R4 92ced2861f1238770a8548a972fd31e9069221f7 admitted desktop scope by QA049 7267356969; separate successor after eight-instrument closure, cumulative workflow pin ee5530707d57a2fd98dd95515e4cc10ba63c6947 pending integrated evidence. Physical/release/mainline HOLD.

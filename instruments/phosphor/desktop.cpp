@@ -29,7 +29,7 @@ void event(SDL_Window* w,const SDL_Event& e,bool& running){
  switch(e.type){
  case SDL_QUIT:running=false;break;
  case SDL_MOUSEBUTTONDOWN:if(e.button.button==SDL_BUTTON_LEFT){pointer(w,e.button.x,e.button.y,true);if(session.dragging())SDL_CaptureMouse(SDL_TRUE);}break;
- case SDL_MOUSEMOTION:if(session.dragging())pointer(w,e.motion.x,e.motion.y,false);break;
+ case SDL_MOUSEMOTION:if(e.motion.state&SDL_BUTTON_LMASK)pointer(w,e.motion.x,e.motion.y,false);break;
  case SDL_MOUSEBUTTONUP:if(e.button.button==SDL_BUTTON_LEFT){session.up();SDL_CaptureMouse(SDL_FALSE);}break;
  case SDL_WINDOWEVENT:if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST||e.window.event==SDL_WINDOWEVENT_HIDDEN){session.panic();SDL_CaptureMouse(SDL_FALSE);}break;
  case SDL_KEYDOWN:if(e.key.keysym.sym==SDLK_ESCAPE||e.key.keysym.sym==SDLK_SPACE){session.panic();SDL_CaptureMouse(SDL_FALSE);}break;
@@ -53,10 +53,18 @@ bool smoke(SDL_Window* w,SDL_Renderer* r,SDL_Texture* texture){
  // Read one pixel in the selected white scene header from the actual renderer.
  SDL_Rect probe{rw/12,rh/24,1,1};uint32_t rgba=0;
  bool read=SDL_RenderReadPixels(r,&probe,SDL_PIXELFORMAT_ARGB8888,&rgba,4)==0&&(rgba&0xffffff)==0xffffff;
- SDL_RenderPresent(r);e.type=SDL_MOUSEBUTTONUP;event(w,e,running);bool released=!session.visual().held();
+ SDL_RenderPresent(r);e.type=SDL_MOUSEBUTTONUP;e.button.button=SDL_BUTTON_LEFT;event(w,e,running);bool released=!session.visual().held();
+ // Route a second held-button gesture through a non-paint area, then into Panic.
+ e.type=SDL_MOUSEBUTTONDOWN;e.button.button=SDL_BUTTON_LEFT;e.button.x=width/2;e.button.y=height/2;event(w,e,running);
+ bool began=session.dragging();
+ e.type=SDL_MOUSEMOTION;e.motion.state=SDL_BUTTON_LMASK;e.motion.x=width/2;e.motion.y=height*23/24;event(w,e,running);
+ bool exited=!session.dragging()&&!session.visual().muted();
+ e.motion.x=width*7/8;event(w,e,running);audio(nullptr,reinterpret_cast<Uint8*>(pcm.data()),int(sizeof(pcm)));
+ bool dragPanic=began&&exited&&session.visual().muted()&&std::all_of(pcm.begin(),pcm.end(),[](int16_t v){return v==0;});
+ e.type=SDL_MOUSEBUTTONUP;e.button.button=SDL_BUTTON_LEFT;event(w,e,running);
  e.type=SDL_KEYDOWN;e.key.keysym.sym=SDLK_ESCAPE;event(w,e,running);audio(nullptr,reinterpret_cast<Uint8*>(pcm.data()),int(sizeof(pcm)));bool quiet=std::all_of(pcm.begin(),pcm.end(),[](int16_t v){return v==0;});
- std::cout<<"SDL graphical smoke audible="<<audible<<" changed="<<changed<<" readback="<<read<<" released="<<released<<" quiet="<<quiet<<'\n';
- return audible>40000&&changed&&read&&released&&quiet;
+ std::cout<<"SDL graphical smoke audible="<<audible<<" changed="<<changed<<" readback="<<read<<" released="<<released<<" quiet="<<quiet<<" drag_panic="<<dragPanic<<'\n';
+ return audible>40000&&changed&&read&&released&&quiet&&dragPanic;
 }
 }
 int main(int argc,char** argv){

@@ -2,7 +2,27 @@
 #include <cassert>
 #include <iostream>
 using namespace phosphor;
+static void panic_path_test(){
+ // Painting may end at another control before this same contact reaches Panic.
+ for(int start=0;start<3;++start){
+  DesktopSession s;s.advance(0);s.down(10,10);s.up();s.down(120,100);
+  s.advance(33334);unsigned audible=0;for(int i=0;i<800;++i)audible+=s.sample()!=0;
+  assert(audible>0);
+  if(start==0){s.move(160,230);assert(!s.dragging());}
+  else {s.up();s.down(start==1?10:100,start==1?230:10);}
+  assert(!s.visual().muted());
+  const auto before=s.visual().audio_control().reset;
+  s.move(280,230);assert(s.visual().muted());assert(!s.dragging());
+  assert(s.visual().audio_control().reset==before+1);
+  for(int i=0;i<800;++i){s.move(280,230);assert(s.sample()==0);}
+  assert(s.visual().audio_control().reset==before+1);
+  s.move(10,10);s.move(120,100);assert(s.visual().muted());
+  s.up();s.down(10,10);assert(!s.visual().muted());
+ }
+ std::cout<<"desktop panic paths PASS (3 paths, 2400 exact silent samples)\n";
+}
 int main(){
+ panic_path_test();
  DesktopSession s;assert(s.advance(0)==0);s.down(10,10);s.down(100,90);
  unsigned audible=0,ticks=0;uint64_t t=0;
  for(int i=0;i<120;++i){t+=33334;ticks+=s.advance(t);for(int j=0;j<800;++j)audible+=s.sample()!=0;}

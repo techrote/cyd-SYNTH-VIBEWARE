@@ -41,7 +41,33 @@ static void panel_work_test(){
  assert(!fail.step(66667,[]{},[&](int,int){++calls;return false;},[](PanelLabel){assert(false);}));assert(calls==1);
  std::cout<<"panel-work PASS completed="<<finished<<" pixels="<<pixel_count<<" pcm="<<pcm_count<<" nonzero="<<nonzero<<" scheduler_bytes="<<sizeof(PanelWork)<<'\n';
 }
+static void panic_path_test(){
+ for(int start=0;start<3;++start){
+  BoardSession b;std::array<int16_t,128> pcm{};
+  b.poll(true,false,0,0,0);b.poll(true,true,10,10,0);b.poll(true,false,0,0,0);
+  b.poll(true,true,120,100,0);b.advance(0);
+  unsigned audible=0;
+  for(unsigned i=0;i<8;++i){const uint64_t now=uint64_t(i)*16000/3;
+   b.poll(true,true,120,100,now);b.advance(now);assert(b.digital(now,pcm.data()));
+   for(auto v:pcm)audible+=v!=0;}
+  assert(audible>0);
+  const uint64_t now=8ull*16000/3;
+  if(start==0)b.poll(true,true,160,230,now);
+  else {b.poll(true,false,0,0,now);b.poll(true,true,start==1?10:100,start==1?230:10,now);}
+  assert(!b.visual().muted());const auto before=b.visual().audio_control().reset;
+  b.poll(true,true,280,230,now);assert(b.visual().muted());
+  assert(b.visual().audio_control().reset==before+1);
+  for(unsigned i=8;i<16;++i){const uint64_t t=uint64_t(i)*16000/3;
+   b.poll(true,true,280,230,t);b.advance(t);assert(b.digital(t,pcm.data()));
+   for(auto v:pcm)assert(v==0);}
+  assert(b.visual().audio_control().reset==before+1);
+  b.poll(true,true,10,10,80000);assert(b.visual().muted());
+  b.poll(true,false,0,0,80000);b.poll(true,true,10,10,80000);assert(!b.visual().muted());
+ }
+ std::cout<<"board panic paths PASS (3 paths, 3072 exact silent samples)\n";
+}
 int main(){
+ panic_path_test();
  panel_work_test();
  BoardSession b;DesktopSession d;
  std::array<int16_t,128> pcm{};
