@@ -201,10 +201,19 @@ jobs:
           cmake --build "$buildRoot" --config Release
           if ($LASTEXITCODE -ne 0) { throw 'Extracted source rebuild failed' }
           $rebuilt = @(Get-ChildItem -LiteralPath "$buildRoot/Release" -Filter '*.exe' -File)
-          if ($rebuilt.Count -ne 23) { throw 'Extracted source executable count mismatch' }
+          # The P14 contract test is built when its pinned header is supplied, but is not shipped.
+          $consumer = @(Get-ChildItem -LiteralPath $extracted -Filter '*.exe' -File | ForEach-Object { $_.Name })
+          if ($consumer.Count -ne 23 -or $consumer -contains 'cluster_reaction_producer.exe') { throw 'Unexpected consumer executable inventory' }
+          $expectedRebuilt = @($consumer + 'cluster_reaction_producer.exe')
+          $actualRebuilt = @($rebuilt | ForEach-Object { $_.Name })
+          $inventoryDelta = @(Compare-Object -ReferenceObject $expectedRebuilt -DifferenceObject $actualRebuilt -CaseSensitive)
+          if ($actualRebuilt.Count -ne 24 -or $inventoryDelta.Count -ne 0) {
+            throw "Extracted source executable inventory mismatch: $($inventoryDelta | Out-String)"
+          }
+          Write-Host 'PASS exact rebuilt executable inventory: 23 consumer + 1 P14 producer test'
           ctest --test-dir "$buildRoot" -C Release -R '^(cluster_reaction_producer|cluster_desktop_waveout)$' --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { throw 'Rebuilt source contract/audio smoke failed' }
-          @($env:PR_HEAD_SHA,'77 raw cluster blobs; exact P14 header; clean extracted build 23 EXEs; producer/audio CTests PASS') | Set-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt'
+          @($env:PR_HEAD_SHA,'77 raw cluster blobs; exact P14 header; clean extracted build exact 23 consumer EXEs + 1 P14 producer test; producer/audio CTests PASS') | Set-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt'
           $audioReceipt = (& './extracted cluster/cluster_desktop_waveout_test.exe' | Out-String)
           if ($LASTEXITCODE -ne 0) { throw 'Extracted R1R4 modeled driver regression failed' }
           Write-Host $audioReceipt
