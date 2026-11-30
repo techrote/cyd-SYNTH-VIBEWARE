@@ -80,7 +80,7 @@ jobs:
               foreach ($viewer in @('cluster_field','cluster_multi_field','cluster_reaction_view')) {
                 Invoke-Checked "$pkg/$viewer.exe" @('--smoke')
               }
-              Invoke-Checked python @("$pkg/spatial_view_smoke.py","$pkg/cluster_checkpoint_udp.exe","$pkg/cluster_reaction_view.exe")
+              Invoke-Checked python @("$pkg/spatial_view_smoke.py","$pkg/cluster_checkpoint_udp.exe","$pkg/cluster_reaction_view.exe",'checkpoint')
               Invoke-Checked "$pkg/cluster_checkpoint.exe" @('--gallery',"$out/replayed gallery")
               $original = @(Get-ChildItem "$pkg/reaction-gallery" -File)
               if ($original.Count -ne 9 -or @(Get-ChildItem "$out/replayed gallery" -File).Count -ne 9) { throw 'Gallery inventory' }
