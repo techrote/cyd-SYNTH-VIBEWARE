@@ -40,19 +40,22 @@ jobs:
           run-id: 46548676632
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: qa063-input
+          merge-multiple: true
       - name: Verify frozen archive and full exact-source coverage
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           if ((git rev-parse HEAD) -cne $env:SOURCE_HEAD -or (git rev-parse 'HEAD^{tree}') -cne $env:SOURCE_TREE) { throw 'Wrong source' }
           function Hash($p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() }
+          New-Item -ItemType Directory qa063-evidence | Out-Null
+          'QA063 verification started' | Set-Content 'qa063-evidence/preflight.txt'
           $zip = (Resolve-Path "qa063-input/$env:APP-Windows.zip").Path
           if ((Hash $zip) -cne $env:EXPECTED) { throw 'Wrong inner archive' }
           $pkg = Join-Path $PWD 'QA063 original package'
           $rebuilt = Join-Path $PWD 'QA063 rebuilt package'
           $evidence = Join-Path $PWD 'qa063-evidence'
-          foreach ($p in @($pkg,$rebuilt,$evidence)) { if (Test-Path $p) { throw 'Non-fresh path' } }
-          New-Item -ItemType Directory "$rebuilt/source",$evidence | Out-Null
+          foreach ($p in @($pkg,$rebuilt)) { if (Test-Path $p) { throw 'Non-fresh path' } }
+          New-Item -ItemType Directory "$rebuilt/source" | Out-Null
           Expand-Archive -LiteralPath $zip -DestinationPath $pkg
           $receipt = @(Get-Content "$pkg/SOURCE.txt")
           if ($receipt.Count -ne 2 -or $receipt[0] -cne $env:SOURCE_HEAD -or $receipt[1] -cne $env:SOURCE_TREE) { throw 'Wrong receipt' }
