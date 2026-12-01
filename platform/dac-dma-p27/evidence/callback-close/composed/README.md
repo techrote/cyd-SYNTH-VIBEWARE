@@ -1,0 +1,12 @@
+# Composed callback admission / QA054 supervisor witness
+
+Research only; detached successor to 28f818df9b39d4359aa71e5077317f499f06062b. Frozen #33/#17 unchanged. No SDK installation, physical intervention, target build, firmware or activation.
+
+Inputs: exact P27 Session, bridge and mock declaration pinned by ../close_witness.py; QA054 supervisor from custody commit 2a6126b1b387f8093444b0a86b42d02e61d9e3fd, path platform/dac-dma-p27/evidence/shutdown-supervisor-witness. Supervisor blob b986dc3195d52e3b952187a0685b9eaf08a3ce53. Transformed Session and bridge blobs are checked as well. No new runtime code or production adoption.
+
+From this directory: python3 run.py ../../.. /path/to/shutdown-supervisor-witness
+Use Python 3, g++ and clang++ with ASan/UBSan. The SDK-shaped stand-ins model callback/refill and driver return/stall, not actual SDK bodies or registers. Local execution used transcribed exact Git-verified headers and a transcription of the prior transform verified by both resulting Git blob hashes. GCC 14.2 and Clang 17 each passed 64 musical rearm/drain cycles (648 total refills, 128 non-neutral musical blocks, every code checked) on original and corrected variants, and 10 corrected terminal cases. Both original variants exited 42 on post-stop refill negative control. Modified supervisor input refused before build. Test and runner exact local blobs 0b4206d677ac4cd02e7e1d1f7a35340e7973a048 and 5f93f372fe4b1fda54d1afc88483b47e18b6e3b6.
+
+Key limitations: denied isolation and an expired pending request never close admission; subsequent valid callbacks still refill neutral in the model. Busy close refuses disable and an admitted writer can finish non-neutral data. A returned disable error or late return cannot clear quarantine. Failure before known enable never gets a successful cleanup claim; failure at async start after modeled enable allows a timely disable but only retains resources. No automatic rearm, no deletion, no proof of actual electrical output or DMA quiescence. Startup failures in this fixture do not simulate partial side effects of SDK errors. The 20 ms synthetic clock is not a hardware safety budget. No TSan, target codegen or scheduling claim.
+
+Next: independent review of composition and disposition of denied/expired admission, then compose the exact SDK return-error overlays with this fixture and prepare one isolated inert target link campaign including cache/atomic placement. No new merge or physical permission.
