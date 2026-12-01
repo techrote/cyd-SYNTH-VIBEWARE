@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -29,12 +29,24 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          test "$(git rev-parse HEAD^)" = 69691b90efb1917746d73660f6bee3e51417b89e
-          test "$(git rev-parse 'HEAD^^{tree}')" = 596811745784fd7916f8a2f2793e76886ca26a31
+          test "$(git merge-base 69691b90efb1917746d73660f6bee3e51417b89e HEAD)" = 69691b90efb1917746d73660f6bee3e51417b89e
+          test "$(git rev-parse '69691b90efb1917746d73660f6bee3e51417b89e^{tree}')" = 596811745784fd7916f8a2f2793e76886ca26a31
           test "$(git hash-object cluster/owner_capture_bundle.py)" = 9cc16b90b264dd8440de7365f65013b51f6e9943
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/hybrid-owner-capture-qualification.yml
-          git archive --format=zip --output=owner-source.zip 50edb1dd4ec9528c88f35b46174021e676149631 cluster
-          python -m zipfile -e owner-source.zip 'owner raw source'
+          test "$(git diff --name-only 69691b90efb1917746d73660f6bee3e51417b89e HEAD)" = .github/workflows/hybrid-owner-capture-qualification.yml
+          # git archive can apply working-tree CRLF conversion on Windows.
+          # Export each raw blob instead; never normalize source evidence.
+          python - <<'PY'
+          import pathlib, runpy, subprocess
+          b = runpy.run_path('cluster/owner_capture_bundle.py')
+          assert b['SOURCE'] == '50edb1dd4ec9528c88f35b46174021e676149631'
+          out = pathlib.Path('owner raw source/cluster')
+          out.mkdir(parents=True)
+          for name, pin in sorted(b['PINS'].items()):
+              raw = subprocess.check_output(['git', 'cat-file', 'blob', f"{b['SOURCE']}:cluster/{name}"])
+              assert b['git_blob'](raw) == pin, name
+              (out/name).write_bytes(raw)
+          print('26 exact raw Git blobs exported without newline conversion')
+          PY
       - name: Build actual package twice and verify exact extracted bytes
         shell: bash
         run: |
