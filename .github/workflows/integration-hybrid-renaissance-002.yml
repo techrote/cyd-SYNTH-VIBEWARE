@@ -1,0 +1,159 @@
+name: Integration HYBRID Renaissance scoped qualification
+on:
+  pull_request:
+    branches: [renaissance/instrument-renaissance-001]
+    paths: ['.github/workflows/integration-hybrid-renaissance-002.yml']
+permissions:
+  contents: read
+jobs:
+  guard:
+    if: github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact overlay and donor trees
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6
+          test "$(git rev-parse HEAD^^)" = 8666e662ab52c7d0f01545c3ca2b9baaeab5e313
+          test "$(git hash-object integration/hybrid-002/overlay_guard.py)" = 89d8b1c5b1a99dcee06fa8661e34537e2be06fee
+          test "$(git hash-object integration/hybrid-002/overlay_manifest.json)" = 275b55e748fcffb05ef3aeca840f55ed7e09d2b9
+          python - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          m=json.loads(Path('integration/hybrid-002/overlay_manifest.json').read_text())
+          for ref in sorted({e['source'] for e in m['entries'].values()}):
+              if subprocess.run(['git','cat-file','-e',ref+'^{commit}']).returncode:
+                  subprocess.run(['git','fetch','--no-tags','origin',ref],check=True)
+          changed=set(subprocess.check_output(['git','diff','--name-only','HEAD^','HEAD'],text=True).splitlines())
+          assert changed=={'.github/workflows/integration-hybrid-renaissance-002.yml','integration/hybrid-002/overlay_guard.py','integration/hybrid-002/overlay_manifest.json'}, changed
+          PY
+          python integration/hybrid-002/overlay_guard.py --repo . --candidate 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6 --group both
+  package:
+    needs: guard
+    if: github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Export exact raw staged blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import subprocess, pathlib
+          root=pathlib.Path('raw staged source')
+          for name in subprocess.check_output(['git','ls-tree','-r','--name-only','HEAD','cluster']).decode().splitlines():
+              p=root/name
+              p.parent.mkdir(parents=True,exist_ok=True)
+              p.write_bytes(subprocess.check_output(['git','cat-file','blob','HEAD:'+name]))
+          PY
+      - name: Build and replay corrected package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python 'raw staged source/cluster/owner_capture_bundle.py' build 'raw staged source/cluster' evidence/owner-capture.zip | tee evidence/build.json
+          python 'raw staged source/cluster/owner_capture_bundle.py' build 'raw staged source/cluster' repeat.zip
+          python 'raw staged source/cluster/owner_capture_bundle.py' verify evidence/owner-capture.zip | tee evidence/verify.json
+          python integration/hybrid-002/overlay_guard.py --archive evidence/owner-capture.zip
+          python - <<'PY'
+          import pathlib, zipfile, subprocess, sys, json, hashlib
+          root=pathlib.Path('owner extracted tools')
+          a=pathlib.Path('evidence/owner-capture.zip').read_bytes()
+          assert a==pathlib.Path('repeat.zip').read_bytes()
+          assert hashlib.sha256(a).hexdigest()=='0e6e833709164effa11c2cefb046e31f3daac05bedf1c30b553d023cca47167f'
+          with zipfile.ZipFile('evidence/owner-capture.zip') as z:
+              assert z.testzip() is None
+              z.extractall(root)
+          m=json.loads((root/'capture-bundle.json').read_bytes())
+          assert len(m['files'])==26
+          assert set(p.name for p in root.iterdir())==set(m['files'])|{'capture-bundle.json'}
+          for name in m['files']:
+              assert (root/name).read_bytes()==(pathlib.Path('raw staged source/cluster')/name).read_bytes(), name
+          tests=sorted(root.glob('*_test.py'))
+          assert len(tests)==10
+          with pathlib.Path('evidence/extracted-tests.txt').open('w',encoding='utf-8') as log:
+              for p in tests:
+                  result=subprocess.run([sys.executable,'-E',p.name],cwd=root,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+                  print(p.name,result.stdout,flush=True)
+                  log.write(p.name+'\n'+result.stdout+'\n')
+                  assert result.returncode==0 and 'Ran 0 tests' not in result.stdout and 'Ran ' in result.stdout, p.name
+          PY
+          python 'raw staged source/cluster/owner_capture_bundle_test.py' 2>&1 | tee evidence/builder-tests.txt
+      - name: Execute exact diagnostic adapter (mock SDK, Linux only)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python 'raw staged source/cluster/multi_tx_diag_test.py' | tee evidence/tx-gcc.txt
+          python 'raw staged source/cluster/multi_tx_diag_test.py' --cxx clang++ --sanitize | tee evidence/tx-clang.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hybrid-renaissance-002-${{ matrix.os }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
+  target:
+    needs: guard
+    if: github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [cyd-multi, cyd-multi-field, cyd-multi-field-bench]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Compile and link exact combined source (no upload)
+        shell: bash
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git hash-object cluster/firmware/src/multi_main.cpp)" = 4cf291232ea8bd04db0cefd029c78ffd101835eb
+          pio --version | tee evidence/toolchain.txt
+          pio run -d cluster/firmware -e "$PROFILE" 2>&1 | tee evidence/build.log
+          pio pkg list -d cluster/firmware -e "$PROFILE" | tee evidence/packages.txt
+          out="cluster/firmware/.pio/build/$PROFILE"
+          test -s "$out/firmware.elf"
+          test -s "$out/firmware.bin"
+          test -s "$out/firmware.map"
+          cp "$out/firmware.map" evidence/
+          {
+            git rev-parse HEAD 'HEAD^{tree}'
+            printf 'profile=%s\n' "$PROFILE"
+            wc -c "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map"
+            sha256sum "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map"
+          } | tee evidence/receipt.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hybrid-renaissance-002-${{ matrix.profile }}-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
