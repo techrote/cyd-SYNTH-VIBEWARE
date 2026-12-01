@@ -42,6 +42,16 @@ void gesture(glyph::Engine& e,int x,int y){e.touch(true,false,0,0);e.touch(true,
 int main(int argc,char** argv){try{
  std::filesystem::path output;if(argc==3&&std::string(argv[1])=="--media"){output=argv[2];std::filesystem::create_directories(output);}else require(argc==1,"usage: replay [--media directory]");
  std::array<int16_t,200> pcm{},split{};uint64_t combined=0;
+ {
+  glyph::Engine safety;
+  safety.touch(true,true,100,100);safety.render(pcm.data(),pcm.size());
+  safety.touch(true,true,290,230);safety.render(pcm.data(),pcm.size());
+  for(auto sample:pcm)require(sample==0,"held drag into panic is silent");
+  safety.touch(true,true,120,120);safety.render(pcm.data(),pcm.size());
+  for(auto sample:pcm)require(sample==0,"held drag cannot restart panic");
+  require(!safety.snapshot().running&&!safety.snapshot().contact,"dragged panic clears contact");
+ }
+
  for(unsigned scene=0;scene<glyph::scenes.size();++scene){
   glyph::Engine a,b;a.reset(scene,1234);b.reset(scene,1234);std::vector<int16_t> media;media.reserve(144000);
   int min=32767,max=-32768;int64_t sum=0;long double square=0;unsigned clipped=0,nonzero=0;
@@ -64,6 +74,11 @@ int main(int argc,char** argv){try{
   a.touch(false,true,100,100);a.render(pcm.data(),pcm.size());for(auto s:pcm)require(s==0,"invalid contact panic");
   a.touch(true,false,0,0);a.touch(true,true,100,100);for(unsigned n=0;n<16;++n)a.render(pcm.data(),pcm.size());require(!a.snapshot().running&&!a.snapshot().contact,"sample-clock touch lease");
  }
+ glyph::Engine crossing;
+ crossing.touch(true,true,100,100);crossing.touch(true,true,200,100);crossing.touch(true,false,0,0);
+ crossing.touch(true,true,100,100);crossing.touch(true,true,100,200);crossing.touch(true,false,0,0);
+ crossing.render(pcm.data(),96);
+ require(crossing.snapshot().encounters[0].age>0,"drawn cursor intersection triggers encounter");
  glyph::Engine drawing;
  drawing.touch(true,true,50,50);drawing.touch(true,true,70,50);drawing.touch(true,true,70,70);drawing.touch(true,true,50,70);drawing.touch(true,true,50,50);drawing.touch(true,false,0,0);
  require(drawing.snapshot().strokes[0].closed,"closed path circulation");
