@@ -1,0 +1,369 @@
+{
+  "code_head": "8910642fbe42907469be32d302ebf8e15844fee2",
+  "code_tree": "e585e42c71091b0d62353d510df1f5322d8ffac5",
+  "boundary": "Cloud-only; no physical CYD execution or acceptance",
+  "workflows": [
+    {
+      "run": 46548676929,
+      "name": "TTS-ARTICULATION-003 feasibility",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676929",
+      "jobs": [
+        {
+          "id": 142306035431,
+          "name": "esp32-frontpanel",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676929/job/142306035431"
+        },
+        {
+          "id": 142306035905,
+          "name": "windows",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676929/job/142306035905"
+        },
+        {
+          "id": 142306035989,
+          "name": "native",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676929/job/142306035989"
+        }
+      ]
+    },
+    {
+      "run": 46548676845,
+      "name": "XENOBIO author qualification",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676845",
+      "jobs": [
+        {
+          "id": 142306035151,
+          "name": "target",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676845/job/142306035151"
+        },
+        {
+          "id": 142306035239,
+          "name": "windows",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676845/job/142306035239"
+        },
+        {
+          "id": 142306035325,
+          "name": "linux",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676845/job/142306035325"
+        }
+      ]
+    },
+    {
+      "run": 46548676626,
+      "name": "TOUCH MEMBRANE",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676626",
+      "jobs": [
+        {
+          "id": 142306035005,
+          "name": "target",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676626/job/142306035005"
+        },
+        {
+          "id": 142306035253,
+          "name": "windows",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676626/job/142306035253"
+        }
+      ]
+    },
+    {
+      "run": 46548676697,
+      "name": "PHASESPACE author qualification",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676697",
+      "jobs": [
+        {
+          "id": 142306034495,
+          "name": "sanitizers",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676697/job/142306034495"
+        },
+        {
+          "id": 142306034771,
+          "name": "native (windows-latest)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676697/job/142306034771"
+        },
+        {
+          "id": 142306034905,
+          "name": "target",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676697/job/142306034905"
+        },
+        {
+          "id": 142306034958,
+          "name": "native (ubuntu-latest)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676697/job/142306034958"
+        }
+      ]
+    },
+    {
+      "run": 46548676632,
+      "name": "Renaissance foundry delivery",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632",
+      "jobs": [
+        {
+          "id": 142306034821,
+          "name": "target (morphogen)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/job/142306034821"
+        },
+        {
+          "id": 142306035048,
+          "name": "windows (glyph)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/job/142306035048"
+        },
+        {
+          "id": 142306035137,
+          "name": "windows (morphogen)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/job/142306035137"
+        },
+        {
+          "id": 142306035320,
+          "name": "target (glyph)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/job/142306035320"
+        }
+      ]
+    },
+    {
+      "run": 46548676598,
+      "name": "TOUCH PHOSPHOR desktop",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676598",
+      "jobs": [
+        {
+          "id": 142306034496,
+          "name": "target",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676598/job/142306034496"
+        },
+        {
+          "id": 142306034928,
+          "name": "windows",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676598/job/142306034928"
+        }
+      ]
+    },
+    {
+      "run": 46548676629,
+      "name": "TTS four-instrument collection",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676629",
+      "jobs": [
+        {
+          "id": 142306034083,
+          "name": "collection-windows",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676629/job/142306034083"
+        },
+        {
+          "id": 142306034444,
+          "name": "collection-native",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676629/job/142306034444"
+        }
+      ]
+    },
+    {
+      "run": 46548676610,
+      "name": "TTS-ARTICULATION-001",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676610",
+      "jobs": [
+        {
+          "id": 142306034009,
+          "name": "native",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676610/job/142306034009"
+        },
+        {
+          "id": 142306034300,
+          "name": "windows",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676610/job/142306034300"
+        },
+        {
+          "id": 142306034307,
+          "name": "esp32-frontpanel",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676610/job/142306034307"
+        }
+      ]
+    },
+    {
+      "run": 46548676634,
+      "name": "CHRONOGRID author qualification",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676634",
+      "jobs": [
+        {
+          "id": 142306034432,
+          "name": "sanitizers",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676634/job/142306034432"
+        },
+        {
+          "id": 142306034696,
+          "name": "native (windows-latest)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676634/job/142306034696"
+        },
+        {
+          "id": 142306034717,
+          "name": "target",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676634/job/142306034717"
+        },
+        {
+          "id": 142306034752,
+          "name": "native (ubuntu-latest)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676634/job/142306034752"
+        }
+      ]
+    },
+    {
+      "run": 46548676609,
+      "name": "Instrument Renaissance stress",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609",
+      "jobs": [
+        {
+          "id": 142306034903,
+          "name": "native (membrane)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306034903"
+        },
+        {
+          "id": 142306035296,
+          "name": "native (phasespace)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035296"
+        },
+        {
+          "id": 142306035309,
+          "name": "native (tts-collection)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035309"
+        },
+        {
+          "id": 142306035346,
+          "name": "native (chronogrid)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035346"
+        },
+        {
+          "id": 142306035357,
+          "name": "native (glyph)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035357"
+        },
+        {
+          "id": 142306035361,
+          "name": "native (phosphor)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035361"
+        },
+        {
+          "id": 142306035369,
+          "name": "native (morphogen)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035369"
+        },
+        {
+          "id": 142306035410,
+          "name": "native (xenobio)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035410"
+        }
+      ]
+    },
+    {
+      "run": 46548676658,
+      "name": "Integration nine-profile board batch",
+      "head": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "status": "completed",
+      "conclusion": "success",
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676658",
+      "jobs": [
+        {
+          "id": 142306033899,
+          "name": "nine-profile-compile-only",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676658/job/142306033899"
+        }
+      ]
+    }
+  ]
+}

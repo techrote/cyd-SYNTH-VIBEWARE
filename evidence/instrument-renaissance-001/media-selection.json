@@ -1,0 +1,66 @@
+{
+  "qualification": "cloud only; unscaled generated core frames",
+  "source_commit_existing": "bc18aba95ad218b0f29620df7a2ecfd08c504b04",
+  "glyph_render_fix": "18d56a46ea799b7f31b68f45d5dd6981108fcff8",
+  "selected_pairs": [
+    {
+      "label": "PHASESPACE: phase-memory basin",
+      "ppm": "phase-basin-5.ppm",
+      "ppm_sha256": "e602cc30c1b2dea1e49c27547cb72798a2fa15216064b7d6e9c9fcf875cefdb8",
+      "wav": "phase-basin-performance.wav",
+      "wav_sha256": "20f8078ed206cb59ae8ee03435a523f2ab0a2d43e561b60ffdffe33de0d25b9a"
+    },
+    {
+      "label": "CHRONOGRID: painted time",
+      "ppm": "time-field.ppm",
+      "ppm_sha256": "384e14062b62a6acadf26d9563b0ed9c205e05951f694e58236c02c185933b28",
+      "wav": "time-field.wav",
+      "wav_sha256": "33153c782408116e02f7d5063a95c7a707602df5dabb3b96c52a34cb38a7d7bb"
+    },
+    {
+      "label": "XENOBIO: trophic memory",
+      "ppm": "scene2.ppm",
+      "ppm_sha256": "2731b1a1e64f2302d82ae1b76b9b4d5afed286bf54408833ac2c76c1a3ba780e",
+      "wav": "scene2.wav",
+      "wav_sha256": "5930314ad59103f01682370507133e3b30ff84217b81e84263041c99e5b2e3cf"
+    },
+    {
+      "label": "MEMBRANE: prepared glass",
+      "ppm": "Prepared-Rub-Glass.ppm",
+      "ppm_sha256": "efbc2a3a0cb82d87753520098b771965e1e99d7282b41018f7f414d0c6785b9f",
+      "wav": "Prepared-Rub-Glass.wav",
+      "wav_sha256": "032790e83e71a68d4666a05c73867c37dda5568f2322e88d96dad48091bbc102"
+    },
+    {
+      "label": "PHOSPHOR: optical cavity",
+      "ppm": "Cavity-3.ppm",
+      "ppm_sha256": "a0b31945ae1ce7e909e8b4b33e193463c94ee508e75aa131efbcdcd32e31b158",
+      "wav": "Cavity-3.wav",
+      "wav_sha256": "ede14ee7f6925b49dd2ee8a4b98a7d37bd4822d6df7532da110c4ca43f2672c1"
+    },
+    {
+      "label": "SPECTRAL MOUTH: painted formant",
+      "ppm": "spectral-mouth.ppm",
+      "ppm_sha256": "96f14c94a8be181e306a6379dda8862a15a20a5e1e935bd892ae4d14e0c38ab2",
+      "wav": "spectral-painted.wav",
+      "wav_sha256": "52b4f202b33914a5150b01495acdc6258d51c02e1109ada066e9915844a0c1e0"
+    },
+    {
+      "label": "MORPHOGEN: Coral",
+      "ppm": "Coral.ppm",
+      "ppm_sha256": "eb3256e2e7bb31e095ff5e60b953161f96744105a8d1b5ae8bc69b6a0c79d03f",
+      "wav": "Coral.wav",
+      "wav_sha256": "a29d532ae8fc98595bc7dbe916e37b52abe590bec96d5d635b54f0222e0bfb4d"
+    },
+    {
+      "label": "GLYPH: Orbits",
+      "ppm": "Orbits.ppm",
+      "ppm_sha256": "9d94091cfb33da04aaff933f4c5b4b4d10d954d542dbeadc1cddffc2862df944",
+      "wav": "Orbits.wav",
+      "wav_sha256": "83ceef331cc3f568db8db10a65c29344eb600aed6f71113654f7ca944d17c28e"
+    }
+  ],
+  "qualified_code_freeze": "8910642fbe42907469be32d302ebf8e15844fee2",
+  "spectral_dc_core_blob": "f36c3f774728c97e238068f510c8c9b307adba0f",
+  "note": "All eight gallery PPM hashes still match after the DC-only speech correction; the SPECTRAL WAV hash is updated. Other core/render blobs are unchanged from their recorded generation commits."
+}

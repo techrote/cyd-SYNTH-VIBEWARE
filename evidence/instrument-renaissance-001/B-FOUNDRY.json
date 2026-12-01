@@ -1,0 +1,521 @@
+{
+  "mission": "INSTRUMENT-RENAISSANCE-001",
+  "lane": "B",
+  "disposition": "CANDIDATE / Draft / HOLD; Metabolism and Palimpsest are LAB scenes",
+  "source": {
+    "qualified_commit": "e67d2178d50d517ed583ecdc41892368c2a97952",
+    "final_integration_commit": "8910642fbe42907469be32d302ebf8e15844fee2",
+    "compared_foundry_blobs": 22,
+    "foundry_blobs_identical": true,
+    "blobs": [
+      {
+        "path": "instruments/glyph/.gitignore",
+        "sha": "59f1d1773148fa29eb567c0d2d9d25e3cb4fe78d",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/CMakeLists.txt",
+        "sha": "5f99e105ae4d99477322c9ffe48be648e9f453d1",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/README.md",
+        "sha": "7beb7761e99b1c9e934780098231dcf2f9a5c380",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/core.hpp",
+        "sha": "8970f3bd294be6ebd74441008726ffb0f52a9fe5",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/desktop.cpp",
+        "sha": "df29436d09b0b3c989e57152634821ce22fcc743",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/platformio.ini",
+        "sha": "32973794472df9151b03997bb2f6e628d01156af",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/replay.cpp",
+        "sha": "ee9541299167315c71105220be8158558b4d9320",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/session.hpp",
+        "sha": "e5a9501bbd7433b606c1d8b587c1ca28eacec642",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/session_test.cpp",
+        "sha": "ecc879baaccb8c83f6de5b72a2b9e042485010e4",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/target/main.cpp",
+        "sha": "4c3e1a233627bedb334988eaef929f10f8ed0dc3",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/glyph/wave_table.hpp",
+        "sha": "db13383046f3231ee9f68bbf20a9c6cb9be1768f",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/.gitignore",
+        "sha": "59f1d1773148fa29eb567c0d2d9d25e3cb4fe78d",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/CMakeLists.txt",
+        "sha": "7493012c9d40cbafb848f87044e44590ac1f589d",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/README.md",
+        "sha": "c66275eea7663f954d7ef868c5af02502650c049",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/core.hpp",
+        "sha": "fe4894023d6065da02ca136945760746dfa1f038",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/desktop.cpp",
+        "sha": "a8b3c7f1a41126bc2ec2131613f60499724ac750",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/platformio.ini",
+        "sha": "ab8eefe60f55e72506b569526c036459a930ce59",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/replay.cpp",
+        "sha": "be9e6e484e6b72fd55210a0337561aae71fb232a",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/session.hpp",
+        "sha": "da4a41db2d09e4d5fca9d91a5a1dd0e59bbae85f",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/session_test.cpp",
+        "sha": "47c60e6fc824c409ce670bd0a6e5ac068eb3b202",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/target/main.cpp",
+        "sha": "77b3db4900965f61e51cd0d541b192f6047b98ec",
+        "mode": "100644"
+      },
+      {
+        "path": "instruments/morphogen/wave_table.hpp",
+        "sha": "96bacb7ce7c80d0c4f393f655304e5315705634e",
+        "mode": "100644"
+      }
+    ],
+    "morphogen_creation": "3537b4a9e030c2cf166d901acc2fb06f338b4611",
+    "glyph_creation": "8807cabd08552eeee126d936871b41456d6b2c7e",
+    "interaction_regressions": "a12f1cbe6ee843ec557f879dc02a0f1313cf7ad8",
+    "glyph_raster_repair": "18d56a46ea799b7f31b68f45d5dd6981108fcff8"
+  },
+  "boundary": {
+    "physical_execution": "NOT RUN",
+    "physical_audio_touch_lcd_rf_stability": "NOT QUALIFIED",
+    "target_adapters": "Digital-only PCM generation/hash, no DAC/I2S/GPIO26 amplifier output",
+    "target_stack_heap_deadlines": "No live measurements; configured/static values only",
+    "main_merge_or_flash": "NONE"
+  },
+  "instruments": {
+    "morphogen": {
+      "identity": "40x25 fixed-point chemical field; four movable probes derive synthesis from fronts and turnover",
+      "scenes": [
+        "Coral",
+        "Mitosis",
+        "Labyrinth",
+        "Frontier",
+        "Islands",
+        "Metabolism (LAB)"
+      ],
+      "engine_bytes": 8156,
+      "snapshot_bytes": 2048,
+      "session_bytes": 15112,
+      "target_static_ram_bytes": 45968,
+      "target_flash_bytes": 335165,
+      "media_hash": "12529453366839772468",
+      "schedule": "40-cell row per 16 samples; full lattice per 400 samples. End-of-step array swaps/reduction make worst-case sample work burstier; physical deadline not established."
+    },
+    "glyph": {
+      "identity": "Four bounded 64-point drawn paths become arc-length musical walkers; corners/encounters generate sound and visible state",
+      "scenes": [
+        "Orbits",
+        "Crossing",
+        "Braids",
+        "Sigils",
+        "Rain",
+        "Palimpsest (LAB)"
+      ],
+      "engine_bytes": 1404,
+      "snapshot_bytes": 1244,
+      "session_bytes": 5948,
+      "target_static_ram_bytes": 35192,
+      "target_flash_bytes": 337321,
+      "media_hash": "2174538144913113430",
+      "schedule": "Four lanes, 64 points per lane; geometry every 96 samples, at most one segment transition per voice/tick"
+    }
+  },
+  "target_common": {
+    "ram_capacity_bytes": 327680,
+    "flash_partition_bytes": 3145728,
+    "configured_pcm_task_stack_bytes": 6144,
+    "strip_buffer_bytes": 2560,
+    "row_scratch_bytes": 640,
+    "psram_required": false,
+    "full_target_framebuffer": false
+  },
+  "local": {
+    "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+    "commands": [
+      "g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread instruments/<instrument>/replay.cpp -o <replay>",
+      "<replay> --media <directory>",
+      "g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread instruments/<instrument>/session_test.cpp -o <session-test>",
+      "<session-test>",
+      "g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie instruments/<instrument>/<fixture>.cpp -o <sanitized-fixture>",
+      "ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=1 UBSAN_OPTIONS=halt_on_error=1 <sanitized-fixture>"
+    ],
+    "outcome": "Both replay/session fixtures PASS optimized GCC and GCC ASan+UBSan; fixed GLYPH replay and session rerun after renderer change.",
+    "coverage": [
+      "six scenes",
+      "deterministic replay",
+      "partition invariance",
+      "120-second simulation",
+      "malformed/extreme touch",
+      "lease expiry",
+      "scene churn",
+      "held drag into panic",
+      "held restart suppression",
+      "queue overflow",
+      "render starvation",
+      "concurrent immutable snapshot exchange",
+      "GLYPH draw/warp/erase/capacity/intersections"
+    ],
+    "renderer_regression": "Independent centerline coverage; horizontal/shallow/steep/reversed/degenerate segments; 4/7-row strip equivalence and buffer guards PASS.",
+    "renderer_negative_control": "New replay against old bc18aba core fails: FAIL centreline gap in horizontal/shallow/steep segment.",
+    "audio_regression": "6/6 GLYPH WAVs byte-identical before and after renderer repair.",
+    "media": "Twelve 6-second mono WAVs at 24kHz and twelve 320x240 PPMs generated; aggregate media hashes above match hosted results.",
+    "limitations": "Local LeakSanitizer disabled due host restrictions. Executor disconnected after tests; local receipt/media presently inaccessible. Individual unavailable file hashes omitted.",
+    "prior_receipt_path": "/tmp/cyd-foundry-evidence/foundry-native-receipt.json",
+    "prior_media_paths": [
+      "/tmp/cyd-foundry-evidence/morphogen",
+      "/tmp/cyd-foundry-evidence/glyph-fixed"
+    ]
+  },
+  "review": "Agent A independently inspected both cores/session ownership and GLYPH raster fix; no blocking arithmetic, indexing or ownership defect found. Source inspection, not additional execution.",
+  "hosted": {
+    "native": {
+      "run_id": 46547157267,
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157267",
+      "source": "e67d2178d50d517ed583ecdc41892368c2a97952",
+      "jobs": [
+        {
+          "id": 142300821933,
+          "name": "native (morphogen)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157267/job/142300821933"
+        },
+        {
+          "id": 142300822087,
+          "name": "native (glyph)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157267/job/142300822087"
+        }
+      ],
+      "evidence": "Directly inspected job logs: optimized GCC replay/session PASS; Clang ASan+UBSan replay/session PASS; each instrument emits six WAV and six PPM; GCC-versus-Clang bytewise media comparison PASS.",
+      "commands": [
+        "g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror -pthread <fixture> -o <gcc>",
+        "clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer <fixture> -o <clang>",
+        "<replay> --media .",
+        "<session-test>",
+        "diff -qr <gcc-media> <clang-media>"
+      ],
+      "artifacts": [
+        {
+          "id": 15440335964,
+          "name": "renaissance-morphogen-native-evidence",
+          "size_bytes": 1837768,
+          "digest": "sha256:e6a30b73b5bac3a29a63dc6b2396ab68cf1c676f018767eb91316ef3354b0042",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157267/artifacts/15440335964"
+        },
+        {
+          "id": 15438754844,
+          "name": "renaissance-glyph-native-evidence",
+          "size_bytes": 1602071,
+          "digest": "sha256:9663a6e0188f6b0420887f5c4a833576cdcc5a97b89126484cae897c430b293e",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157267/artifacts/15438754844"
+        }
+      ]
+    },
+    "delivery": {
+      "run_id": 46547157247,
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247",
+      "source": "e67d2178d50d517ed583ecdc41892368c2a97952",
+      "jobs": [
+        {
+          "id": 142300820550,
+          "name": "target (morphogen)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247/job/142300820550"
+        },
+        {
+          "id": 142300821077,
+          "name": "windows (morphogen)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247/job/142300821077"
+        },
+        {
+          "id": 142300821155,
+          "name": "windows (glyph)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247/job/142300821155"
+        },
+        {
+          "id": 142300821156,
+          "name": "target (glyph)",
+          "status": "completed",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247/job/142300821156"
+        }
+      ],
+      "evidence": "Original, extracted and clean-rebuilt evaluators pass actual SDL Windows graphical/callback smoke. Exported-source identity, archive checksum, extraction, replay and clean-source rebuild gates passed. Both digital-only ESP32 targets compile and link.",
+      "windows_video_driver": "windows",
+      "all_smokes_post_panic_nonzero_samples": 0,
+      "windows_original": {
+        "morphogen": {
+          "frames": 60,
+          "callbacks": 212,
+          "nonzero": 11884
+        },
+        "glyph": {
+          "frames": 57,
+          "callbacks": 215,
+          "nonzero": 12185
+        }
+      },
+      "windows_extracted": {
+        "morphogen": {
+          "frames": 60,
+          "callbacks": 202,
+          "nonzero": 11116
+        },
+        "glyph": {
+          "frames": 59,
+          "callbacks": 205,
+          "nonzero": 11800
+        }
+      },
+      "windows_rebuilt": {
+        "morphogen": {
+          "frames": 59,
+          "callbacks": 201,
+          "nonzero": 10988
+        },
+        "glyph": {
+          "frames": 59,
+          "callbacks": 202,
+          "nonzero": 11418
+        }
+      },
+      "artifacts": [
+        {
+          "id": 15439855457,
+          "name": "glyph-target-receipts-no-firmware",
+          "size_bytes": 612891,
+          "digest": "sha256:b106c3152be6614c498f562d9b6eb60ba446781f3896de3da8a3fc816404632d",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247/artifacts/15439855457"
+        },
+        {
+          "id": 15439700482,
+          "name": "glyph-windows-owner-candidate",
+          "size_bytes": 4576492,
+          "digest": "sha256:885e0add34e1f5ce9c19caca8159c8c6be49e9ed0e3e726ffd6028782ca383ac",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247/artifacts/15439700482"
+        },
+        {
+          "id": 15439580894,
+          "name": "morphogen-windows-owner-candidate",
+          "size_bytes": 4801941,
+          "digest": "sha256:3a5d5f78a6ae691ef8c3f2b7ba4f3273d694dff0378ae8fc7e7217d1e1a1fc8e",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247/artifacts/15439580894"
+        },
+        {
+          "id": 15439506100,
+          "name": "morphogen-target-receipts-no-firmware",
+          "size_bytes": 613167,
+          "digest": "sha256:163bbc40d37dd2a167f08bd3d1d330c9bdb2458df35f5fcd52a4c334c613d098",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46547157247/artifacts/15439506100"
+        }
+      ]
+    },
+    "final_head_delivery": {
+      "run_id": 46548676632,
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "jobs": [
+        {
+          "id": 142306034821,
+          "name": "target (morphogen)",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/job/142306034821"
+        },
+        {
+          "id": 142306035048,
+          "name": "windows (glyph)",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/job/142306035048"
+        },
+        {
+          "id": 142306035137,
+          "name": "windows (morphogen)",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/job/142306035137"
+        },
+        {
+          "id": 142306035320,
+          "name": "target (glyph)",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/job/142306035320"
+        }
+      ],
+      "actual_logs": [
+        {
+          "id": 142306034821,
+          "metrics": [
+            "2026-12-01T00:53:49.4734862Z RAM:   [=         ]  14.0% (used 45968 bytes from 327680 bytes)",
+            "2026-12-01T00:53:49.4735294Z Flash: [=         ]  10.7% (used 335165 bytes from 3145728 bytes)"
+          ]
+        },
+        {
+          "id": 142306035048,
+          "metrics": [
+            "2026-12-01T00:54:03.9072926Z GLYPH graphical smoke frames=60 callbacks=210 nonzero=12055 post_panic_nonzero=0 active_hash=6222764141804028403 quiet_hash=13116511861997605295\r",
+            "2026-12-01T00:54:16.1903397Z GLYPH graphical smoke frames=60 callbacks=210 nonzero=11839 post_panic_nonzero=0 active_hash=2337716007822146079 quiet_hash=13116511861997605295\r",
+            "2026-12-01T00:54:17.5710035Z GLYPH graphical smoke frames=59 callbacks=211 nonzero=11929 post_panic_nonzero=0 active_hash=6222764141804028403 quiet_hash=16519977635064690655\r"
+          ]
+        },
+        {
+          "id": 142306035137,
+          "metrics": [
+            "2026-12-01T00:55:37.8170104Z MORPHOGEN graphical smoke frames=60 callbacks=202 nonzero=11116 post_panic_nonzero=0 active_hash=1408262772387638879 quiet_hash=6293171254412132123\r",
+            "2026-12-01T00:55:47.5644565Z MORPHOGEN graphical smoke frames=60 callbacks=208 nonzero=11756 post_panic_nonzero=0 active_hash=6491837816171871907 quiet_hash=11693177475722002331\r",
+            "2026-12-01T00:55:48.9859221Z MORPHOGEN graphical smoke frames=59 callbacks=205 nonzero=11116 post_panic_nonzero=0 active_hash=13324787945062986283 quiet_hash=6293171254412132123\r"
+          ]
+        },
+        {
+          "id": 142306035320,
+          "metrics": [
+            "2026-12-01T00:55:06.7485798Z RAM:   [=         ]  10.7% (used 35192 bytes from 327680 bytes)",
+            "2026-12-01T00:55:06.7486404Z Flash: [=         ]  10.7% (used 337321 bytes from 3145728 bytes)"
+          ]
+        }
+      ],
+      "artifacts": [
+        {
+          "id": 15440880615,
+          "name": "glyph-target-receipts-no-firmware",
+          "size_bytes": 612892,
+          "digest": "sha256:996137196ff09a035f0290a88ea78089908336a67f903b85c70f5a58b52d71ca",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/artifacts/15440880615"
+        },
+        {
+          "id": 15440336609,
+          "name": "morphogen-windows-owner-candidate",
+          "size_bytes": 4801896,
+          "digest": "sha256:e384536586a3c635fd10d97f4956fbbaf56557f318b9b91809af7e2723c89f32",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/artifacts/15440336609"
+        },
+        {
+          "id": 15440137233,
+          "name": "glyph-windows-owner-candidate",
+          "size_bytes": 4576374,
+          "digest": "sha256:44d079acf6db3eb94af05ff0e32b03f907e257dd245bf4a1d7779eec16e9487e",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/artifacts/15440137233"
+        },
+        {
+          "id": 15439702436,
+          "name": "morphogen-target-receipts-no-firmware",
+          "size_bytes": 613168,
+          "digest": "sha256:764c699b21a30bfcc4a01d650afd6ef018b08d8093ab25c661f8ea552383a5cd",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676632/artifacts/15439702436"
+        }
+      ]
+    },
+    "final_head_native": {
+      "run_id": 46548676609,
+      "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2",
+      "jobs": [
+        {
+          "id": 142306035357,
+          "name": "native (glyph)",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035357"
+        },
+        {
+          "id": 142306035369,
+          "name": "native (morphogen)",
+          "conclusion": "success",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/job/142306035369"
+        }
+      ],
+      "directly_inspected_log_passes": [
+        {
+          "id": 142306035357,
+          "name": "native (glyph)",
+          "lines": [
+            "2026-12-01T01:02:51.4233036Z PASS GLYPH six scenes, draw/warp/erase/capacity, partition replay, panic, malformed touch, lease, 120 s stress; core_bytes=1404 snapshot_bytes=1244 media_hash=2174538144913113430",
+            "2026-12-01T01:02:54.4157552Z PASS GLYPH six scenes, draw/warp/erase/capacity, partition replay, panic, malformed touch, lease, 120 s stress; core_bytes=1404 snapshot_bytes=1244 media_hash=2174538144913113430",
+            "2026-12-01T01:02:55.0414751Z PASS queue overflow, held suppression, render starvation, concurrent snapshot exchange; publications=9991 session_bytes=5948",
+            "2026-12-01T01:02:56.1356594Z PASS queue overflow, held suppression, render starvation, concurrent snapshot exchange; publications=9989 session_bytes=5948"
+          ]
+        },
+        {
+          "id": 142306035369,
+          "name": "native (morphogen)",
+          "lines": [
+            "2026-12-01T01:01:03.5368695Z PASS MORPHOGEN six scenes, partition replay, panic, malformed touch, lease, 120 s stress; core_bytes=8156 snapshot_bytes=2048 media_hash=12529453366839772468",
+            "2026-12-01T01:01:12.4595351Z PASS MORPHOGEN six scenes, partition replay, panic, malformed touch, lease, 120 s stress; core_bytes=8156 snapshot_bytes=2048 media_hash=12529453366839772468",
+            "2026-12-01T01:01:13.0167065Z PASS queue overflow, held suppression, render starvation, concurrent snapshot exchange; publications=9999 session_bytes=15112",
+            "2026-12-01T01:01:13.9483850Z PASS queue overflow, held suppression, render starvation, concurrent snapshot exchange; publications=9998 session_bytes=15112"
+          ]
+        }
+      ],
+      "evidence": "Both instruments pass optimized GCC and Clang ASan+UBSan replay/session. Six-WAV/six-PPM count and bytewise cross-compiler generated-media equality gates pass.",
+      "artifacts": [
+        {
+          "id": 15441181241,
+          "name": "renaissance-morphogen-native-evidence",
+          "size_bytes": 1837768,
+          "digest": "sha256:5a727813649034a607256041b168a8bd16c8a87e0301cb469330ef059f8d9bc0",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/artifacts/15441181241"
+        },
+        {
+          "id": 15441125968,
+          "name": "renaissance-glyph-native-evidence",
+          "size_bytes": 1602072,
+          "digest": "sha256:b4178e96929fb85f18276c094316f113ff4875b871eda792857a83bd474341bc",
+          "url": "https://github.com/techrote/cyd-SYNTH-VIBEWARE/actions/runs/46548676609/artifacts/15441125968"
+        }
+      ]
+    }
+  }
+}
