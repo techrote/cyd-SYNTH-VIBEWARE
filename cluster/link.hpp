@@ -49,6 +49,13 @@ public:
     }
     Completion receive(const Frame& f,uint32_t now) {
         if(!core_.pending()) { if(!core_.ready()) core_.negotiate(f); return Completion::none; }
+        // A READY may arrive after local fallback was selected in this tick.
+        // Complete that job locally before admitting the peer for the next job.
+        if(!core_.ready()) {
+            const auto done=finish(core_.poll(now));
+            core_.negotiate(f);
+            return done;
+        }
         return finish(core_.receive(f,now));
     }
     void disconnect() { core_.disconnect(); hello_sent_=false; }
