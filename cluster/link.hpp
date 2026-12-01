@@ -52,8 +52,9 @@ public:
         // A READY may arrive after local fallback was selected in this tick.
         // Complete that job locally before admitting the peer for the next job.
         if(!core_.ready()) {
+            const bool discovery_pending=!request_.size&&hello_sent_;
             const auto done=finish(core_.poll(now));
-            core_.negotiate(f);
+            if(discovery_pending) core_.negotiate(f);
             return done;
         }
         return finish(core_.receive(f,now));
