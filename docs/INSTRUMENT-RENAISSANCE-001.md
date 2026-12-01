@@ -62,7 +62,7 @@ These are native audition candidates, not installable CYD firmware. Preserved PO
 
 ### PHASESPACE — phase-memory basins
 
-**First gesture:** press M, drag into the top 32 pixels of the field and release. Four bars identify the new topology. Sweep vertically through attraction, weak coupling and repulsion while X plays pitch.
+**First gesture:** press M, drag into the top 32 pixels of the field and release. Four bars identify the new topology. Sweep vertically through attraction, weak coupling and repulsion while horizontal position controls pitch.
 
 **Explore:** hold Flux near the upper/lower edges; tap M to add the second phase well; capture an R gesture crossing the middle and reverse it; compare scale and continuous pitch with Q. Actual oscillator geometry forms the trails. This is bounded delayed coupling, not a claim of mathematical chaos.
 
