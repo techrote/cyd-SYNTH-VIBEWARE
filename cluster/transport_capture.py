@@ -91,7 +91,9 @@ def main():
                 raise ValueError("expected LABEL=PATH")
             captures.append((label, Path(path).read_text(encoding="utf-8")))
         report = compare(captures, args.count, args.warmup)
-        args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        # Exclusive creation protects existing reports and raw inputs, including aliases.
+        with args.out.open("x", encoding="utf-8") as fp:
+            fp.write(json.dumps(report, indent=2) + "\n")
     except (ValueError, OSError) as exc:
         p.exit(2, f"capture rejected: {exc}\n")
 

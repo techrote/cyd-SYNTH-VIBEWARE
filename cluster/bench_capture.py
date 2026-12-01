@@ -138,15 +138,25 @@ def main():
             run["source_log"]=str(path)
             runs.append(run)
     comparisons=compare(runs)
-    args.output.write_text(json.dumps({"schema":2,"firmware_sha256":digest,"board":args.board,
+    csv_path=args.output.with_suffix(".csv")
+    payload=json.dumps({"schema":2,"firmware_sha256":digest,"board":args.board,
         "evidence":"operator-supplied serial log; physical provenance not independently verified",
-        "runs":runs,"comparison":comparisons},indent=2)+"\n",encoding="utf-8")
-    with args.output.with_suffix(".csv").open("w",newline="",encoding="utf-8") as fp:
-        writer=csv.DictWriter(fp,fieldnames=["run","nodes","audio","seed","us","grid","remote"])
-        writer.writeheader()
-        for i,r in enumerate(runs,1):
-            for s in r["samples"]:
-                writer.writerow({"run":i,"nodes":r["header"]["nodes"],"audio":r["header"]["audio"],**s})
+        "runs":runs,"comparison":comparisons},indent=2)+"\n"
+    try:
+        if args.output.resolve()==csv_path.resolve():
+            raise ValueError("JSON and CSV paths must differ")
+        if any(path.exists() or path.is_symlink() for path in (args.output,csv_path)):
+            raise ValueError("both output paths must be unused")
+        # Reserve both destinations before writing. Exclusive opens also reject races/aliases.
+        with args.output.open("x",encoding="utf-8") as json_fp, csv_path.open("x",newline="",encoding="utf-8") as fp:
+            json_fp.write(payload)
+            writer=csv.DictWriter(fp,fieldnames=["run","nodes","audio","seed","us","grid","remote"])
+            writer.writeheader()
+            for i,r in enumerate(runs,1):
+                for s in r["samples"]:
+                    writer.writerow({"run":i,"nodes":r["header"]["nodes"],"audio":r["header"]["audio"],**s})
+    except (OSError,ValueError,RuntimeError) as exc:
+        p.exit(2,f"capture output rejected: {exc}\n")
     if any(not r["complete"] or r["digest_match"] is not True for r in comparisons):
         return 2
     return 0

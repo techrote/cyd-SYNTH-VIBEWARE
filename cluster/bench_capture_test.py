@@ -1,3 +1,9 @@
+import csv
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from bench_capture import parse,compare,hist_summary,HISTOGRAMS
 
@@ -29,6 +35,66 @@ class CaptureTests(unittest.TestCase):
     def test_bounds(self):
         self.assertEqual(hist_summary([0]*23+[1])["p95_upper_us"],None)
         self.assertEqual(hist_summary([0,1]+[0]*22)["p50_upper_us"],2)
+
+class CaptureCliTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="bench capture ")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.log = self.root / "raw.log"
+        self.log.write_text(fixture()+"\n"+fixture(2), encoding="utf-8")
+
+    def run_capture(self, output):
+        cmd = [sys.executable, str(Path(__file__).with_name("bench_capture.py")),
+               str(self.log), "--output", str(output), "--firmware-sha256", "a"*64,
+               "--board", "test"]
+        return subprocess.run(cmd, capture_output=True)
+
+    def test_fresh_pair_and_retry(self):
+        out = self.root / "result.json"
+        self.assertEqual(self.run_capture(out).returncode, 0)
+        companion = out.with_suffix(".csv")
+        saved = [p.read_bytes() for p in (out, companion)]
+        self.assertTrue(all(r["digest_match"] for r in json.loads(saved[0])["comparison"]))
+        with companion.open(newline="", encoding="utf-8") as fp:
+            self.assertEqual(len(list(csv.DictReader(fp))), 128)
+        self.assertEqual(self.run_capture(out).returncode, 2)
+        self.assertEqual([p.read_bytes() for p in (out, companion)], saved)
+
+    def test_either_existing_output_preserves_evidence(self):
+        out = self.root / "result.json"
+        companion = out.with_suffix(".csv")
+        for existing, absent in ((out, companion), (companion, out)):
+            with self.subTest(existing=existing):
+                existing.write_bytes(b"previous evidence\n")
+                self.assertEqual(self.run_capture(out).returncode, 2)
+                self.assertEqual(existing.read_bytes(), b"previous evidence\n")
+                self.assertFalse(absent.exists())
+                existing.unlink()
+
+    def test_raw_log_aliases_and_same_output(self):
+        original = self.log.read_bytes()
+        self.assertEqual(self.run_capture(self.log).returncode, 2)
+        self.assertEqual(self.log.read_bytes(), original)
+        self.assertFalse(self.log.with_suffix(".csv").exists())
+        csv_log = self.root / "raw.csv"
+        self.log.rename(csv_log)
+        self.log = csv_log
+        json_out = self.root / "raw.json"
+        self.assertEqual(self.run_capture(json_out).returncode, 2)
+        self.assertEqual(csv_log.read_bytes(), original)
+        self.assertFalse(json_out.exists())
+        same = self.root / "same.csv"
+        self.assertEqual(self.run_capture(same).returncode, 2)
+        self.assertFalse(same.exists())
+
+    def test_adverse_comparison_retains_pair(self):
+        self.log.write_text(fixture()+"\n"+fixture(2, True), encoding="utf-8")
+        out = self.root / "adverse.json"
+        self.assertEqual(self.run_capture(out).returncode, 2)
+        self.assertFalse(json.loads(out.read_bytes())["comparison"][1]["digest_match"])
+        self.assertTrue(out.with_suffix(".csv").is_file())
+
 
 if __name__=="__main__":
     unittest.main()
