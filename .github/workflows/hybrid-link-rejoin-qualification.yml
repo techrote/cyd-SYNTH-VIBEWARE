@@ -1,0 +1,122 @@
+name: HYBRID075 reconnect qualification
+on:
+  pull_request:
+    branches: [hybrid/link-rejoin-075]
+    paths: ['.github/workflows/hybrid-link-rejoin-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  target:
+    if: github.event.pull_request.head.ref == 'hybrid/link-rejoin-076-qualification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [cyd-coordinator, s3-worker, c3-worker, cyd-worker, cyd-field, cyd-dual, cyd-multi, cyd-multi-field, cyd-multi-field-bench, cyd-lan, s3-lan-worker, c3-lan-worker]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2acec916fbbdd88e3fcb2c68c07e1ad5e7391f75
+          persist-credentials: false
+      - name: Verify exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2acec916fbbdd88e3fcb2c68c07e1ad5e7391f75
+          test "$(git rev-parse 'HEAD^{tree}')" = b806f8599d1c9cf7e81b515902f79d3d6f1ef314
+          test "$(git hash-object --no-filters cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+          test "$(git hash-object --no-filters cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
+          test "$(git hash-object --no-filters cluster/cluster.hpp)" = 59cbadad54211dda93258ce4cfb46a33f53f2932
+          test "$(git hash-object --no-filters cluster/multi.hpp)" = 589006d5096720f874f019696d78e94e3488a788
+          test "$(git hash-object --no-filters cluster/multi_test.cpp)" = 6cddfad8fc0eeb92d83618839cbcd0b684577f98
+          test "$(git hash-object --no-filters cluster/firmware/platformio.ini)" = e0c971cad9345286a8727a68025abe23e7a15dc5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Compile and link only
+        shell: bash
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          mkdir rejoin-target-output
+          pio --version | tee rejoin-target-output/toolchain.txt
+          pio run -d cluster/firmware -e "$PROFILE" 2>&1 | tee rejoin-target-output/build.log
+          pio pkg list -d cluster/firmware -e "$PROFILE" > rejoin-target-output/packages.txt
+          out="cluster/firmware/.pio/build/$PROFILE"
+          for f in firmware.elf firmware.bin firmware.map; do test -s "$out/$f"; done
+          cp "$out/firmware.map" rejoin-target-output/
+          git rev-parse HEAD > rejoin-target-output/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > rejoin-target-output/source-tree.txt
+          printf '%s\n' "$PROFILE" > rejoin-target-output/profile.txt
+          wc -c "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map" > rejoin-target-output/sizes.txt
+          (cd "$out" && sha256sum firmware.elf firmware.bin firmware.map) > rejoin-target-output/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rejoin-target-${{ matrix.profile }}-evidence
+          path: rejoin-target-output/
+          if-no-files-found: warn
+          retention-days: 7
+  native:
+    if: github.event.pull_request.head.ref == 'hybrid/link-rejoin-076-qualification'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2acec916fbbdd88e3fcb2c68c07e1ad5e7391f75
+          persist-credentials: false
+      - name: Verify exact source and replay changed behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 2acec916fbbdd88e3fcb2c68c07e1ad5e7391f75
+          test "$(git rev-parse 'HEAD^{tree}')" = b806f8599d1c9cf7e81b515902f79d3d6f1ef314
+          test "$(git hash-object --no-filters cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+          test "$(git hash-object --no-filters cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
+          test "$(git hash-object --no-filters cluster/cluster.hpp)" = 59cbadad54211dda93258ce4cfb46a33f53f2932
+          test "$(git hash-object --no-filters cluster/multi.hpp)" = 589006d5096720f874f019696d78e94e3488a788
+          test "$(git hash-object --no-filters cluster/multi_test.cpp)" = 6cddfad8fc0eeb92d83618839cbcd0b684577f98
+          test "$(git hash-object --no-filters cluster/firmware/platformio.ini)" = e0c971cad9345286a8727a68025abe23e7a15dc5
+          mkdir rejoin-native-output rejoin-native
+          cat > rejoin-native/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(rejoin_witness LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 17)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+          enable_testing()
+          add_executable(rejoin ../cluster/link_rejoin_test.cpp)
+          add_executable(multi ../cluster/multi_test.cpp)
+          if(MSVC)
+            set_property(TARGET rejoin multi PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+            target_compile_options(rejoin PRIVATE /W4 /WX)
+            target_compile_options(multi PRIVATE /W4 /WX)
+          else()
+            target_compile_options(rejoin PRIVATE -Wall -Wextra -Werror -pedantic)
+            target_compile_options(multi PRIVATE -Wall -Wextra -Werror -pedantic)
+          endif()
+          add_test(NAME reconnect COMMAND rejoin)
+          add_test(NAME multi COMMAND multi)
+          EOF
+          cmake -S rejoin-native -B rejoin-build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee rejoin-native-output/configure.log
+          cmake --build rejoin-build --config Release 2>&1 | tee rejoin-native-output/build.log
+          ctest --test-dir rejoin-build -C Release --output-on-failure -V 2>&1 | tee rejoin-native-output/replay.log
+          git rev-parse HEAD > rejoin-native-output/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > rejoin-native-output/source-tree.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rejoin-native-${{ matrix.os }}-evidence
+          path: rejoin-native-output/
+          if-no-files-found: warn
+          retention-days: 7
