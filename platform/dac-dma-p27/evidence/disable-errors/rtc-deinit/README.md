@@ -1,0 +1,14 @@
+# RTC deinit error propagation witness — Draft/HOLD
+
+Parent e2c4203dd95d9aa99b802476d117fd96e6fd1286. No installed SDK, application, workflow or frozen #33/#17 changes. No target activation.
+
+Pinned ESP-IDF v5.4.2 source f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0: components/esp_driver_dac/dac_common.c (blob 26cd466b5b1be97980d39e5d185e3e36b234e3c3) drops the return from rtc_gpio_deinit in dac_priv_disable_channel. The rtc_io.c implementation (244d3b1282f624f4b09fb8edb0021cb15ab7b75c) returns invalid argument on failed validation, otherwise performs a critical-section mux change and returns ESP_OK; no evidence of an actual failure for valid stock-board mappings. The candidate preserves the existing power-down attempt, lock order and is_enabled state transition if calls return, but reports the deinit error. The prior outer overlay preserves the first returned failure. The software flags are not proof of mux state, isolation, callback cessation or safe deregistration. Quarantine/retention remains required; do not adopt this lower overlay into other driver modes without separate review.
+
+Reproduce from this directory with GCC, Clang and Python 3:
+    python3 rtc_witness.py /path/to/pinned/dac_common.c /path/to/pinned/dac_continuous.c
+
+The second input may also be the exact extracted disable body; full source checked before extraction when supplied. No upstream sources included; obtain Apache-2.0 source separately. Local execution used full reconstructed exact hash-matching dac_common.c and extracted exact hash-matching outer body, with exact parent transform. All generated code exists only in a temporary host test directory.
+
+GCC 14.2 and Clang 17 ASan/UBSan: 24 PM-off + 48 PM-on combinations per compiler, 144 total, across 3 abstract channel masks, independent RTC, interrupt and PM returned-error masks. Twelve additional entry guards across four corrected processes; 3 wrong-source refusals; 4 unpatched-lower negative controls reproduce hidden error despite outer correction. Operation order, balanced modeled locks, retained registration, disabled flags, repeated disable refusal and first error checked. Changed common blob 567de7430375a5324039632e60bba152b479e3ae. Fault values and channels are synthetic; no hardware behavior inferred. Full outer source extraction route and ESP32 compile/link not executed locally. No actual SDK critical section timing, callback ownership or electrical state established.
+
+Independent review: whether continued power-down after a failed mux operation is appropriate, whether other users of common driver could mis-handle changed result, and whether callback context is retained at all failure exits. Do not install or flash. Future isolated compile/link campaign only after coordination; actual shutdown latency/cache closure remains unresolved.
