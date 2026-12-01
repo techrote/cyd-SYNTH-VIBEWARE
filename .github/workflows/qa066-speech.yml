@@ -1,0 +1,178 @@
+name: QA066 independent Renaissance speech
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['.github/workflows/qa066-speech.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  SOURCE: 8910642fbe42907469be32d302ebf8e15844fee2
+  TREE: e585e42c71091b0d62353d510df1f5322d8ffac5
+  P26: 57859079fac8bf8253cca8aaff2a463f6578b2f5
+  P26_TREE: 71f1e34cb55c7607faba25f6f5b4330a84271786
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8910642fbe42907469be32d302ebf8e15844fee2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
+          path: platform-pin
+          persist-credentials: false
+      - name: Rebuild and execute both compilers from exact source
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir qa066-evidence
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git -C platform-pin rev-parse HEAD)" = "$P26"
+          test "$(git -C platform-pin rev-parse 'HEAD^{tree}')" = "$P26_TREE"
+          printf '%s\n' "$SOURCE" "$TREE" "$P26" "$P26_TREE" > qa066-evidence/source.txt
+          g++ --version > qa066-evidence/compiler.txt
+          clang++ --version >> qa066-evidence/compiler.txt
+          for compiler in g++ clang++; do
+            build="$PWD/QA066 $compiler build"
+            flags="-O2 -ffp-contract=off"
+            if [[ "$compiler" == clang++ ]]; then
+              flags="$flags -g -fsanitize=address,undefined -fno-sanitize-recover=all"
+            fi
+            cmake -S instruments/tts-collection -B "$build" -DCMAKE_CXX_COMPILER="$compiler" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="$flags"
+            cmake --build "$build" -j2
+            ctest --test-dir "$build" -V --output-on-failure | tee "qa066-evidence/$compiler-ctest.txt"
+            mkdir "qa066-evidence/$compiler-media"
+            find "$build" -type f \( -name '*.wav' -o -name '*.ppm' -o -name '*.tsv' \) -exec cp -t "qa066-evidence/$compiler-media" {} +
+          done
+      - name: Inspect fresh speech PCM by specimen and time window
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY' | tee qa066-evidence/pcm-stats.csv
+          import array, csv, math, pathlib, sys, wave
+          w=csv.writer(sys.stdout)
+          w.writerow(["compiler","specimen","samples","rate","mean","rms","peak","tail_mean","max_abs_one_second_mean"])
+          for compiler in ("g++","clang++"):
+              paths=sorted(pathlib.Path("qa066-evidence",compiler+"-media").glob("*.wav"))
+              assert paths, compiler
+              for p in paths:
+                  with wave.open(str(p),"rb") as f:
+                      assert f.getnchannels()==1 and f.getsampwidth()==2 and f.getframerate()==24000, p
+                      rate=f.getframerate()
+                      a=array.array("h",f.readframes(f.getnframes()))
+                  if sys.byteorder!="little": a.byteswap()
+                  assert a, p
+                  windows=[a[i:i+rate] for i in range(0,len(a)-rate+1,rate)]
+                  tail=a[-rate:]
+                  w.writerow([compiler,p.name,len(a),rate,sum(a)/len(a),math.sqrt(sum(x*x for x in a)/len(a)),max(abs(x) for x in a),sum(tail)/len(tail),max((abs(sum(x)/len(x)) for x in windows),default=abs(sum(a)/len(a)))])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa066-speech-native-evidence
+          path: qa066-evidence/
+          if-no-files-found: error
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8910642fbe42907469be32d302ebf8e15844fee2
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
+          path: platform-pin
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: 15440411498
+          run-id: 46548676629
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: qa066-input
+          merge-multiple: true
+      - name: Verify pinned archive and rebuild exact source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory qa066-evidence | Out-Null
+          if ((git rev-parse HEAD) -cne $env:SOURCE -or (git rev-parse 'HEAD^{tree}') -cne $env:TREE -or (git -C platform-pin rev-parse HEAD) -cne $env:P26 -or (git -C platform-pin rev-parse 'HEAD^{tree}') -cne $env:P26_TREE) {throw 'Wrong source or platform tree'}
+          @($env:SOURCE,$env:TREE,$env:P26,$env:P26_TREE) | Set-Content qa066-evidence/source.txt
+          $zip=(Resolve-Path 'qa066-input/CYD-TTS-Four-Instrument-Windows.zip').Path
+          if ((Get-FileHash -LiteralPath $zip).Hash.ToLowerInvariant() -cne '0a5e82799f303dc70bf65df756b32d7cc782a6227fbc116e9f156d06c070bd0c') {throw 'Frozen archive digest'}
+          $pkg=Join-Path $PWD 'QA066 original package'
+          Expand-Archive -LiteralPath $zip -DestinationPath $pkg
+          $receipt=@(Get-Content "$pkg/source.txt")
+          if ($receipt.Count -ne 2 -or $receipt[0] -cne $env:SOURCE -or $receipt[1] -cne $env:TREE -or (Get-Content "$pkg/platform.txt" -Raw).Trim() -cne $env:P26) {throw 'Wrong archive receipt'}
+          $seen=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($line in Get-Content "$pkg/manifest.sha256") {
+            if ($line -notmatch '^([A-Fa-f0-9]{64}) ([A-Za-z0-9_. -]+)$') {throw 'Bad manifest row'}
+            $hash=$Matches[1];$name=$Matches[2]
+            if ($name -in @('.','..','manifest.sha256') -or -not $seen.Add($name)) {throw 'Duplicate or unsafe entry'}
+            if ((Get-FileHash -LiteralPath (Join-Path $pkg $name)).Hash -ne $hash) {throw "Bad payload $name"}
+          }
+          $actual=@(Get-ChildItem -LiteralPath $pkg -File -Recurse -Force | Where-Object Name -ne 'manifest.sha256')
+          if ($seen.Count -ne 38 -or $actual.Count -ne 38 -or @($actual | Where-Object { $_.DirectoryName -ne $pkg -or -not $seen.Contains($_.Name) }).Count) {throw 'Incomplete payload coverage'}
+          cmake -S instruments/tts-collection -B 'QA066 clean source build' -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) {throw 'configure'}
+          cmake --build 'QA066 clean source build' --config Release --parallel 2
+          if ($LASTEXITCODE) {throw 'build'}
+          ctest --test-dir 'QA066 clean source build' -C Release -V --output-on-failure | Tee-Object qa066-evidence/ctest.txt
+          if ($LASTEXITCODE) {throw 'CTest'}
+          $rebuilt=Join-Path $PWD 'QA066 rebuilt package'
+          New-Item -ItemType Directory $rebuilt | Out-Null
+          foreach ($name in @('vocalis_windows','phonogrid_windows','vocalis_replay','phonogrid_replay','tts_corpus_replay')) {Copy-Item "QA066 clean source build/first/Release/$name.exe" $rebuilt}
+          Copy-Item 'QA066 clean source build/second/Release/tts003_replay.exe' $rebuilt
+          foreach ($name in @('xenolalia_windows','spectral_mouth_windows','tts_complete_corpus','tts_wave_lifetime_test','tts_renaissance_test')) {Copy-Item "QA066 clean source build/Release/$name.exe" $rebuilt}
+      - name: Independently exercise original and rebuilt graphical and replay paths
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot"
+          $evidence=Join-Path $PWD qa066-evidence
+          $original=Join-Path $PWD 'QA066 original package'
+          $expected=@(Get-ChildItem $original -File | Where-Object Extension -in @('.wav','.ppm','.tsv'))
+          if ($expected.Count -eq 0) {throw 'No reference media'}
+          foreach ($kind in @('original','rebuilt')) {
+            $root=Join-Path $PWD "QA066 $kind package"
+            $work=Join-Path $PWD "QA066 $kind replay work"
+            New-Item -ItemType Directory $work | Out-Null
+            Push-Location $work
+            try {
+              foreach ($name in @('vocalis_replay','phonogrid_replay','tts_corpus_replay','tts003_replay','tts_complete_corpus','tts_wave_lifetime_test','tts_renaissance_test')) {
+                & (Join-Path $root "$name.exe") | Tee-Object "$evidence/$kind-$name.txt"
+                if ($LASTEXITCODE) {throw "$kind $name replay failed"}
+              }
+              $actual=@(Get-ChildItem -File | Where-Object Extension -in @('.wav','.ppm','.tsv'))
+              if ($actual.Count -ne $expected.Count) {throw 'Media count mismatch'}
+              foreach ($file in $expected) {
+                if ((Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath (Join-Path $work $file.Name)).Hash) {throw "Media mismatch $kind $($file.Name)"}
+              }
+              "$kind $($expected.Count) exact media files PASS" | Add-Content "$evidence/media-parity.txt"
+              foreach ($name in @('vocalis_windows','phonogrid_windows','xenolalia_windows','spectral_mouth_windows')) {
+                $exe=Join-Path $root "$name.exe"
+                $p=Start-Process -FilePath $exe -ArgumentList '--smoke' -Wait -PassThru
+                if ($p.ExitCode) {throw "$kind $name GDI failed"}
+                $out=Join-Path $evidence "$kind-$name-waveout.txt"
+                $err=Join-Path $evidence "$kind-$name-waveout-err.txt"
+                $p=Start-Process -FilePath $exe -ArgumentList '--waveout-smoke' -RedirectStandardOutput $out -RedirectStandardError $err -Wait -PassThru
+                $log=Get-Content $out -Raw
+                if ($p.ExitCode -eq 77 -and $log -match 'audio status=-?77\b') {$status='NO_ENDPOINT'}
+                elseif ($p.ExitCode -eq 0 -and $log -match 'completed_nonzero=[1-9]\d*' -and $log -match 'nonzero=[1-9]\d*') {$status='SUBMISSION_AND_OBSERVED_COMPLETION'}
+                else {throw "$kind $name audio failure exit $($p.ExitCode): $log"}
+                "$kind $name GDI=PASS production=$status" | Tee-Object -FilePath "$evidence/graphical.txt" -Append
+              }
+            } finally {Pop-Location}
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa066-speech-windows-evidence
+          path: qa066-evidence/
+          if-no-files-found: error
