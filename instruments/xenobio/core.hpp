@@ -22,7 +22,7 @@ struct Engine {
  int population() const { int n=0; for(auto p:a) n+=p.e>0; return n; }
  void reset(int id){ *this=Engine{}; scene=std::clamp(id,0,5); const auto c=scenes[scene]; rng=c.seed;
   for(int i=0;i<N;++i){food[i]=uint8_t(c.food+random()%16);fertility[i]=uint8_t(scene==4?8:24+random()%24);}
-  for(int i=0;i<c.count;++i) a[i]={int(random()%W),int(random()%H),int(32+random()%44),i%3};
+  for(int i=0;i<c.count;++i) a[i]={int(random()%W),int(random()%H),int(32+random()%44),(i%6==3?1:(i%6==1||i%6==5?2:0))};
  }
  void stop(){ panic=true; held=false; lease=0; for(auto &q:v) q={}; }
  void touch(int x,int y,bool down){
@@ -60,11 +60,13 @@ struct Engine {
    if(mode==0&&population()==0){a[0]={tx,ty,50,2};++recoveries;sound(tx,2,1);}
   }
   std::array<bool,capacity> existed{};for(int i=0;i<capacity;++i)existed[i]=a[i].e>0;
-  for(int i=0;i<capacity;++i){if(!existed[i]||a[i].e<=0)continue;auto &p=a[i];
+  for(int turn=0;turn<capacity;++turn){const int i=(turn+int(ticks%capacity))%capacity;
+   if(!existed[i]||a[i].e<=0)continue;
+   auto &p=a[i];
    p.age=std::min(100000u,p.age+1);
    int bx=p.x,by=p.y,best=-10000;
    constexpr int dx[]={0,1,0,-1,0},dy[]={0,0,1,0,-1};
-   for(int j=0;j<5;++j){int x=p.x+dx[j],y=p.y+dy[j];if(x<0||x>=W||y<0||y>=H)continue;
+   for(int j=0;j<5;++j){const int stride=interactions&&p.s==1?2:1;int x=p.x+dx[j]*stride,y=p.y+dy[j]*stride;if(x<0||x>=W||y<0||y>=H)continue;
     int score=int(food[y*W+x])+int(random()%13);
     if(interactions){
      if(p.s==1)score=score/4+scent[y*W+x]/2;
@@ -81,12 +83,13 @@ struct Engine {
    if(bx!=p.x||by!=p.y)++moves;
    p.x=bx;p.y=by;const int cell=p.y*W+p.x;
    auto &f=food[cell];int eat=std::min(interactions&&p.s==1?3:10,int(f));f=uint8_t(f-eat);
-   p.e=std::clamp(p.e+eat-c.cost,0,100);
+   const int cost=interactions&&p.s==1?std::max(2,c.cost/2):c.cost;
+   p.e=std::clamp(p.e+eat-cost,0,100);
    if(interactions){
     if(p.s==0){scent[cell]=uint8_t(std::min(100,int(scent[cell])+16));++grazes;}
     if(p.s==2)fertility[cell]=uint8_t(std::min(100,int(fertility[cell])+9));
-    if(p.s==1)for(int k=0;k<capacity;++k)if(k!=i&&a[k].e>0&&a[k].s==0&&a[k].x==p.x&&a[k].y==p.y){
-     auto &prey=a[k];const int bite=std::min(18,prey.e);prey.e-=bite;p.e=std::min(100,p.e+bite);++hunts;sound(p.x,p.s,3,p.e);
+    if(p.s==1&&p.e<65)for(int k=0;k<capacity;++k)if(k!=i&&a[k].e>0&&a[k].s==0&&distance(a[k].x,a[k].y,p.x,p.y)<=1){
+     auto &prey=a[k];const int bite=std::min(12,prey.e);prey.e-=bite;p.e=std::min(100,p.e+bite);++hunts;sound(p.x,p.s,3,p.e);
      if(prey.e==0){++deaths;fertility[cell]=uint8_t(std::min(100,int(fertility[cell])+12));}break;
     }
     if(p.s==2&&(ticks&7u)==0)for(int k=0;k<capacity;++k)if(a[k].e>0&&a[k].s==0&&a[k].x==p.x&&a[k].y==p.y){
