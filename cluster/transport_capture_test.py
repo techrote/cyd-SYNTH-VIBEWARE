@@ -1,3 +1,9 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from transport_capture import compare, read_jobs, stats
 
@@ -41,6 +47,69 @@ class TransportCaptureTests(unittest.TestCase):
     def test_nearest_rank(self):
         self.assertEqual(stats([5, 1, 3]), dict(count=3, p50=3, p95=5, p99=5, max=5))
         self.assertIsNone(stats([]))
+
+
+class TransportCaptureCliTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="transport capture ")
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.local = self.root / "local.log"
+        self.remote = self.root / "remote.log"
+        self.local.write_text(log(["local"] * 2), encoding="utf-8")
+        self.remote.write_text(log(["remote"] * 2), encoding="utf-8")
+
+    def run_capture(self, output):
+        cmd = [sys.executable, str(Path(__file__).with_name("transport_capture.py")),
+               "--count", "2", "--out", str(output),
+               f"local={self.local}", f"remote={self.remote}"]
+        return subprocess.run(cmd, capture_output=True)
+
+    def test_fresh_and_existing_output(self):
+        out = self.root / "result.json"
+        self.assertEqual(self.run_capture(out).returncode, 0)
+        data = out.read_bytes()
+        self.assertTrue(json.loads(data)["matched_grid_digests"])
+        self.assertEqual(self.run_capture(out).returncode, 2)
+        self.assertEqual(out.read_bytes(), data)
+        out.write_bytes(b"previous evidence\n")
+        self.assertEqual(self.run_capture(out).returncode, 2)
+        self.assertEqual(out.read_bytes(), b"previous evidence\n")
+
+    def test_raw_capture_is_not_an_output(self):
+        for path in (self.local, self.remote):
+            with self.subTest(path=path):
+                self.local.write_text(log(["local"] * 2), encoding="utf-8")
+                self.remote.write_text(log(["remote"] * 2), encoding="utf-8")
+                data = path.read_bytes()
+                self.assertEqual(self.run_capture(path).returncode, 2)
+                self.assertEqual(path.read_bytes(), data)
+
+    def test_hardlink_alias(self):
+        alias = self.root / "alias.json"
+        try:
+            os.link(self.local, alias)
+        except OSError as exc:
+            self.skipTest(f"hardlink unavailable: {exc}")
+        data = self.local.read_bytes()
+        self.assertEqual(self.run_capture(alias).returncode, 2)
+        self.assertEqual(self.local.read_bytes(), data)
+
+    def test_symlink_alias(self):
+        alias = self.root / "alias.json"
+        try:
+            alias.symlink_to(self.remote)
+        except OSError as exc:
+            self.skipTest(f"symlink unavailable: {exc}")
+        data = self.remote.read_bytes()
+        self.assertEqual(self.run_capture(alias).returncode, 2)
+        self.assertEqual(self.remote.read_bytes(), data)
+
+    def test_invalid_capture_does_not_create_output(self):
+        self.remote.write_text("malformed", encoding="utf-8")
+        out = self.root / "result.json"
+        self.assertEqual(self.run_capture(out).returncode, 2)
+        self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":
