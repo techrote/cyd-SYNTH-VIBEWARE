@@ -130,6 +130,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'Extracted ecology renaissance fixture failed'}
           & './extracted Xeno/Xenobio.exe' --smoke
           if ($LASTEXITCODE -ne 0) {throw 'Extracted GDI smoke failed'}
+          # Build and execute the already-verified archive source.
+          cmake -S 'extracted Xeno/source' -B 'rebuilt Xeno' -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source configure failed'}
+          cmake --build 'rebuilt Xeno' --config Release
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source build failed'}
+          ctest --test-dir 'rebuilt Xeno' -C Release --output-on-failure -V
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted source CTest failed'}
+          New-Item -ItemType Directory -Path 'rebuilt Xeno media' | Out-Null
+          & './rebuilt Xeno/Release/xenobio_replay.exe' 'rebuilt Xeno media'
+          if ($LASTEXITCODE -ne 0) {throw 'Rebuilt core media replay failed'}
+          & './rebuilt Xeno/Release/xenobio_runtime_test.exe' 'rebuilt Xeno media/runtime.ppm'
+          if ($LASTEXITCODE -ne 0) {throw 'Rebuilt runtime media replay failed'}
+          & './rebuilt Xeno/Release/Xenobio.exe' --smoke
+          if ($LASTEXITCODE -ne 0) {throw 'Rebuilt GDI smoke failed'}
+          $originalMedia = @(Get-ChildItem 'extracted Xeno/media' -File | Sort-Object Name)
+          $rebuiltMedia = @(Get-ChildItem 'rebuilt Xeno media' -File | Sort-Object Name)
+          if ($originalMedia.Count -ne 15 -or $rebuiltMedia.Count -ne 15) {throw 'Rebuilt media inventory mismatch'}
+          for ($i = 0; $i -lt $originalMedia.Count; $i++) {
+            if ($originalMedia[$i].Name -cne $rebuiltMedia[$i].Name -or
+                (Get-FileHash $originalMedia[$i].FullName -Algorithm SHA256).Hash -ne (Get-FileHash $rebuiltMedia[$i].FullName -Algorithm SHA256).Hash) {
+              throw "Rebuilt media differs: $($originalMedia[$i].Name)"
+            }
+          }
+          Write-Host 'PASS extracted-source rebuild, native CTest, rebuilt GDI smoke and 15 byte-identical media files'
           (Get-FileHash Xenobio-Windows.zip -Algorithm SHA256).Hash | Set-Content -Encoding ascii Xenobio-Windows.sha256
       - uses: actions/upload-artifact@v4
         with:

@@ -235,10 +235,21 @@ class Panel {
  static constexpr std::array<uint16_t,4> colors{{0x07ff,0xf81f,0xffe0,0x87f0}};
  static void pixel(uint16_t* out,int x,uint16_t c){if(x>=0&&x<width)out[x]=c;}
  void segment(uint16_t* out,int y,Point a,Point b,uint16_t color)const{
-  if(y<std::min(a.y,b.y)||y>std::max(a.y,b.y))return;
-  if(a.y==b.y){for(int x=std::min(a.x,b.x);x<=std::max(a.x,b.x);++x)pixel(out,x,color);return;}
-  const int x=a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y);
-  pixel(out,x-1,color);pixel(out,x,color);pixel(out,x+1,color);
+  // Clip the continuous segment to this pixel row's one-pixel stroke band.
+  // A shallow line covers a span of x, not one sample at the row centre.
+  if(a.y>b.y)std::swap(a,b);
+  if(y<int(a.y)-1||y>int(b.y)+1)return;
+  int first=0,last=0;
+  if(a.y==b.y){first=std::min(a.x,b.x);last=std::max(a.x,b.x);}
+  else {
+   const int dy=b.y-a.y,dx=b.x-a.x;
+   const int low=std::max(int(a.y),y-1),high=std::min(int(b.y),y+1);
+   const int lo=int(a.x)*dy+dx*(low-a.y),hi=int(a.x)*dy+dx*(high-a.y);
+   // Engine points are nonnegative; these interpolated numerators are too.
+   first=std::min(lo,hi)/dy;last=(std::max(lo,hi)+dy-1)/dy;
+  }
+  first=std::max(0,first-1);last=std::min(width-1,last+1);
+  for(int x=first;x<=last;++x)out[x]=color;
  }
 public:
  void capture(const Snapshot& s){s_=s;}

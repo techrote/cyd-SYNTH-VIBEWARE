@@ -37,10 +37,48 @@ uint64_t geometry(const glyph::Snapshot& s){
  for(const auto& path:s.strokes){h=(h^path.count)*1099511628211ull;h=(h^path.closed)*1099511628211ull;for(unsigned i=0;i<path.count;++i){h=(h^uint16_t(path.points[i].x))*1099511628211ull;h=(h^uint16_t(path.points[i].y))*1099511628211ull;}}
  return h;
 }
+void renderContinuity(){
+ const std::array<std::array<glyph::Point,2>,7> lines{{
+  {{{40,70},{280,70}}},{{{40,80},{280,105}}},{{{40,160},{280,135}}},
+  {{{100,35},{120,205}}},{{{260,200},{245,35}}},{{{160,40},{160,200}}},{{{60,60},{60,60}}}
+ }};
+ glyph::Snapshot blank;blank.running=true;blank.selected=255;
+ glyph::Panel background;background.capture(blank);
+ std::vector<uint16_t> base(320*240),whole(320*240),strips(320*240),reversed(320*240);
+ for(int y=0;y<240;++y)require(background.row(y,base.data()+y*320),"background row");
+ for(const auto& endpoints:lines){
+  auto state=blank;state.strokes[0].count=2;state.strokes[0].points[0]=endpoints[0];state.strokes[0].points[1]=endpoints[1];
+  glyph::Panel panel;panel.capture(state);
+  for(int y=0;y<240;++y)require(panel.row(y,whole.data()+y*320),"continuous full rows");
+  // Compare a full image with the target's four-row strips and a seven-row partition.
+  for(int group:{4,7}){
+   std::array<uint16_t,320*7+2> tile{};
+   for(int start=0;start<240;start+=group){
+    const int count=std::min(group,240-start);tile.front()=tile[count*320+1]=0xbeef;
+    for(int j=count-1;j>=0;--j)require(panel.row(start+j,tile.data()+1+j*320),"reverse strip row order");
+    require(tile.front()==0xbeef&&tile[count*320+1]==0xbeef,"strip guard");
+    std::copy_n(tile.data()+1,count*320,strips.data()+start*320);
+   }
+   require(strips==whole,"strip partition equals complete raster");
+  }
+  std::swap(state.strokes[0].points[0],state.strokes[0].points[1]);panel.capture(state);
+  for(int y=0;y<240;++y)require(panel.row(y,reversed.data()+y*320),"reversed geometric line");
+  // Independent integer line walk: every centreline pixel must be painted.
+  int x=endpoints[0].x,y=endpoints[0].y;const int ex=endpoints[1].x,ey=endpoints[1].y;
+  const int dx=std::abs(ex-x),dy=-std::abs(ey-y),sx=x<ex?1:-1,sy=y<ey?1:-1;int error=dx+dy;
+  for(;;){
+   require(whole[y*320+x]!=base[y*320+x],"centreline gap in horizontal/shallow/steep segment");
+   if(x==ex&&y==ey)break;
+   const int twice=2*error;if(twice>=dy){error+=dy;x+=sx;}if(twice<=dx){error+=dx;y+=sy;}
+  }
+  require(reversed==whole,"segment reversal preserves coverage");
+ }
+}
 void gesture(glyph::Engine& e,int x,int y){e.touch(true,false,0,0);e.touch(true,true,x,y);e.touch(true,false,0,0);}
 }
 int main(int argc,char** argv){try{
  std::filesystem::path output;if(argc==3&&std::string(argv[1])=="--media"){output=argv[2];std::filesystem::create_directories(output);}else require(argc==1,"usage: replay [--media directory]");
+ renderContinuity();
  std::array<int16_t,200> pcm{},split{};uint64_t combined=0;
  {
   glyph::Engine safety;
