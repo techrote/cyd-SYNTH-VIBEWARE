@@ -1,0 +1,219 @@
+name: Renaissance foundry delivery
+on:
+  pull_request:
+    paths:
+      - 'instruments/morphogen/**'
+      - 'instruments/glyph/**'
+      - '.github/workflows/renaissance-foundry.yml'
+permissions:
+  contents: read
+concurrency:
+  group: renaissance-foundry-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'renaissance/instrument-renaissance-001'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        instrument: [morphogen, glyph]
+    env:
+      INSTRUMENT: ${{ matrix.instrument }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 diffutils git
+      - name: Export exact source and build actual-core evaluator
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          instrument="$INSTRUMENT"
+          application=$(printf '%s' "$instrument" | tr '[:lower:]' '[:upper:]')
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          stage="$PWD/owner package"
+          mkdir -p "$stage/source" "$stage/media" "$stage/notices"
+          git -c core.autocrlf=false -c core.eol=lf archive --format=tar HEAD "instruments/$instrument" | tar -xf - --strip-components=2 -C "$stage/source"
+          git rev-parse HEAD 'HEAD^{tree}' > "$stage/SOURCE.txt"
+          : > "$stage/SOURCE_BLOBS.tsv"
+          count=0
+          while IFS= read -r -d '' path; do
+            rel=${path#instruments/$instrument/}
+            expected=$(git rev-parse "HEAD:$path")
+            actual=$(git hash-object --no-filters "$stage/source/$rel")
+            test "$actual" = "$expected"
+            printf '%s\t%s\n' "$expected" "$rel" >> "$stage/SOURCE_BLOBS.tsv"
+            count=$((count+1))
+          done < <(git ls-tree -r --name-only -z HEAD "instruments/$instrument")
+          test "$count" -ge 7
+          for file in core.hpp session.hpp replay.cpp session_test.cpp desktop.cpp platformio.ini target/main.cpp; do
+            test -f "$stage/source/$file"
+          done
+          cd "$stage/source"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror replay.cpp -o ../replay.exe -static
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread session_test.cpp -o ../session-test.exe -static
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I/ucrt64/include/SDL2 desktop.cpp -o "../$application.exe" -lSDL2 -static-libgcc -static-libstdc++
+          cd "$stage"
+          ./replay.exe --media media
+          ./session-test.exe
+          g++ --version > TOOLCHAIN.txt
+          pacman -Q mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 >> TOOLCHAIN.txt
+          queue=("$application.exe" replay.exe session-test.exe)
+          : > IMPORTS.txt
+          : > notices/PACKAGES.txt
+          windows=$(cygpath -u "$(powershell.exe -NoProfile -Command '$env:SystemRoot' | tr -d '\r')")
+          for ((i=0;i<${#queue[@]};i++)); do
+            obj="${queue[i]}"
+            printf '%s\n' "$obj" >> IMPORTS.txt
+            objdump -p "$obj" | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r' > imports.tmp
+            cat imports.tmp >> IMPORTS.txt
+            while IFS= read -r dll; do
+              path=$(find /ucrt64/bin -maxdepth 1 -iname "$dll" -print -quit)
+              if [[ -n "$path" ]]; then
+                if [[ ! -f "$dll" ]]; then
+                  cp "$path" "$dll"
+                  queue+=("$dll")
+                  pkg=$(pacman -Qoq "$path")
+                  pacman -Q "$pkg" >> notices/PACKAGES.txt
+                  mkdir -p "notices/$pkg"
+                  notices=0
+                  while IFS= read -r license; do
+                    if [[ -f "$license" ]]; then cp "$license" "notices/$pkg/"; notices=$((notices+1)); fi
+                  done < <(pacman -Qlq "$pkg" | grep '/share/licenses/' || true)
+                  test "$notices" -gt 0
+                fi
+              elif [[ -f "$windows/System32/$dll" || "${dll,,}" == api-ms-win-* || "${dll,,}" == ext-ms-win-* ]]; then
+                printf 'system: %s\n' "$dll" >> IMPORTS.txt
+              else
+                printf 'Unresolved non-system dependency: %s\n' "$dll" >&2
+                exit 1
+              fi
+            done < imports.tmp
+          done
+          rm imports.tmp
+          test -f SDL2.dll
+          find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - name: Original actual Windows graphical smoke without compiler PATH
+        shell: pwsh
+        run: |
+          $application = $env:INSTRUMENT.ToUpperInvariant()
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:SDL_VIDEODRIVER = 'windows'
+          Set-Location 'owner package'
+          & ".\$application.exe" --smoke
+          if ($LASTEXITCODE -ne 0) { throw 'Original SDL renderer/audio-callback smoke failed' }
+      - name: Archive, checksum and extract with spaces
+        shell: pwsh
+        run: |
+          $application = $env:INSTRUMENT.ToUpperInvariant()
+          $zip = "$application-Windows.zip"
+          Compress-Archive -Path 'owner package/*' -DestinationPath $zip
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content -Encoding ascii "$zip.sha256"
+          Expand-Archive -LiteralPath $zip -DestinationPath 'extracted owner package'
+      - name: Verify extracted custody and replay, then rebuild extracted source
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          instrument="$INSTRUMENT"
+          application=$(printf '%s' "$instrument" | tr '[:lower:]' '[:upper:]')
+          repo="$PWD"
+          extracted="$PWD/extracted owner package"
+          rebuilt="$PWD/clean rebuilt package"
+          cd "$extracted"
+          sha256sum -c SHA256SUMS.txt
+          cmp SOURCE.txt <(git -C "$repo" rev-parse HEAD 'HEAD^{tree}')
+          count=0
+          while IFS=$'\t' read -r expected rel; do
+            test "$expected" = "$(git -C "$repo" rev-parse "HEAD:instruments/$instrument/$rel")"
+            test "$expected" = "$(git hash-object --no-filters "source/$rel")"
+            count=$((count+1))
+          done < SOURCE_BLOBS.tsv
+          test "$count" -ge 7
+          ./replay.exe --media "reproduced media"
+          diff -qr media "reproduced media"
+          ./session-test.exe
+          mkdir -p "$rebuilt/source"
+          cp -R source/. "$rebuilt/source/"
+          cp ./*.dll "$rebuilt/"
+          while IFS=$'\t' read -r expected rel; do
+            test "$expected" = "$(git hash-object --no-filters "$rebuilt/source/$rel")"
+          done < SOURCE_BLOBS.tsv
+          cd "$rebuilt/source"
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror replay.cpp -o ../replay.exe -static
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread session_test.cpp -o ../session-test.exe -static
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I/ucrt64/include/SDL2 desktop.cpp -o "../$application.exe" -lSDL2 -static-libgcc -static-libstdc++
+          cd "$rebuilt"
+          ./replay.exe --media media
+          diff -qr "$extracted/media" media
+          ./session-test.exe
+      - name: Extracted and rebuilt actual Windows graphical smoke
+        shell: pwsh
+        run: |
+          $application = $env:INSTRUMENT.ToUpperInvariant()
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:SDL_VIDEODRIVER = 'windows'
+          foreach ($folder in @('extracted owner package', 'clean rebuilt package')) {
+            Push-Location $folder
+            & ".\session-test.exe"
+            if ($LASTEXITCODE -ne 0) { throw "Session fixture failed in $folder" }
+            & ".\$application.exe" --smoke
+            if ($LASTEXITCODE -ne 0) { throw "SDL renderer/audio-callback smoke failed in $folder" }
+            Pop-Location
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.instrument }}-windows-owner-candidate
+          path: |
+            *-Windows.zip
+            *-Windows.zip.sha256
+          if-no-files-found: error
+  target:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'renaissance/instrument-renaissance-001'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        instrument: [morphogen, glyph]
+    defaults:
+      run:
+        working-directory: instruments/${{ matrix.instrument }}
+    env:
+      INSTRUMENT: ${{ matrix.instrument }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Exact-source classic ESP32 compile and link
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          mkdir -p target-receipts
+          git rev-parse HEAD 'HEAD^{tree}' > target-receipts/source.txt
+          git -C ../.. ls-tree -r HEAD "instruments/$INSTRUMENT" > target-receipts/source-blobs.txt
+          test -s target-receipts/source-blobs.txt
+          cp platformio.ini target-receipts/
+          python -m pip install platformio==6.1.18 intelhex==2.3.0
+          pio --version > target-receipts/toolchain.txt
+          environment="cyd-$INSTRUMENT-digital"
+          pio run -e "$environment" 2>&1 | tee target-receipts/build.log
+          pio run -e "$environment" -t size 2>&1 | tee target-receipts/size.log
+          pio pkg list > target-receipts/packages.txt
+          find .pio/libdeps -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) -print0 | sort -z | xargs -0 -r sha256sum > target-receipts/notice-hashes.txt
+          cp ".pio/build/$environment/firmware.map" target-receipts/
+          sha256sum ".pio/build/$environment/firmware.elf" > target-receipts/elf.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.instrument }}-target-receipts-no-firmware
+          path: instruments/${{ matrix.instrument }}/target-receipts/
+          if-no-files-found: error

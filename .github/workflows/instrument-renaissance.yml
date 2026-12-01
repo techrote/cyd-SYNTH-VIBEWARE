@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        instrument: [phasespace, chronogrid, xenobio, membrane, phosphor, morphogen, tts-collection]
+        instrument: [phasespace, chronogrid, xenobio, membrane, phosphor, morphogen, glyph, tts-collection]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,15 +34,26 @@ jobs:
           mkdir -p "$out/gcc" "$out/clang"
           sources="renaissance_test.cpp"
           if [[ "$INSTRUMENT" == morphogen || "$INSTRUMENT" == glyph ]]; then sources="replay.cpp session_test.cpp"; fi
+          run_fixture() {
+            case "$1" in
+              replay.cpp) "$2" --media . ;;
+              session_test.cpp) "$2" ;;
+              *) "$2" . ;;
+            esac
+          }
           for file in $sources; do
             src="$GITHUB_WORKSPACE/instruments/$INSTRUMENT/$file"
             name=$(basename "$file" .cpp)
             test -s "$src"
             g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror -pthread "$src" -o "$out/$name-gcc"
-            (cd "$out/gcc" && "$out/$name-gcc" .) | tee "$out/$name-gcc.log"
+            (cd "$out/gcc" && run_fixture "$file" "$out/$name-gcc") | tee "$out/$name-gcc.log"
             clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer "$src" -o "$out/$name-clang"
-            (cd "$out/clang" && "$out/$name-clang" .) | tee "$out/$name-clang.log"
+            (cd "$out/clang" && run_fixture "$file" "$out/$name-clang") | tee "$out/$name-clang.log"
           done
+          if [[ "$INSTRUMENT" == morphogen || "$INSTRUMENT" == glyph ]]; then
+            test "$(find "$out/gcc" -name '*.wav' -type f | wc -l)" -eq 6
+            test "$(find "$out/gcc" -name '*.ppm' -type f | wc -l)" -eq 6
+          fi
           diff -qr "$out/gcc" "$out/clang"
           git rev-parse HEAD 'HEAD^{tree}' > "$out/SOURCE.txt"
           g++ --version > "$out/TOOLCHAIN.txt"

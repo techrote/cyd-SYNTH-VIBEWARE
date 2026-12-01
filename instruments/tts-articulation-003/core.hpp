@@ -242,12 +242,13 @@ struct Panel {
     void touch(bool down,int x,int y){
         if(!down){release();return;}
         if(x<0||x>=320||y<0||y>=240){cancel();return;}
+        // Safety control stays reachable during an existing edit gesture.
+        if(y<24&&x>=240){if(!blocked)cancel();return;}
         if(blocked)return;
         bool first=!held;held=true;
         if(y<24){
             if(!first)return;
             if(x<80){toggle();return;}
-            if(x>=240){cancel();return;}
             if(spectral){if(x<160){spec.start();++epoch;}
                 else if(x<200){if(spec.state==State::Paused)spec.resume();else{spec.pause();++epoch;}}
                 else{spec.loop=!spec.loop;if(spec.state==State::Playing||spec.state==State::Looping)spec.state=spec.loop?State::Looping:State::Playing;}}
