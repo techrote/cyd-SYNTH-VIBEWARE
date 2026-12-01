@@ -1,0 +1,147 @@
+name: QA068 independent Renaissance phase and grid Windows
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['.github/workflows/qa068-phase-grid.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - instrument: phasespace
+            run: 46548676697
+            artifact: 15440476249
+            inner: 419fc7091a7359bb7a9da559197da6fa6fa0cbf02dc93dfa9647f9b54ba249a6
+            manifest: SHA256SUMS.txt
+            count: 38
+            media: 23
+            renaissance: 7
+          - instrument: chronogrid
+            run: 46548676634
+            artifact: 15441180419
+            inner: 0ab9947f09b5c33332b3c0fee62a7b290140b02186f82215a0e768ad72d60c04
+            manifest: manifest.sha256
+            count: 36
+            media: 21
+            renaissance: 3
+    env:
+      APP: ${{ matrix.instrument }}
+      INNER: ${{ matrix.inner }}
+      MANIFEST: ${{ matrix.manifest }}
+      COUNT: ${{ matrix.count }}
+      MEDIA_COUNT: ${{ matrix.media }}
+      RENAISSANCE_COUNT: ${{ matrix.renaissance }}
+      SOURCE_HEAD: 8910642fbe42907469be32d302ebf8e15844fee2
+      SOURCE_TREE: e585e42c71091b0d62353d510df1f5322d8ffac5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8910642fbe42907469be32d302ebf8e15844fee2
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ matrix.artifact }}
+          run-id: ${{ matrix.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: qa068-input
+          merge-multiple: true
+      - name: Independent pinned package and source gate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Hash($p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() }
+          if ((git rev-parse HEAD) -cne $env:SOURCE_HEAD -or (git rev-parse 'HEAD^{tree}') -cne $env:SOURCE_TREE) { throw 'Checkout mismatch' }
+          $evidence = New-Item -ItemType Directory 'qa068-evidence'
+          $zip = (Resolve-Path "qa068-input/$env:APP-windows.zip").Path
+          if ((Hash $zip) -cne $env:INNER) { throw 'Wrong inner zip' }
+          $pkg = Join-Path $PWD 'QA068 original package'
+          $clean = Join-Path $PWD 'QA068 clean source'
+          if ((Test-Path $pkg) -or (Test-Path $clean)) { throw 'Non-fresh path' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $pkg
+          if ((Get-Content "$pkg/source-commit.txt" -Raw).Trim() -cne $env:SOURCE_HEAD -or (Get-Content "$pkg/source-tree.txt" -Raw).Trim() -cne $env:SOURCE_TREE) { throw 'Wrong package receipt' }
+          $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($line in Get-Content "$pkg/$env:MANIFEST") {
+            $pattern = if ($env:APP -eq 'chronogrid') { '^([0-9a-fA-F]{64}) (.+)$' } else { '^([0-9a-fA-F]{64}) [ *](.+)$' }
+            if ($line -notmatch $pattern) { throw "Bad manifest row: $line" }
+            $hash = $Matches[1].ToLowerInvariant(); $name = $Matches[2]
+            if ($name -notmatch '^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$' -or $name -match '(^|/)\.\.?(/|$)' -or -not $seen.Add($name)) { throw "Unsafe or duplicate path $name" }
+            if ((Hash (Join-Path $pkg $name)) -cne $hash) { throw "Payload mismatch $name" }
+          }
+          $actual = @(Get-ChildItem -LiteralPath $pkg -Recurse -File -Force | ForEach-Object { [IO.Path]::GetRelativePath($pkg,$_.FullName).Replace('\','/') } | Where-Object { $_ -cne $env:MANIFEST })
+          if ($seen.Count -ne [int]$env:COUNT -or $actual.Count -ne [int]$env:COUNT -or @($actual | Where-Object { -not $seen.Contains($_) }).Count) { throw 'Manifest coverage mismatch' }
+          $native = @('CMakeLists.txt','core.hpp','replay.cpp','windows.cpp','desktop_audio.hpp','desktop_audio_test.cpp','renaissance_test.cpp')
+          New-Item -ItemType Directory $clean | Out-Null
+          foreach ($name in $native) {
+            $rel = "instruments/$env:APP/$name"
+            $expected = git rev-parse "HEAD:$rel"
+            $inputFile = Join-Path "$pkg/source" $rel
+            if ((git hash-object --no-filters -- $inputFile) -cne $expected) { throw "Source mismatch $rel" }
+            Copy-Item -LiteralPath $inputFile -Destination (Join-Path $clean $name)
+            if ((git hash-object --no-filters -- (Join-Path $clean $name)) -cne $expected) { throw "Clean copy mismatch $rel" }
+          }
+          @($env:SOURCE_HEAD,$env:SOURCE_TREE,$env:INNER,"$($seen.Count) manifest rows; 7 exact source blobs") | Set-Content "$evidence/source.txt"
+      - name: Independent clean extracted MSVC build
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake -S 'QA068 clean source' -B 'QA068 rebuilt' -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw 'Configure failed' }
+          cmake --build 'QA068 rebuilt' --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          $target = New-Item -ItemType Directory 'QA068 rebuilt package'
+          Copy-Item 'QA068 rebuilt/Release/*.exe' $target
+      - name: Original and independently rebuilt graphical lifecycle and media replay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $evidence = (Resolve-Path qa068-evidence).Path
+          function RunChecked($exe, $argsList, $log) {
+            $params = @{FilePath=$exe; NoNewWindow=$true; PassThru=$true; RedirectStandardOutput="$log.stdout"; RedirectStandardError="$log.stderr"}
+            if ($argsList.Count -gt 0) { $params.ArgumentList = $argsList }
+            $process = Start-Process @params
+            if (-not $process.WaitForExit(120000)) { $process.Kill(); throw "Timeout $exe" }
+            if ($process.ExitCode -ne 0) { throw "Exit $($process.ExitCode): $exe" }
+            if ((Get-Item "$log.stderr").Length -ne 0) { throw "Unexpected stderr: $exe" }
+            Write-Host "PASS $exe $argsList"
+          }
+          function CompareMedia($left,$right,$count) {
+            $a = @(Get-ChildItem -LiteralPath $left -File -Recurse)
+            $b = @(Get-ChildItem -LiteralPath $right -File -Recurse)
+            if ($a.Count -ne $count -or $b.Count -ne $count) { throw "Media count $left / $right" }
+            foreach ($file in $a) {
+              $rel = [IO.Path]::GetRelativePath($left,$file.FullName)
+              if ((Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath (Join-Path $right $rel)).Hash) { throw "Media mismatch $rel" }
+            }
+            Write-Host "PASS $count byte-identical media: $left vs $right"
+          }
+          foreach ($kind in @('original','rebuilt')) {
+            Push-Location "QA068 $kind package"
+            try {
+              New-Item -ItemType Directory 'qa068-replay','qa068-renaissance' | Out-Null
+              RunChecked ".\$env:APP.exe" @('--smoke') "$evidence/$kind-graphical"
+              RunChecked ".\$($env:APP)_desktop_audio_test.exe" @() "$evidence/$kind-audio-model"
+              RunChecked ".\$($env:APP)_replay.exe" @('qa068-replay') "$evidence/$kind-replay"
+              RunChecked ".\$($env:APP)_renaissance_test.exe" @('qa068-renaissance') "$evidence/$kind-renaissance"
+            } finally { Pop-Location }
+          }
+          $a = (Resolve-Path 'QA068 original package').Path
+          $b = (Resolve-Path 'QA068 rebuilt package').Path
+          CompareMedia "$a/media" "$a/qa068-replay" ([int]$env:MEDIA_COUNT)
+          CompareMedia "$a/media" "$b/qa068-replay" ([int]$env:MEDIA_COUNT)
+          CompareMedia "$a/qa068-renaissance" "$b/qa068-renaissance" ([int]$env:RENAISSANCE_COUNT)
+          Copy-Item "$b/qa068-replay" "$evidence/rebuilt-media" -Recurse
+          Copy-Item "$b/qa068-renaissance" "$evidence/rebuilt-renaissance" -Recurse
+          'PASS independent GDI smoke, desktop audio model, offline media, clean extracted MSVC build; real WinMM endpoint NOT RUN' | Set-Content "$evidence/disposition.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa068-${{ matrix.instrument }}-windows-evidence
+          path: qa068-evidence/
+          if-no-files-found: error
