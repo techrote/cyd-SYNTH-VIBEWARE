@@ -1,4 +1,4 @@
-name: QA069 independent changed Renaissance Windows
+name: QA069R PHOSPHOR independent Windows correction
 on:
   push:
     branches: [qa/owner-audition-001]
@@ -14,20 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - app: xenobio
-            run: 46548676845
-            artifact: 15439892921
-            zip: 'Xenobio-Windows.zip'
-            inner: f0012707db82da334312e969886cc1aa943f1cb3e362c12ba71eda24efcb594f
-            count: 39
-            media: 15
-          - app: membrane
-            run: 46548676626
-            artifact: 15441240127
-            zip: 'MEMBRANE Windows.zip'
-            inner: 7f0a1f54c065adafd11e0f1c1b22575889e6fdce577b01a23d9f308d7410189d
-            count: 73
-            media: 48
           - app: phosphor
             run: 46548676598
             artifact: 15440960576
@@ -208,7 +194,7 @@ jobs:
                   if ($env:APP -eq 'membrane') {
                     if ($log -notmatch 'frames=(\d+) nonzero_pcm=(\d+) post_panic_nonzero=(\d+) active_hash=(\d+) quiet_hash=(\d+)' -or [uint64]$Matches[1] -lt 2 -or [uint64]$Matches[2] -lt 100 -or [uint64]$Matches[3] -ne 0 -or [uint64]$Matches[4] -eq 0 -or [uint64]$Matches[5] -eq 0 -or $Matches[4] -eq $Matches[5]) { throw 'MEMBRANE graphical metrics failed' }
                   } else {
-                    if ($log -notmatch 'audible=1 changed=1 readback=1 released=1 quiet=1 drag_panic=1 cavity=[01] cavity_valid=1') { throw 'PHOSPHOR graphical metrics failed' }
+                    if ($log -notmatch 'audible=(\d+) changed=1 readback=1 released=1 quiet=1 drag_panic=1 cavity=([01]) cavity_valid=1' -or [uint64]$Matches[1] -le 40000 -or [int]$Matches[2] -ne [int]($mode -eq '--cavity-smoke')) { throw 'PHOSPHOR graphical metrics failed' }
                   }
                 }
               }
