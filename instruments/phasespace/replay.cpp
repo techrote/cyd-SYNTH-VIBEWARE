@@ -164,7 +164,7 @@ int main(int argc,char** argv){
     }
     mode.touch(true,240,230);mode.cancel();mode.touch(false,0,0);
     require(mode.c.alt&&mode.c.panic,"cancelled M tap cannot toggle");
-    require(Control::decode(0xc0000000u).topology==0,"reserved topology fallback");
+    require(Control::decode(0xc0000000u).topology==3,"phase-memory topology decode");
     // Matched musical gesture and split replay for each causal topology.
     std::array<uint64_t,3> topologyHashes{};
     constexpr uint64_t expectedTopology[]={0x870038491c332bc0ull,0x499ab4526773aa08ull,0x5abf0ee1aec7fb27ull};

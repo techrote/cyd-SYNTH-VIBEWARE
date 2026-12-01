@@ -18,9 +18,11 @@ int main(){
  for(unsigned i=0;i<24;++i){grazer.tick();cultivator.tick();}
  check(grazer.scent!=cultivator.scent,"grazers leave huntable memory");check(grazer.fertility!=cultivator.fertility,"cultivators shape future resources");
  // Force prey and hunter into the same known cell with attraction, then prove transfer.
- Engine hunt;hunt.reset(2);hunt.a.fill({});hunt.food.fill(0);hunt.fertility.fill(0);hunt.a[0]={8,5,70,1};hunt.a[1]={8,5,70,0};hunt.mode=1;hunt.held=true;hunt.tx=8;hunt.ty=5;hunt.lease=4;
+ Engine hunt;hunt.reset(2);hunt.a.fill({});hunt.food.fill(0);hunt.fertility.fill(0);hunt.a[0]={8,5,50,1};hunt.a[1]={8,5,70,0};hunt.mode=1;hunt.held=true;hunt.tx=8;hunt.ty=5;hunt.lease=4;
  for(unsigned i=0;i<20&&hunt.hunts==0;++i){hunt.touch(170,130,true);hunt.tick();}
  check(hunt.hunts>0,"predation transfers energy");check(hunt.notes>0,"predation has causal voice");
+ Engine fedHunter;fedHunter.reset(2);fedHunter.a.fill({});fedHunter.food.fill(100);fedHunter.a[0]={8,5,100,1};fedHunter.a[1]={8,5,70,0};fedHunter.tick();check(fedHunter.hunts==0,"satiated hunters spare prey");
+ Engine coexist;coexist.reset(2);for(int i=0;i<240;++i)coexist.tick();std::array<unsigned,3> counts{};for(auto p:coexist.a)if(p.e>0)++counts[p.s];check(counts[0]>0&&counts[1]>0&&counts[2]>0,"balanced unperturbed trophic coexistence witness");
  Engine sym;sym.reset(2);sym.a.fill({});sym.food.fill(0);sym.food[5*W+8]=100;sym.a[0]={8,5,70,2};sym.a[1]={8,5,70,0};sym.ticks=7;sym.tick();check(sym.symbioses>0,"cultivator/grazer symbiosis");
  Engine memory;memory.reset(2);memory.touch(200,230,true);memory.touch(160,120,true);for(int i=0;i<4;++i)memory.tick();memory.release();
  Engine fed;fed.reset(2);check(memory.fertility!=fed.fertility,"disturbance persists after release");

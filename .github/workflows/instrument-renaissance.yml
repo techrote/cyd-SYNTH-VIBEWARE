@@ -1,0 +1,59 @@
+name: Instrument Renaissance stress
+on:
+  pull_request:
+    paths:
+      - 'instruments/**'
+      - '.github/workflows/instrument-renaissance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: instrument-renaissance-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    if: github.event.pull_request.head.ref == 'renaissance/instrument-renaissance-001' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        instrument: [phasespace, chronogrid, xenobio, membrane, phosphor, morphogen, tts-collection]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Fresh GCC, Clang sanitizer and paired-media qualification
+        env:
+          INSTRUMENT: ${{ matrix.instrument }}
+          ASAN_OPTIONS: halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/renaissance-$INSTRUMENT"
+          mkdir -p "$out/gcc" "$out/clang"
+          sources="renaissance_test.cpp"
+          if [[ "$INSTRUMENT" == morphogen || "$INSTRUMENT" == glyph ]]; then sources="replay.cpp session_test.cpp"; fi
+          for file in $sources; do
+            src="$GITHUB_WORKSPACE/instruments/$INSTRUMENT/$file"
+            name=$(basename "$file" .cpp)
+            test -s "$src"
+            g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror -pthread "$src" -o "$out/$name-gcc"
+            (cd "$out/gcc" && "$out/$name-gcc" .) | tee "$out/$name-gcc.log"
+            clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer "$src" -o "$out/$name-clang"
+            (cd "$out/clang" && "$out/$name-clang" .) | tee "$out/$name-clang.log"
+          done
+          diff -qr "$out/gcc" "$out/clang"
+          git rev-parse HEAD 'HEAD^{tree}' > "$out/SOURCE.txt"
+          g++ --version > "$out/TOOLCHAIN.txt"
+          clang++ --version >> "$out/TOOLCHAIN.txt"
+          (cd "$out" && find gcc -type f -print0 | sort -z | xargs -0 -r sha256sum > MEDIA-SHA256.txt)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: renaissance-${{ matrix.instrument }}-native-evidence
+          path: |
+            ${{ runner.temp }}/renaissance-${{ matrix.instrument }}/*.txt
+            ${{ runner.temp }}/renaissance-${{ matrix.instrument }}/*.log
+            ${{ runner.temp }}/renaissance-${{ matrix.instrument }}/gcc/
+          if-no-files-found: error

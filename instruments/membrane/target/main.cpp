@@ -45,7 +45,7 @@ void loop(){
   lcd.pushImage(0,y,320,n,transfer.data());lcd.waitDMA();return true;
  },[](unsigned i){
   if(i<6){lcd.setTextColor(0xffff,0x2104);lcd.setCursor((i*320+5)/6+2,5);lcd.print(membrane::materials[i].name);}
-  else {lcd.setTextColor(0xffff,0x7800);lcd.setCursor(4,225);lcd.print("PANIC");}
+  else {lcd.setTextColor(0xffff,0x7800);lcd.setCursor(4,225);lcd.print("PANIC | LEFT:stretch RIGHT:pin");}
  })){board.panic();ready=false;}
  delay(1);
 }

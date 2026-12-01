@@ -37,7 +37,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $repoRoot = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
-          $nativePaths = @('instruments/xenobio/CMakeLists.txt', 'instruments/xenobio/core.hpp', 'instruments/xenobio/labeled.hpp', 'instruments/xenobio/replay.cpp', 'instruments/xenobio/runtime.hpp', 'instruments/xenobio/runtime_test.cpp', 'instruments/xenobio/target_input.hpp', 'instruments/xenobio/target_input_test.cpp', 'instruments/xenobio/windows.cpp')
+          $nativePaths = @('instruments/xenobio/CMakeLists.txt', 'instruments/xenobio/core.hpp', 'instruments/xenobio/labeled.hpp', 'instruments/xenobio/replay.cpp', 'instruments/xenobio/runtime.hpp', 'instruments/xenobio/runtime_test.cpp', 'instruments/xenobio/target_input.hpp', 'instruments/xenobio/target_input_test.cpp', 'instruments/xenobio/windows.cpp', 'instruments/xenobio/renaissance_test.cpp')
           git -C $repoRoot -c core.autocrlf=false -c core.eol=lf checkout-index --force -- $nativePaths
           if ($LASTEXITCODE -ne 0) { throw 'Raw native source checkout failed' }
           foreach ($p in $nativePaths) {
@@ -79,7 +79,7 @@ jobs:
           $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $dumpbin) {throw 'PE inspector unavailable'}
           $executables = @(Get-ChildItem xeno-package -Filter '*.exe' -File)
-          if ($executables.Count -ne 3) {throw 'Wrong executable count'}
+          if ($executables.Count -ne 4) {throw 'Wrong executable count'}
           foreach ($exe in $executables) {
             $imports = (& $dumpbin.FullName /dependents $exe.FullName | Out-String)
             if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') {throw "PE inspection failed: $($exe.Name)"}
@@ -97,7 +97,7 @@ jobs:
           # Recheck actual extracted source bytes; no newline normalization is accepted.
           $repoRoot = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
-          $nativePaths = @('instruments/xenobio/CMakeLists.txt', 'instruments/xenobio/core.hpp', 'instruments/xenobio/labeled.hpp', 'instruments/xenobio/replay.cpp', 'instruments/xenobio/runtime.hpp', 'instruments/xenobio/runtime_test.cpp', 'instruments/xenobio/target_input.hpp', 'instruments/xenobio/target_input_test.cpp', 'instruments/xenobio/windows.cpp')
+          $nativePaths = @('instruments/xenobio/CMakeLists.txt', 'instruments/xenobio/core.hpp', 'instruments/xenobio/labeled.hpp', 'instruments/xenobio/replay.cpp', 'instruments/xenobio/runtime.hpp', 'instruments/xenobio/runtime_test.cpp', 'instruments/xenobio/target_input.hpp', 'instruments/xenobio/target_input_test.cpp', 'instruments/xenobio/windows.cpp', 'instruments/xenobio/renaissance_test.cpp')
           $sourceRoot = 'extracted Xeno/source'
           foreach ($p in $nativePaths) {
             $expected = git -C $repoRoot rev-parse "HEAD:$p"
@@ -106,7 +106,7 @@ jobs:
             $actual = git hash-object --no-filters -- (Join-Path $sourceRoot $rel)
             if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Extracted native source mismatch: $p" }
           }
-          Write-Host 'PASS 9 exact extracted native source identities'
+          Write-Host 'PASS 10 exact extracted native source identities'
           python integration/package_gate.py verify 'extracted Xeno' --manifest manifest.sha256 --style single
           if ($LASTEXITCODE -ne 0) {throw 'Extracted package coverage failed'}
           $lines = @(Get-Content 'extracted Xeno/manifest.sha256')
@@ -126,6 +126,8 @@ jobs:
           foreach ($item in $expectedMedia) {
             if ((Get-FileHash $item.FullName).Hash -ne (Get-FileHash (Join-Path 'regenerated Xeno' $item.Name)).Hash) {throw "Media mismatch $($item.Name)"}
           }
+          & './extracted Xeno/xenobio_renaissance_test.exe'
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted ecology renaissance fixture failed'}
           & './extracted Xeno/Xenobio.exe' --smoke
           if ($LASTEXITCODE -ne 0) {throw 'Extracted GDI smoke failed'}
           (Get-FileHash Xenobio-Windows.zip -Algorithm SHA256).Hash | Set-Content -Encoding ascii Xenobio-Windows.sha256

@@ -109,7 +109,16 @@ struct Spectral {
     uint32_t phase=0;
     Rng rng{0x734ad129u};
     float env=0,hpIn=0,hpOut=0;
-    void reset_voice(){for(auto& r:resonators)r.reset();phase=0;rng.v=0x734ad129u;env=hpIn=hpOut=0;}
+    // The voice owns its coefficient clock; arbitrary caller fragments do not
+    // alter articulation. These smoothed frequencies also drive live markers.
+    unsigned quantumRemaining=0;
+    uint32_t quantumDelta=0;
+    std::array<float,3> soundingHz{},soundingGain{};
+    float soundingPitch=0,quantumVoiced=0,quantumNoise=0;
+    bool soundingReady=false;
+    void reset_voice(){for(auto& r:resonators)r.reset();phase=0;rng.v=0x734ad129u;env=hpIn=hpOut=0;
+        quantumRemaining=0;quantumDelta=0;soundingReady=false;soundingHz={};soundingGain={};
+        soundingPitch=quantumVoiced=quantumNoise=0;}
     void save(){undo=requested;hasUndo=true;}
     void changed(){++revision;}
     void cancel(){state=State::Cancelled;pos=offset=0;reset_voice();}
@@ -136,7 +145,7 @@ struct Spectral {
     void pause(){if(state==State::Playing||state==State::Looping)state=State::Paused;}
     void resume(){if(state==State::Paused)state=loop?State::Looping:State::Playing;}
     void paint(unsigned col,unsigned hz,bool erase){
-        if(col>=requested.count)return;
+        if(col>=requested.count||col>=requested.cells.size()||band>=3)return;
         auto& c=requested.cells[col];
         c.hz[band]=uint16_t(std::clamp(hz,100u,5500u));
         c.gain[band]=erase?0:uint8_t(220);changed();
@@ -145,6 +154,7 @@ struct Spectral {
     void duration(unsigned col,unsigned ms){if(col<requested.count){requested.cells[col].ms=uint16_t(std::clamp(ms,20u,600u));changed();}}
     void voicing(unsigned col,unsigned value){if(col<requested.count){auto& c=requested.cells[col];c.voiced=uint8_t(std::min(value,255u));c.noise=uint8_t(255-c.voiced);changed();}}
     void render(int16_t* out,size_t n){
+        if(!out||!n)return;
         // Same serialized owner. Publication is once per producer block, not
         // a pointer into a concurrently mutable scene. Applied revision is
         // digital synthesis state, not hardware playback acknowledgement.
@@ -155,28 +165,36 @@ struct Spectral {
             const Cell& c=applied.cells[pos];
             const unsigned total=unsigned(c.ms)*24;
             if(offset>=total){
-                offset=0;if(++pos==applied.count){if(loop)pos=0;else{state=State::Completed;reset_voice();}}
+                offset=0;quantumRemaining=0;if(++pos==applied.count){if(loop)pos=0;else{state=State::Completed;reset_voice();}}
                 continue;
             }
-            const auto q=std::min<size_t>({n,size_t(total-offset),32});
-            // Interpolate between successive cells; the final cell holds.
-            const auto& next=applied.cells[pos+1<applied.count?pos+1:pos];
-            const float a=float(offset)/float(total);
-            auto mix=[a](float x,float y){return x+(y-x)*a;};
-            for(unsigned i=0;i<3;++i)resonators[i].configure(mix(c.hz[i],next.hz[i]),150.f+35.f*i,mix(c.gain[i],next.gain[i])/255.f);
-            const float pitchHz=mix(c.pitch,next.pitch);
-            const uint32_t delta=uint32_t(pitchHz*(4294967296.0/double(kRate)));
-            const float voiced=mix(c.voiced,next.voiced)/255.f,noise=mix(c.noise,next.noise)/255.f;
+            if(!quantumRemaining){
+                const auto& next=applied.cells[pos+1<applied.count?pos+1:pos];
+                const float a=float(offset)/float(total);
+                auto mix=[a](float x,float y){return x+(y-x)*a;};
+                auto glide=[this](float old,float target){return soundingReady?old+(target-old)*.25f:target;};
+                for(unsigned i=0;i<3;++i){
+                    soundingHz[i]=glide(soundingHz[i],mix(c.hz[i],next.hz[i]));
+                    soundingGain[i]=glide(soundingGain[i],mix(c.gain[i],next.gain[i])/255.f);
+                    resonators[i].configure(soundingHz[i],150.f+35.f*i,soundingGain[i]);
+                }
+                soundingPitch=glide(soundingPitch,mix(c.pitch,next.pitch));
+                quantumVoiced=glide(quantumVoiced,mix(c.voiced,next.voiced)/255.f);
+                quantumNoise=glide(quantumNoise,mix(c.noise,next.noise)/255.f);
+                quantumDelta=uint32_t(soundingPitch*(4294967296.0/double(kRate)));
+                quantumRemaining=std::min(32u,total-offset);soundingReady=true;
+            }
+            const auto q=std::min<size_t>({n,size_t(total-offset),size_t(quantumRemaining)});
             for(size_t i=0;i<q;++i){
-                phase+=delta;const float saw=1.f-2.f*float(phase>>16)/65535.f;
+                phase+=quantumDelta;const float saw=1.f-2.f*float(phase>>16)/65535.f;
                 const float white=float(rng.pick(65536))/32767.5f-1.f;
                 env=std::min(1.f,env+1.f/120.f);
-                const float x=(saw*voiced+white*noise*.6f)*env;
+                const float x=(saw*quantumVoiced+white*quantumNoise*.6f)*env;
                 float y=0;for(auto& r:resonators)y+=r.tick(x);
                 const float hp=y-hpIn+.992f*hpOut;hpIn=y;hpOut=hp;
                 out[i]=int16_t(std::clamp(hp*7500.f,-12000.f,12000.f));
             }
-            out+=q;n-=q;offset+=unsigned(q);
+            out+=q;n-=q;offset+=unsigned(q);quantumRemaining-=unsigned(q);
         }
     }
 };
@@ -190,6 +208,7 @@ struct Panel {
     Ecology eco{};Spectral spec{};
     bool spectral=false,held=false,blocked=false,erase=false;
     uint32_t epoch=0,blockClock=0,gestureStart=0;
+    unsigned blockOffset=0;
     std::array<Gesture,96> gesture{};
     Scene gestureBase{};
     unsigned gestureCount=0,gestureCursor=0;
@@ -197,16 +216,16 @@ struct Panel {
     void stop_gestures(){recording=replaying=false;gestureCursor=0;}
     void begin_record(){
         stop_gestures();gestureCount=0;gestureFull=false;
-        gestureBase=spec.requested;gestureStart=blockClock;recording=true;
+        gestureBase=spec.requested;gestureStart=blockClock;blockOffset=0;recording=true;
     }
     void toggle_record(){if(recording)recording=false;else begin_record();}
     void begin_replay(){
         if(!gestureCount||!gestureBase.count)return;
         stop_gestures();spec.save();spec.requested=gestureBase;spec.changed();
-        spec.start();++epoch;gestureStart=blockClock;replaying=true;
+        spec.start();++epoch;gestureStart=blockClock;blockOffset=0;replaying=true;
     }
     void apply(Gesture g,bool capture){
-        if(g.col>=spec.requested.count)return;
+        if(g.col>=spec.requested.count||g.col>=spec.requested.cells.size()||g.kind>4||g.band>=3)return;
         if(g.kind==0||g.kind==1){unsigned old=spec.band;spec.band=g.band;spec.paint(g.col,g.value,g.kind==1);spec.band=old;}
         else if(g.kind==2)spec.pitch(g.col,g.value);
         else if(g.kind==3)spec.voicing(g.col,g.value);
@@ -268,15 +287,18 @@ struct Panel {
         }
     }
     void render(int16_t* out,size_t n){
-        if(spectral){
-            if(replaying){
+        if(!out||!n)return;
+        while(n){
+            if(spectral&&replaying&&blockOffset==0){
                 while(gestureCursor<gestureCount&&gesture[gestureCursor].block<=blockClock-gestureStart)
                     apply(gesture[gestureCursor++],false);
                 if(gestureCursor==gestureCount)replaying=false;
             }
-            spec.render(out,n);
-        }else eco.render(out,n);
-        ++blockClock;
+            const size_t q=std::min(n,size_t(kBlock-blockOffset));
+            if(spectral)spec.render(out,q);else eco.render(out,q);
+            out+=q;n-=q;blockOffset+=unsigned(q);
+            if(blockOffset==kBlock){blockOffset=0;++blockClock;}
+        }
     }
 };
 
@@ -285,11 +307,12 @@ struct View {
     bool pending=false,recording=false,replaying=false,gestureFull=false,loop=false;State state=State::Stopped;Scene requested{},applied{};
     std::array<uint8_t,32> walls{};
     std::array<Agent,8> agents{};Motif spoken{};
+    std::array<float,3> soundingHz{};
 };
 inline View snapshot(const Panel& p){
     View v;v.spectral=p.spectral;v.erase=p.erase;v.selected=p.eco.selected;v.turn=p.eco.turn;v.step=p.eco.step;
     v.pressure=p.eco.pressure;v.events=p.eco.events;v.rejected=p.eco.rejected;v.walls=p.eco.walls;v.agents=p.eco.agents;v.spoken=p.eco.spoken;
-    v.band=p.spec.band;v.pos=p.spec.pos;v.pending=p.spec.appliedRevision!=p.spec.revision;
+    v.band=p.spec.band;v.pos=p.spec.pos;v.pending=p.spec.appliedRevision!=p.spec.revision;v.soundingHz=p.spec.soundingHz;
     v.recording=p.recording;v.replaying=p.replaying;v.gestureFull=p.gestureFull;v.loop=p.spec.loop;v.requested=p.spec.requested;v.applied=p.spec.applied;v.state=p.spectral?p.spec.state:p.eco.state;return v;
 }
 // Minimal strip-only font. No framebuffer or per-row allocation on board.
@@ -330,6 +353,12 @@ inline void row(const View& v,unsigned y,uint16_t* line){
                         if(std::abs(int(y)-ay)<=1)c=0x7bef;}
                 }
                 if(col==v.pos&&(v.state==State::Playing||v.state==State::Looping)&&x%6==0)c=0xffff;
+                if(col==v.pos&&(v.state==State::Playing||v.state==State::Looping)){
+                    for(unsigned k=0;k<3;++k){
+                        const int liveY=143-int((std::clamp(v.soundingHz[k],100.f,5500.f)-100.f)*119.f/5400.f);
+                        if(std::abs(int(y)-liveY)<=3)c=colors[k];
+                    }
+                }
             }else if(y<184&&v.requested.count){
                 const auto& a=v.requested.cells[x*v.requested.count/320];
                 unsigned value=y<158?(a.pitch-65)*255/335:y<171?a.voiced:(a.ms-20)*255/580;

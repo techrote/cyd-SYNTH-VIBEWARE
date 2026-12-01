@@ -28,7 +28,7 @@ jobs:
           cmake --build build -j2
           ctest --test-dir build --output-on-failure
           mkdir -p san
-          for src in wave_lifetime_test complete_corpus; do
+          for src in wave_lifetime_test complete_corpus renaissance_test; do
             clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all "instruments/tts-collection/$src.cpp" -o "san/$src"
             (cd san && "./$src")
           done
@@ -76,7 +76,7 @@ jobs:
             Copy-Item "build/first/Release/$app.exe" package/
           }
           Copy-Item build/second/Release/tts003_replay.exe package/
-          foreach ($app in @('xenolalia_windows','spectral_mouth_windows','tts_complete_corpus','tts_wave_lifetime_test')) {
+          foreach ($app in @('xenolalia_windows','spectral_mouth_windows','tts_complete_corpus','tts_wave_lifetime_test','tts_renaissance_test')) {
             Copy-Item "build/Release/$app.exe" package/
           }
           foreach ($folder in @('build/first','build/second','build')) {

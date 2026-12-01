@@ -16,17 +16,17 @@ struct Control {
     bool alt=false,quant=false,gate=false,panic=false;
     unsigned loopRate=1; // UI-only: slow, normal, fast
     bool loopReverse=false;
-    unsigned topology=0; // 0 mutual, 1 independent, 2 A drives B
+    unsigned topology=0; // 0 mutual, 1 independent, 2 A drives B, 3 phase-memory basin
     uint32_t pack() const {
         return std::min(x,319u)|(std::min(y,207u)<<9)|(std::min(preset,5u)<<17)|
             (uint32_t(alt)<<20)|(uint32_t(quant)<<21)|(uint32_t(gate)<<22)|
-            (uint32_t(panic)<<23)|((seq&63u)<<24)|(std::min(topology,2u)<<30);
+            (uint32_t(panic)<<23)|((seq&63u)<<24)|(std::min(topology,3u)<<30);
     }
     static Control decode(uint32_t w) {
         Control c;
         c.x=std::min(w&511u,319u); c.y=std::min((w>>9)&255u,207u);
         c.preset=std::min((w>>17)&7u,5u); c.alt=(w>>20)&1;
-        c.quant=(w>>21)&1;c.gate=(w>>22)&1;c.panic=(w>>23)&1;c.seq=(w>>24)&63u;c.topology=(w>>30)==3u?0u:w>>30;
+        c.quant=(w>>21)&1;c.gate=(w>>22)&1;c.panic=(w>>23)&1;c.seq=(w>>24)&63u;c.topology=w>>30;
         return c;
     }
 };
@@ -75,7 +75,7 @@ public:
         if(modifying_) {
             if(down) {
                 if(std::abs(x-modifyX_)>=12||std::abs(y-modifyY_)>=12)modifyMoved_=true;
-                if(modifyMoved_)c.topology=x<107?1u:(x<214?2u:0u);
+                if(modifyMoved_)c.topology=y<32?3u:(x<107?1u:(x<214?2u:0u));
             } else {
                 if(!modifyMoved_)c.alt=!c.alt;
                 modifying_=false;
@@ -170,6 +170,7 @@ class Engine {
     uint32_t a_=0,b_=0,last_=0,age_=rate,decim_=0;
     float f_=220,ratio_=1.5f,depth_=0,morph_=0,mix_=0.3f;
     float env_=0,prevIn_=0,prevOut_=0,sa_=0,sb_=0,depthA_=0;
+    float lock_=0,memory_=0; // bounded slow phase-field memory; audio owner only
     float wave(uint32_t p)const {
 #if defined(__clang__)
 #pragma clang fp contract(off)
@@ -182,6 +183,8 @@ class Engine {
         return uint32_t(std::clamp(hz,20.0f,3200.0f)*(4294967296.0f/float(rate)));
     }
 public:
+    struct Dynamics {uint32_t a,b;float force,memory;};
+    Dynamics dynamics()const{return {a_,b_,lock_,memory_};} // audio-owner diagnostics, not cross-thread publication
     Engine(){
         // Frozen binary32 tables from M4 GCC 14.2, non-contracted baseline.
         // No runtime libm implementation can change the initial oscillator/pitch bits.
@@ -304,10 +307,12 @@ public:
         const auto c=Control::decode(word);const auto& p=patches[c.preset];
         const float v=1.0f-float(c.y)/207.0f;
         const float targetF=c.quant?scale_[c.x]:free_[c.x];
-        const float targetRatio=p.ratio+(c.alt?0.16f*(v-0.5f):p.detune);
+        const unsigned harmonic=p.ratio>=1.75f?2u:1u;
+        const float targetRatio=c.topology==3?float(harmonic)+p.detune:p.ratio+(c.alt?0.16f*(v-0.5f):p.detune);
         const float targetDepth=p.couple*(c.alt?0.30f+0.70f*v:v)*0.28f;
         const float targetA=c.topology==0?targetDepth:0.0f;
-        const float targetB=c.topology==1?0.0f:targetDepth;
+        const float targetB=c.topology==1||c.topology==3?0.0f:targetDepth;
+        const float targetLock=c.topology==3?(2.0f*v-1.0f)*(0.25f+0.60f*p.couple):0.0f;
         const float targetMorph=c.alt?p.morph:std::min(0.62f,p.morph*(0.35f+0.65f*v));
         for(std::size_t i=0;i<n;++i){
             const bool gate=c.gate&&!c.panic&&age_<rate*120/1000;
@@ -315,12 +320,25 @@ public:
             f_+=(targetF-f_)*0.006f;ratio_+=(targetRatio-ratio_)*0.006f;
             depth_+=(targetB-depth_)*0.006f;depthA_+=(targetA-depthA_)*0.006f;morph_+=(targetMorph-morph_)*0.006f;
             mix_+=(p.mix-mix_)*0.006f;
-            a_+=step(f_*(1.0f+depthA_*sb_));
-            b_+=step(f_*ratio_*(1.0f+depth_*sa_));
+            if(c.topology==3){
+                lock_+=(targetLock-lock_)*0.004f;
+                const uint32_t lag=uint32_t(int32_t(memory_*268435456.0f));
+                const uint32_t relative=b_-harmonic*a_+lag;
+                const float error=wave(relative);
+                memory_+=(error-memory_)*0.00025f;
+                // M adds a second well; attraction/repulsion share the same causal orbit.
+                const float force=lock_*(error+(c.alt?0.55f*wave(relative+relative):0.0f));
+                a_+=step(f_*(1.0f+0.18f*force));
+                b_+=step(f_*(ratio_-force));
+            }else{
+                lock_=memory_=0;
+                a_+=step(f_*(1.0f+depthA_*sb_));
+                b_+=step(f_*ratio_*(1.0f+depth_*sa_));
+            }
             sa_=wave(a_);sb_=wave(b_);
             float wa=sa_+(wave(a_+a_)-sa_)*morph_;
             float wb=sb_+(wave(b_+b_)-sb_)*morph_;
-            if(c.panic)env_=0;
+            if(c.panic){env_=0;lock_=memory_=0;}
             else if(gate)env_=std::min(1.0f,env_+1.0f/240.0f);
             else env_=std::max(0.0f,env_-1.0f/360.0f);
             if(env_==0){prevIn_=prevOut_=0;out[i]=0;}
@@ -399,6 +417,10 @@ public:
                     }
                 }
             }
+            if(c.topology==3&&y==104){
+                const uint16_t ink=c.y<96?0x07ff:c.y>112?0xf81f:0x7bef;
+                for(unsigned x=12;x<308;++x)if((x%16)<6)dst[x]=ink;
+            }
             if(c.gate&&c.x<width&&c.y<field&&std::abs(int(y)-int(c.y))<=4){
                 for(int x=std::max(0,int(c.x)-4);x<=std::min(319,int(c.x)+4);++x)
                     if(x==int(c.x)||y==c.y)dst[x]=0xffff;
@@ -411,7 +433,7 @@ public:
             constexpr unsigned start[]={0,32,64,96,128,160,192,224,256,288};
             if(y>=211&&y<=214){
                 // M: one bar = independent, two = A drives B, three = mutual.
-                unsigned bars=c.topology==1?1u:(c.topology==2?2u:3u);
+                unsigned bars=c.topology==3?4u:c.topology==1?1u:(c.topology==2?2u:3u);
                 for(unsigned i=0;i<bars;++i)for(unsigned k=0;k<4;++k)dst[228+7*i+k]=0xffff;
             }
             if(c.loop==3&&y>=211&&y<=214){

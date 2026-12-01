@@ -44,9 +44,10 @@ jobs:
           Copy-Item build/grid/Release/chronogrid.exe grid-package
           Copy-Item build/grid/Release/chronogrid_replay.exe grid-package
           Copy-Item build/grid/Release/chronogrid_desktop_audio_test.exe grid-package
+          Copy-Item build/grid/Release/chronogrid_renaissance_test.exe grid-package
           Copy-Item instruments/chronogrid/README.md grid-package
           # Include exact committed native source, independent of checkout CRLF conversion.
-          $nativePaths = @('instruments/chronogrid/CMakeLists.txt', 'instruments/chronogrid/core.hpp', 'instruments/chronogrid/replay.cpp', 'instruments/chronogrid/windows.cpp', 'instruments/chronogrid/desktop_audio.hpp', 'instruments/chronogrid/desktop_audio_test.cpp')
+          $nativePaths = @('instruments/chronogrid/CMakeLists.txt', 'instruments/chronogrid/core.hpp', 'instruments/chronogrid/replay.cpp', 'instruments/chronogrid/windows.cpp', 'instruments/chronogrid/desktop_audio.hpp', 'instruments/chronogrid/desktop_audio_test.cpp', 'instruments/chronogrid/renaissance_test.cpp')
           git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output=grid-native-source.zip HEAD $nativePaths
           if ($LASTEXITCODE -ne 0) {throw 'Native source archive failed'}
           Expand-Archive grid-native-source.zip 'grid-package/source'
@@ -68,7 +69,7 @@ jobs:
           $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $dumpbin) {throw 'PE dependency inspector unavailable'}
           $executables = @(Get-ChildItem grid-package -Filter '*.exe' -File)
-          if ($executables.Count -ne 3) {throw 'Unexpected package executable count'}
+          if ($executables.Count -ne 4) {throw 'Unexpected package executable count'}
           foreach ($exe in $executables) {
             $imports = (& $dumpbin.FullName /dependents $exe.FullName | Out-String)
             if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') {throw "PE dependency inspection failed: $($exe.Name)"}
@@ -93,6 +94,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'Extracted desktop audio regression failed'}
           & './extracted grid/chronogrid_replay.exe'
           if ($LASTEXITCODE -ne 0) {throw 'Extracted replay failed'}
+          & './extracted grid/chronogrid_renaissance_test.exe'
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted renaissance regression failed'}
           & './extracted grid/chronogrid.exe' --smoke
           if ($LASTEXITCODE -ne 0) {throw 'Extracted GDI smoke failed'}
           # A valid archive must build and execute from extracted sources.

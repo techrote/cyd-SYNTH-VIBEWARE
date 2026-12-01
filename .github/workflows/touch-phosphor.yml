@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   windows:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'touch/phosphor-001' || startsWith(github.head_ref, 'integration/'))
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'touch/phosphor-001' || github.event.pull_request.head.ref == 'renaissance/instrument-renaissance-001' || startsWith(github.head_ref, 'integration/'))
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -24,7 +24,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $repoRoot = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
-          $nativePaths = @('instruments/phosphor/audio_owner.hpp', 'instruments/phosphor/audio_owner_test.cpp', 'instruments/phosphor/board_session.hpp', 'instruments/phosphor/board_test.cpp', 'instruments/phosphor/core.hpp', 'instruments/phosphor/desktop.cpp', 'instruments/phosphor/desktop_session.hpp', 'instruments/phosphor/desktop_test.cpp', 'instruments/phosphor/panel_work.hpp', 'instruments/phosphor/platformio.ini', 'instruments/phosphor/replay.cpp', 'instruments/phosphor/split.hpp', 'instruments/phosphor/split_test.cpp', 'instruments/phosphor/target/main.cpp')
+          $nativePaths = @('instruments/phosphor/audio_owner.hpp', 'instruments/phosphor/audio_owner_test.cpp', 'instruments/phosphor/board_session.hpp', 'instruments/phosphor/board_test.cpp', 'instruments/phosphor/core.hpp', 'instruments/phosphor/desktop.cpp', 'instruments/phosphor/desktop_session.hpp', 'instruments/phosphor/desktop_test.cpp', 'instruments/phosphor/panel_work.hpp', 'instruments/phosphor/platformio.ini', 'instruments/phosphor/replay.cpp', 'instruments/phosphor/renaissance_test.cpp', 'instruments/phosphor/split.hpp', 'instruments/phosphor/split_test.cpp', 'instruments/phosphor/target/main.cpp')
           git -C $repoRoot -c core.autocrlf=false -c core.eol=lf checkout-index --force -- $nativePaths
           if ($LASTEXITCODE -ne 0) { throw 'Raw native source checkout failed' }
           foreach ($p in $nativePaths) {
@@ -69,6 +69,7 @@ jobs:
           stage="$PWD/owner package"
           cd instruments/phosphor
           g++ -std=c++17 -O2 -Wall -Wextra -Werror replay.cpp -o "$stage/replay.exe" -static
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror renaissance_test.cpp -o "$stage/renaissance-test.exe" -static
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread split_test.cpp -o "$stage/split-test.exe" -static
           g++ -std=c++17 -O2 -Wall -Wextra -Werror desktop_test.cpp -o "$stage/desktop-test.exe" -static
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -I/ucrt64/include/SDL2 desktop.cpp -o "$stage/PHOSPHOR.exe" -lSDL2 -static-libgcc -static-libstdc++
@@ -77,16 +78,17 @@ jobs:
           "$stage/desktop-test.exe"
           "$stage/board-test.exe"
           "$stage/audio-owner-test.exe"
-          cp core.hpp split.hpp replay.cpp split_test.cpp desktop_session.hpp desktop_test.cpp desktop.cpp board_session.hpp board_test.cpp panel_work.hpp audio_owner.hpp audio_owner_test.cpp README.md M2.md M3.md M3R.md M4.md M5.md M5R.md M5R2.md platformio.ini "$stage/"
+          cp core.hpp split.hpp replay.cpp renaissance_test.cpp split_test.cpp desktop_session.hpp desktop_test.cpp desktop.cpp board_session.hpp board_test.cpp panel_work.hpp audio_owner.hpp audio_owner_test.cpp README.md M2.md M3.md M3R.md M4.md M5.md M5R.md M5R2.md platformio.ini "$stage/"
           mkdir -p "$stage/target"
           cp target/main.cpp "$stage/target/"
           g++ --version > "$stage/TOOLCHAIN.txt"
           pacman -Q mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 >> "$stage/TOOLCHAIN.txt"
           cd "$stage"
           ./replay.exe media
+          ./renaissance-test.exe renaissance-media
           ./split-test.exe
           mkdir -p notices
-          queue=(PHOSPHOR.exe board-test.exe audio-owner-test.exe)
+          queue=(PHOSPHOR.exe board-test.exe audio-owner-test.exe renaissance-test.exe)
           : > IMPORTS.txt
           : > notices/PACKAGES.txt
           for ((i=0;i<${#queue[@]};i++)); do
@@ -113,6 +115,11 @@ jobs:
           rm imports.tmp
           test -f SDL2.dll
           find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - name: Original graphical cavity witness
+        shell: pwsh
+        run: |
+          & "./owner package/PHOSPHOR.exe" --cavity-smoke
+          if ($LASTEXITCODE -ne 0) { throw "Original graphical cavity smoke failed" }
       - name: Archive and extract with spaces
         shell: pwsh
         run: |
@@ -121,7 +128,7 @@ jobs:
           # Recheck actual extracted source bytes; no newline normalization is accepted.
           $repoRoot = git rev-parse --show-toplevel
           if ($LASTEXITCODE -ne 0 -or -not $repoRoot) { throw 'Cannot resolve repository root' }
-          $nativePaths = @('instruments/phosphor/audio_owner.hpp', 'instruments/phosphor/audio_owner_test.cpp', 'instruments/phosphor/board_session.hpp', 'instruments/phosphor/board_test.cpp', 'instruments/phosphor/core.hpp', 'instruments/phosphor/desktop.cpp', 'instruments/phosphor/desktop_session.hpp', 'instruments/phosphor/desktop_test.cpp', 'instruments/phosphor/panel_work.hpp', 'instruments/phosphor/platformio.ini', 'instruments/phosphor/replay.cpp', 'instruments/phosphor/split.hpp', 'instruments/phosphor/split_test.cpp', 'instruments/phosphor/target/main.cpp')
+          $nativePaths = @('instruments/phosphor/audio_owner.hpp', 'instruments/phosphor/audio_owner_test.cpp', 'instruments/phosphor/board_session.hpp', 'instruments/phosphor/board_test.cpp', 'instruments/phosphor/core.hpp', 'instruments/phosphor/desktop.cpp', 'instruments/phosphor/desktop_session.hpp', 'instruments/phosphor/desktop_test.cpp', 'instruments/phosphor/panel_work.hpp', 'instruments/phosphor/platformio.ini', 'instruments/phosphor/replay.cpp', 'instruments/phosphor/renaissance_test.cpp', 'instruments/phosphor/split.hpp', 'instruments/phosphor/split_test.cpp', 'instruments/phosphor/target/main.cpp')
           $sourceRoot = 'extracted owner package'
           foreach ($p in $nativePaths) {
             $expected = git -C $repoRoot rev-parse "HEAD:$p"
@@ -130,7 +137,7 @@ jobs:
             $actual = git hash-object --no-filters -- (Join-Path $sourceRoot $rel)
             if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) { throw "Extracted native source mismatch: $p" }
           }
-          Write-Host 'PASS 14 exact extracted native source identities'
+          Write-Host 'PASS 15 exact extracted native source identities'
       - name: Verify extracted media and source manifest
         shell: msys2 {0}
         run: |
@@ -143,6 +150,8 @@ jobs:
           ./audio-owner-test.exe
           ./replay.exe "reproduced media"
           diff -qr media "reproduced media"
+          ./renaissance-test.exe "reproduced renaissance media"
+          diff -qr renaissance-media "reproduced renaissance media"
       - name: Extracted graphical smoke without compiler runtime PATH
         shell: pwsh
         run: |
@@ -154,13 +163,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Extracted audio owner fixture failed without compiler PATH" }
           & ".\PHOSPHOR.exe" --smoke
           if ($LASTEXITCODE -ne 0) { throw "Graphical smoke failed" }
+          & ".\PHOSPHOR.exe" --cavity-smoke
+          if ($LASTEXITCODE -ne 0) { throw "Extracted graphical cavity smoke failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: phosphor-windows-owner-candidate
           path: PHOSPHOR Windows.zip
           if-no-files-found: error
   target:
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'touch/phosphor-001' || startsWith(github.head_ref, 'integration/'))
+    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'touch/phosphor-001' || github.event.pull_request.head.ref == 'renaissance/instrument-renaissance-001' || startsWith(github.head_ref, 'integration/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -184,6 +195,12 @@ jobs:
           ./board-test | tee target-receipts/native.log
           clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all board_test.cpp -o board-san
           ./board-san | tee target-receipts/sanitized.log
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror renaissance_test.cpp -o renaissance-test
+          ./renaissance-test renaissance-gcc-media | tee target-receipts/renaissance-gcc.log
+          clang++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all renaissance_test.cpp -o renaissance-san
+          ./renaissance-san renaissance-clang-media | tee target-receipts/renaissance-clang.log
+          diff -qr renaissance-gcc-media renaissance-clang-media | tee target-receipts/renaissance-media-compare.log
+          find renaissance-gcc-media -type f -print0 | sort -z | xargs -0 sha256sum > target-receipts/renaissance-media.sha256
           git fetch --no-tags --depth=1 origin b7ad6410eca359603195634059cb2e9b2cabc4ec
           git show b7ad6410eca359603195634059cb2e9b2cabc4ec:platform/dac-lifecycle/clock_sink.hpp > "$RUNNER_TEMP/clock_sink.hpp"
           test "$(git hash-object "$RUNNER_TEMP/clock_sink.hpp")" = 0cc9887b6325cf79b414d5ef026c4c20946bfbf8
