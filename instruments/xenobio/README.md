@@ -1,5 +1,7 @@
 # XENOBIO M1 — acoustic ecology core [Draft/HOLD]
 
+Renaissance successor: see [the new instrument behaviour and assessment guide](RENAISSANCE.md). Earlier receipts below describe their exact predecessor revisions.
+
 Original standalone instrument prototype for #5, no upstream source copied. A finite 16×10 nutrient lattice, 24 organism slots and eight triangle voices. At each 20 Hz sample-clock tick organisms seek food, compete for occupied cells, consume energy, split or die. A capped subset of actual movements, births and deaths produces short notes: horizontal position, species and event type determine pitch; birth has a longer envelope. Rendering uses actual food, species, organism energy and touch radius, in 320×240 RGB565 rows. No dynamic allocation or I/O in the core, but the ecology update is synchronous in the sample loop; worst-case embedded deadlines are NOT RUN. The simplified comparator disables occupancy penalties and births, so it is not a one-factor ablation.
 
 ## Replay controls (adapter pending)

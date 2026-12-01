@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   windows:
-    if: github.event.pull_request.head.ref == 'touch/membrane-001' || github.event.pull_request.head.ref == 'integration/membrane-cumulative-001'
+    if: github.event.pull_request.head.ref == 'touch/membrane-001' || github.event.pull_request.head.ref == 'integration/membrane-cumulative-001' || github.event.pull_request.head.ref == 'renaissance/instrument-renaissance-001'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -32,7 +32,7 @@ jobs:
           stage="$PWD/owner package"
           mkdir -p "$stage/media" "$stage/notices"
           git -c core.autocrlf=false -c core.eol=lf archive --format=tar HEAD instruments/membrane | tar -xf - --strip-components=2 -C "$stage"
-          for f in core.hpp numeric_table.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md M1R.md M2.md verify-extracted.sh; do
+          for f in core.hpp numeric_table.hpp replay.cpp board.hpp board_test.cpp desktop.cpp target/main.cpp platformio.ini README.md M1R.md M2.md verify-extracted.sh renaissance_test.cpp; do
             test "$(git hash-object --no-filters "$stage/$f")" = "$(git rev-parse "HEAD:instruments/membrane/$f")"
           done
           git rev-parse HEAD HEAD^{tree} > "$stage/SOURCE.txt"
@@ -40,11 +40,14 @@ jobs:
           g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror replay.cpp -o replay.exe -static
           g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror board_test.cpp -o board-test.exe -static
           g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror -I/ucrt64/include/SDL2 desktop.cpp -o MEMBRANE.exe -lSDL2 -static-libgcc -static-libstdc++
+          mkdir -p renaissance-media
+          g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror renaissance_test.cpp -o renaissance-test.exe -static
+          ./renaissance-test.exe renaissance-media
           ./replay.exe media
           ./board-test.exe
           g++ --version > TOOLCHAIN.txt
           pacman -Q mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 >> TOOLCHAIN.txt
-          queue=(MEMBRANE.exe replay.exe board-test.exe)
+          queue=(MEMBRANE.exe replay.exe board-test.exe renaissance-test.exe)
           : > IMPORTS.txt
           : > notices/PACKAGES.txt
           for ((i=0;i<${#queue[@]};i++)); do
@@ -85,6 +88,9 @@ jobs:
           mkdir -p "reproduced media"
           ./replay.exe "reproduced media"
           diff -qr media "reproduced media"
+          mkdir -p "reproduced renaissance"
+          ./renaissance-test.exe "reproduced renaissance"
+          diff -qr renaissance-media "reproduced renaissance"
           ./board-test.exe
       - name: Clean rebuild from extracted source only
         shell: msys2 {0}
@@ -102,6 +108,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Board fixture failed" }
           & ".\MEMBRANE.exe" --smoke
           if ($LASTEXITCODE -ne 0) { throw "Graphical smoke failed" }
+          & ".\MEMBRANE.exe" --prepare-smoke
+          if ($LASTEXITCODE -ne 0) { throw "Prepared surface graphical smoke failed" }
           & ".\MEMBRANE.exe" --rub-smoke
           if ($LASTEXITCODE -ne 0) { throw "Rub graphical smoke failed" }
           Set-Location "../clean rebuilt package"
@@ -109,6 +117,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Clean rebuilt board fixture failed" }
           & ".\MEMBRANE.exe" --smoke
           if ($LASTEXITCODE -ne 0) { throw "Clean rebuilt graphical smoke failed" }
+          & ".\MEMBRANE.exe" --prepare-smoke
+          if ($LASTEXITCODE -ne 0) { throw "Prepared surface graphical smoke failed" }
           & ".\MEMBRANE.exe" --rub-smoke
           if ($LASTEXITCODE -ne 0) { throw "Clean rebuilt rub graphical smoke failed" }
       - uses: actions/upload-artifact@v4
@@ -117,7 +127,7 @@ jobs:
           path: MEMBRANE Windows.zip
           if-no-files-found: error
   target:
-    if: github.event.pull_request.head.ref == 'touch/membrane-001' || github.event.pull_request.head.ref == 'integration/membrane-cumulative-001'
+    if: github.event.pull_request.head.ref == 'touch/membrane-001' || github.event.pull_request.head.ref == 'integration/membrane-cumulative-001' || github.event.pull_request.head.ref == 'renaissance/instrument-renaissance-001'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -145,6 +155,10 @@ jobs:
           ./replay-clang clang-media | tee target-receipts/replay-clang.log
           clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all board_test.cpp -o board-clang
           ./board-clang | tee target-receipts/board-clang.log
+          g++ -std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror renaissance_test.cpp -o renaissance-gcc
+          ./renaissance-gcc gcc-media | tee target-receipts/renaissance-gcc.log
+          clang++ -std=c++17 -O1 -g -ffp-contract=off -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all renaissance_test.cpp -o renaissance-clang
+          ./renaissance-clang clang-media | tee target-receipts/renaissance-clang.log
           diff -qr gcc-media clang-media
           python -m pip install platformio==6.1.18 intelhex==2.3.0
           pio --version > target-receipts/toolchain.txt

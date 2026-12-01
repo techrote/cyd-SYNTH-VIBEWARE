@@ -44,9 +44,10 @@ jobs:
           Copy-Item build/phase/Release/phasespace.exe phase-package
           Copy-Item build/phase/Release/phasespace_replay.exe phase-package
           Copy-Item build/phase/Release/phasespace_desktop_audio_test.exe phase-package
+          Copy-Item build/phase/Release/phasespace_renaissance_test.exe phase-package
           Copy-Item instruments/phasespace/README.md phase-package
           # Include exact committed native source, independent of checkout CRLF conversion.
-          $nativePaths = @('instruments/phasespace/CMakeLists.txt', 'instruments/phasespace/core.hpp', 'instruments/phasespace/replay.cpp', 'instruments/phasespace/windows.cpp', 'instruments/phasespace/desktop_audio.hpp', 'instruments/phasespace/desktop_audio_test.cpp')
+          $nativePaths = @('instruments/phasespace/CMakeLists.txt', 'instruments/phasespace/core.hpp', 'instruments/phasespace/replay.cpp', 'instruments/phasespace/windows.cpp', 'instruments/phasespace/desktop_audio.hpp', 'instruments/phasespace/desktop_audio_test.cpp', 'instruments/phasespace/renaissance_test.cpp')
           git -c core.autocrlf=false -c core.eol=lf archive --format=zip --output=phase-native-source.zip HEAD $nativePaths
           if ($LASTEXITCODE -ne 0) {throw 'Native source archive failed'}
           Expand-Archive phase-native-source.zip 'phase-package/source'
@@ -68,7 +69,7 @@ jobs:
           $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
           if (-not $dumpbin) {throw 'PE dependency inspector unavailable'}
           $executables = @(Get-ChildItem phase-package -Filter '*.exe' -File)
-          if ($executables.Count -ne 3) {throw 'Unexpected package executable count'}
+          if ($executables.Count -ne 4) {throw 'Unexpected package executable count'}
           foreach ($exe in $executables) {
             $imports = (& $dumpbin.FullName /dependents $exe.FullName | Out-String)
             if ($LASTEXITCODE -ne 0 -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') {throw "PE dependency inspection failed: $($exe.Name)"}
@@ -90,6 +91,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw 'Extracted desktop audio regression failed'}
           & './extracted phase/phasespace_replay.exe'
           if ($LASTEXITCODE -ne 0) {throw 'Extracted replay failed'}
+          & './extracted phase/phasespace_renaissance_test.exe'
+          if ($LASTEXITCODE -ne 0) {throw 'Extracted renaissance regression failed'}
           & './extracted phase/phasespace.exe' --smoke
           if ($LASTEXITCODE -ne 0) {throw 'Extracted GDI smoke failed'}
           # A valid archive must build and execute from extracted sources.

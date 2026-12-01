@@ -1,0 +1,169 @@
+name: TTS four-instrument collection
+on:
+  pull_request:
+    paths:
+      - 'instruments/tts-collection/**'
+      - 'instruments/tts-articulation/**'
+      - 'instruments/tts-articulation-003/**'
+      - '.github/workflows/tts-collection.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collection-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
+          path: platform-pin
+      - name: Native collection tests, actual-core complete corpus and modeled cleanup
+        run: |
+          set -euo pipefail
+          cmake -S instruments/tts-collection -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j2
+          ctest --test-dir build --output-on-failure
+          mkdir -p san
+          for src in wave_lifetime_test complete_corpus renaissance_test; do
+            clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all "instruments/tts-collection/$src.cpp" -o "san/$src"
+            (cd san && "./$src")
+          done
+          # Same-platform deterministic complete-corpus media reproduction.
+          mkdir repeat
+          (cd repeat && ../build/tts_complete_corpus)
+          for f in build/*-complete-paged.wav build/complete-corpus.tsv; do cmp "$f" "repeat/$(basename "$f")"; done
+          git rev-parse HEAD 'HEAD^{tree}' > build/collection-source.txt
+          git -C platform-pin rev-parse HEAD > build/platform.txt
+          (cd build && sha256sum *-complete-paged.wav complete-corpus.tsv > complete-media.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts-collection-native-complete-corpus
+          path: |
+            build/*-complete-paged.wav
+            build/complete-corpus.tsv
+            build/complete-media.sha256
+            build/collection-source.txt
+            build/platform.txt
+          if-no-files-found: error
+
+  collection-windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
+          path: platform-pin
+      - name: Build and test four separately launchable native applications
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          cmake -S instruments/tts-collection -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) {throw 'configure failed'}
+          cmake --build build --config Release --parallel 2
+          if ($LASTEXITCODE) {throw 'build failed'}
+          ctest --test-dir build -C Release --output-on-failure
+          if ($LASTEXITCODE) {throw 'CTest failed'}
+          New-Item -ItemType Directory package | Out-Null
+          foreach ($app in @('vocalis_windows','phonogrid_windows','vocalis_replay','phonogrid_replay','tts_corpus_replay')) {
+            Copy-Item "build/first/Release/$app.exe" package/
+          }
+          Copy-Item build/second/Release/tts003_replay.exe package/
+          foreach ($app in @('xenolalia_windows','spectral_mouth_windows','tts_complete_corpus','tts_wave_lifetime_test','tts_renaissance_test')) {
+            Copy-Item "build/Release/$app.exe" package/
+          }
+          foreach ($folder in @('build/first','build/second','build')) {
+            Get-ChildItem $folder -File | Where-Object { $_.Extension -in @('.wav','.ppm','.tsv') } | Copy-Item -Destination package/
+          }
+          Copy-Item instruments/tts-collection/README.md package/
+          Copy-Item instruments/tts-articulation/README.md package/legacy-first-wave.md
+          Copy-Item instruments/tts-articulation-003/README.md package/legacy-second-wave.md
+          Copy-Item instruments/tts-collection/start.cmd 'package/Start Here.cmd'
+          git rev-parse HEAD 'HEAD^{tree}' | Set-Content -Encoding ascii package/source.txt
+          if ($LASTEXITCODE) {throw 'source receipt failed'}
+          git -C platform-pin rev-parse HEAD | Set-Content -Encoding ascii package/platform.txt
+          if ($LASTEXITCODE) {throw 'platform receipt failed'}
+          "workflow_sha=${{ github.sha }} event_head_sha=${{ github.event.pull_request.head.sha }} run_id=${{ github.run_id }} attempt=${{ github.run_attempt }}" | Set-Content -Encoding ascii package/workflow.txt
+
+          # Static runtime and dependency inventory; accept only actual Windows system DLLs or API sets.
+          $vswhere=Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs=& $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if ($LASTEXITCODE -or -not $vs) {throw 'Visual Studio missing'}
+          $dumpbin=Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dumpbin) {throw 'dumpbin missing'}
+          foreach ($exe in @(Get-ChildItem package -File -Filter '*.exe')) {
+            $imports=(& $dumpbin.FullName /dependents $exe.FullName | Out-String)
+            if ($LASTEXITCODE -or $imports -notmatch '(?im)^\s*KERNEL32\.dll\s*$') {throw "PE imports failed: $($exe.Name)"}
+            foreach ($m in [regex]::Matches($imports,'(?im)^\s*([a-z0-9._-]+\.dll)\s*$')) {
+              $dll=$m.Groups[1].Value
+              if ($dll -match '^(MSVCP\d+|VCRUNTIME\d+|CONCRT\d+|MSVCR\d+)') {throw "External CRT: $dll"}
+              if ($dll -notmatch '^(api-ms-win-|ext-ms-win-)' -and -not (Test-Path (Join-Path "$env:SystemRoot/System32" $dll) -PathType Leaf)) {throw "External DLL: $dll"}
+            }
+            "$($exe.Name)`n$imports" | Add-Content -Encoding ascii package/pe-dependencies.txt
+          }
+          function Test-Applications([string]$root,[string]$receipt) {
+            foreach ($name in @('vocalis_windows','phonogrid_windows','xenolalia_windows','spectral_mouth_windows')) {
+              $exe=Join-Path $root "$name.exe"
+              $p=Start-Process -FilePath $exe -ArgumentList '--smoke' -Wait -PassThru
+              if ($p.ExitCode) {throw "$name graphical smoke exit $($p.ExitCode)"}
+              $out=Join-Path $env:RUNNER_TEMP "$name-waveout.txt"
+              $err=Join-Path $env:RUNNER_TEMP "$name-waveout-err.txt"
+              $p=Start-Process -FilePath $exe -ArgumentList '--waveout-smoke' -RedirectStandardOutput $out -RedirectStandardError $err -Wait -PassThru
+              $log=Get-Content $out -Raw
+              $errors=Get-Content $err -Raw
+              if ($p.ExitCode -eq 77 -and $log -match 'audio status=-?77\b') {$status='NO_ENDPOINT'}
+              elseif ($p.ExitCode -eq 0 -and $log -match 'completed_nonzero=[1-9]\d*' -and $log -match 'nonzero=[1-9]\d*') {$status='SUBMISSION_AND_OBSERVED_COMPLETION'}
+              else {throw "$name production audio exit $($p.ExitCode): $log $errors"}
+              "$name GDI=PASS production=$status exit=$($p.ExitCode)`n$log`n$errors" | Add-Content -Encoding ascii $receipt
+            }
+          }
+          $root=(Resolve-Path package).Path
+          Test-Applications $root (Join-Path $root 'waveout-probe.txt')
+          $payloads=@(Get-ChildItem package -File | Sort-Object Name)
+          $payloads | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash) $($_.Name)" } | Set-Content -Encoding ascii package/manifest.sha256
+          Compress-Archive -Path package/* -DestinationPath CYD-TTS-Four-Instrument-Windows.zip
+          Expand-Archive CYD-TTS-Four-Instrument-Windows.zip 'extracted CYD TTS four instruments'
+          $extracted=(Resolve-Path 'extracted CYD TTS four instruments').Path
+          $lines=@(Get-Content (Join-Path $extracted manifest.sha256))
+          $actual=@(Get-ChildItem $extracted -File | Where-Object Name -ne 'manifest.sha256')
+          if ($lines.Count -ne $payloads.Count -or $lines.Count -ne $actual.Count) {throw 'manifest count'}
+          $seen=@{}
+          foreach ($line in $lines) {
+            if ($line -notmatch '^([A-Fa-f0-9]{64}) ([A-Za-z0-9_. -]+)$') {throw 'unsafe manifest entry'}
+            $hash=$Matches[1];$name=$Matches[2]
+            if ($name -in @('.','..','manifest.sha256') -or $seen.ContainsKey($name)) {throw 'duplicate or unsafe name'}
+            $seen[$name]=$true
+            $path=Join-Path $extracted $name
+            if (-not (Test-Path $path -PathType Leaf) -or (Get-FileHash $path).Hash -ne $hash) {throw "manifest mismatch $name"}
+          }
+          Test-Applications $extracted (Join-Path (Get-Location).Path 'waveout-extracted.txt')
+          New-Item -ItemType Directory 'extracted replay work' | Out-Null
+          Push-Location 'extracted replay work'
+          foreach ($name in @('vocalis_replay','phonogrid_replay','tts_corpus_replay','tts003_replay','tts_complete_corpus','tts_wave_lifetime_test')) {
+            & (Join-Path $extracted "$name.exe")
+            if ($LASTEXITCODE) {throw "extracted $name failed"}
+          }
+          foreach ($file in @(Get-ChildItem -File | Where-Object Extension -in @('.wav','.ppm','.tsv'))) {
+            if (-not $seen.ContainsKey($file.Name)) {throw "unexpected replay media $($file.Name)"}
+            if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash (Join-Path $extracted $file.Name)).Hash) {throw "same-platform replay changed $($file.Name)"}
+          }
+          foreach ($file in @(Get-ChildItem $extracted -File | Where-Object Extension -in @('.wav','.ppm','.tsv'))) {
+            if (-not (Test-Path $file.Name -PathType Leaf)) {throw "missing replay media $($file.Name)"}
+          }
+          Pop-Location
+          (Get-FileHash CYD-TTS-Four-Instrument-Windows.zip).Hash | Set-Content -Encoding ascii CYD-TTS-Four-Instrument-Windows.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cyd-tts-four-instrument-windows
+          path: |
+            CYD-TTS-Four-Instrument-Windows.zip
+            CYD-TTS-Four-Instrument-Windows.sha256
+            waveout-extracted.txt
+          if-no-files-found: error

@@ -48,3 +48,18 @@ See [M2.md](M2.md) for the optional sustained-contact instrument, exact M1R auth
 ## M2R2 numerical correction (29 November 2026)
 
 Freeze all 2,368 binary32 touch basis and modal coefficient values from the exact M2R native GCC 14.2 noncontracted baseline. The table is 9,472 bytes of constant data (target placement and footprint pending actual build); no extra per-instance state. No audio callback trig or new allocations. Visual snapshot trig is unchanged. Preserve original 12 exact PCM regression hashes and existing assertions, require noncontracted arithmetic in supported builds, and retain QA026 adverse Windows evidence (3,436/1,152,000 PCM samples differ, max 1 LSB). Fresh GCC/Clang and GCC forced-FMA native runs each reproduce all 24 original native media byte-for-byte. Windows, target and independent successor qualification pending. No tolerance waiver or physical clearance.
+
+
+## Renaissance prepared surface
+
+The successor adds two persistent, single-contact preparation gestures. The unprepared STRIKE/RUB DSP retains all twelve original PCM hash gates.
+
+- **Left cyan grip → stretch:** start inside the leftmost 12 pixels of the central surface, then drag anywhere across it. Vertical position controls tension; horizontal travel makes the two modal axes unequal. Release preserves the stretch. The sparse grid shows the resulting anisotropy. Existing modal poles interpolate over 256 samples; no coefficient trigonometry runs per audio sample.
+- **Right amber grip → pin:** start inside the rightmost 12 pixels, drag a damping pin onto the sheet and release. Up to three pins persist; the next gesture replaces the oldest. Their positions damp each mode according to that mode's displacement at the pin. Yellow crosses show the actual prepared points. Strike or rub the surface again to explore the altered resonances.
+- A fresh material selection clears preparation. Selecting the current material also toggles STRIKE/RUB as before. Panic clears sounding state and requires release; it retains the preparation for recovery.
+
+The material model remains a bounded sixteen-mode instrument, not a physical finite-element prediction. Stretch uses a normalized small-angle pole rotation; it is an expressive approximation. No physical sound or touch assessment is inferred.
+
+Run the existing replay and board fixtures, then build `renaissance_test.cpp` with the same strict C++17 floating-point flags and pass an output directory. It generates twelve six-second prepared WAVs with paired 320×240 frames, checks exact block partitioning, material/pin/stretch causality, bounds, reset/lease/panic and thirty seconds of extreme preparation. Desktop `--prepare-smoke` exercises the same edge-origin gestures through SDL events and verifies prepared state, renderer readback and post-panic silence. Compile/link and actual graphical execution are separate gates; these instructions alone do not imply their success.
+
+**First gesture:** strike near the centre. **Explore:** stretch from the cyan edge; strike again; drag a pin inward from the amber edge; compare the decay; switch to RUB and move across a pin. **Stress:** alternate extreme stretches and overwrite all three pins while repeatedly striking, then panic. **Judge later on CYD:** sound continuity, useful timbral change, ease of reaching the edge grips, gesture accuracy, image coherence and any audio/display glitches. Physical results remain NOT RUN.

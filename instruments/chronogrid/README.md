@@ -1,5 +1,7 @@
 # CHRONOGRID M4 — spatial polymetric percussion sequencer
 
+Renaissance successor: see [the new instrument behaviour and assessment guide](RENAISSANCE.md). Earlier receipts below describe their exact predecessor revisions.
+
 Original standalone four-track instrument. Sample-clock integer phase accumulators share a BPM but each has independent length and subdivision: kick 16 steps / 4 per beat; snare 12 / 4; hat 10 / 3; tone 7 / 5. Their combined cycle moves through different rhythmic alignments. Fixed four monophonic voices, deterministic noise, swept triangle kick, noise/triangle snare, differentiated-noise hat, pitched triangle texture. No sample library, external MIDI, wireless, pressure or multitouch required.
 
 ## Play

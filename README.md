@@ -14,7 +14,26 @@ Sister project to [FM-1-VIBEWARE](https://github.com/techrote/FM-1-VIBEWARE). De
 - [Worker roster](docs/WORKERS.md) and [schedule-ready mandates](docs/SCHEDULES.md)
 - [Qualification and owner delivery](docs/QUALIFICATION.md)
 
-## Initial instruments
+## Instrument Renaissance successor
+
+This branch contains the **INSTRUMENT-RENAISSANCE-001** successor to the ten-instrument MEMBRANE cumulative candidate. It preserves the earlier cumulative histories, adds the four speech instruments, advances six existing instruments, and implements **MORPHOGEN** and **GLYPH**. The resulting population is sixteen separate instrument cores/apps; it is not one combined firmware image or a new launcher.
+
+Start with the [Renaissance audition guide](docs/INSTRUMENT-RENAISSANCE-001.md) for gestures, behavioural changes, resource bounds, exact-source evidence and remaining HOLDs. [Draft PR #41](https://github.com/techrote/cyd-SYNTH-VIBEWARE/pull/41) carries the current qualification and package links.
+
+| Advanced instrument | What the surface now does |
+|---|---|
+| PHASESPACE | Attracts or repels oscillator phases through a persistent phase-memory basin. |
+| CHRONOGRID | Paints local half-speed/double-speed time into running clocks. |
+| XENOBIO | Feeds, attracts and disturbs a trophic ecology with soil and scent memory. |
+| PHOSPHOR | Draws optical cavities whose boundaries and delayed feedback shape sound. |
+| MEMBRANE | Stretches an anisotropic modal surface and places persistent damping pins. |
+| SPECTRAL MOUTH | Plays smoothed spectral trajectories on a fixed sample clock, with bounded post-limiter DC correction. |
+| MORPHOGEN — new | Seeds a chemical sheet and moves pickups onto evolving fronts. |
+| GLYPH — new | Draws executable paths; cursors, corners and encounters generate sound. |
+
+All work remains **Draft/HOLD**. Native replay, sanitizers, Windows evaluators and target compilation are cloud evidence. Physical audio, touch, LCD quality, timing and stability have not been assessed. The two new target adapters are digital PCM/hash profiles without DAC/I2S audio output; use their native evaluators for audition. No flashing or mainline merge is authorized by this branch.
+
+## Founding instruments
 
 | Instrument | Design direction |
 |---|---|
@@ -23,7 +42,7 @@ Sister project to [FM-1-VIBEWARE](https://github.com/techrote/FM-1-VIBEWARE). De
 | XENOBIO | Bounded artificial-life simulation with causal acoustic ecology. |
 | PHOSPHOR | Recursive visual feedback, expressive fullscreen gestures and optional sonification. |
 
-Future directions include VECTORFIELD, PATCHSPACE, MEMBRANE, GLYPH, LITHOS, MORPHOGEN and SWARM.
+The [current catalogue](docs/CATALOGUE.md) distinguishes implemented instruments from the remaining concept pool. VECTORFIELD, MEMBRANE, MORPHOGEN and GLYPH now have implementations on this successor.
 
 ## Reference lineage (read-only)
 
@@ -42,7 +61,7 @@ The repositories remain independent. Inspect exact revisions, licenses and notic
 
 Develop portable C++ instrument cores, real CYD adapters and native Windows/Linux interactive evaluators. Deliver individual playable firmware candidates before attempting a collection launcher. Keep audio deadlines isolated from rendering, use bounded memory and queues, and design for one touch contact. Test the same core on host and target; host audio/screenshots are not hardware evidence.
 
-**Status: programme bootstrap only.** No firmware, CI qualification, physical tests, or schedule activation is implied. No repository-wide license decision is asserted. Keep experimental implementation PRs Draft/HOLD pending independent qualification and owner approval. No automatic flashing or merges.
+**Status: implemented experimental population, Draft/HOLD.** Qualification is tied to exact source and artifact identities in the linked successor evidence. No physical tests or schedule activation are implied. No repository-wide license decision is asserted. Keep experimental implementation PRs Draft/HOLD pending independent qualification and owner approval. No automatic flashing or merges.
 
 ## Distributed architecture and performance
 

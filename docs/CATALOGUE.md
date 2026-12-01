@@ -1,6 +1,31 @@
 # Instrument catalogue and creative direction
 
-All concepts below are planned, not implemented at bootstrap. Live issues and qualification evidence determine status. Prioritize character, immediate playability, coherent audiovisual causality and visually distinct interfaces rather than superficial effect counts.
+The founding specifications below describe the programme's original direction. This successor now contains a substantial implemented population. Source presence, cloud qualification, independent QA and physical acceptance are separate states; all candidates remain Draft/HOLD. Prioritize character, immediate playability, coherent audiovisual causality and visually distinct interfaces rather than superficial effect counts.
+
+## Implemented population on the Renaissance successor
+
+Sixteen instruments are represented by separate cores/apps/profiles. This table is a source catalogue, not a claim that sixteen instruments run together or that every inherited instrument was requalified by this mission. See the [audition and qualification guide](INSTRUMENT-RENAISSANCE-001.md) and [Draft PR #41](https://github.com/techrote/cyd-SYNTH-VIBEWARE/pull/41).
+
+| Instrument | Source | Renaissance disposition |
+|---|---|---|
+| PHASESPACE | `instruments/phasespace/` | Advanced: signed phase-memory basins |
+| CHRONOGRID | `instruments/chronogrid/` | Advanced: painted spatial time |
+| XENOBIO | `instruments/xenobio/` | Advanced: trophic roles and environmental memory |
+| PHOSPHOR | `instruments/phosphor/` | Advanced: optical cavities and temporal echo; two LAB regimes |
+| MEMBRANE | `instruments/membrane/` | Advanced: stretch, anisotropy and damping pins |
+| Grimoire | `instruments/fm1-ports/grimoire/` | Preserved from cumulative predecessor |
+| Xenoresonator | `instruments/fm1-ports/xenoresonator/` | Preserved from cumulative predecessor |
+| Chronomorph | `instruments/fm1-ports/chronomorph/` | Preserved from cumulative predecessor |
+| Ecophon | `instruments/fm1-ports/ecophon/` | Preserved from cumulative predecessor |
+| HYBRID / VECTORFIELD | `cluster/` | Preserved; optional distributed experiments with standalone fallback |
+| VOCALIS | `instruments/tts-articulation/` | Preserved from the four-instrument speech donor |
+| PHONOGRID | `instruments/tts-articulation/` | Preserved from the four-instrument speech donor |
+| XENOLALIA | `instruments/tts-articulation-003/` | Preserved engine; shared held-drag panic repair |
+| SPECTRAL MOUTH | `instruments/tts-articulation-003/` | Advanced: sample-clocked smoothing, gesture replay and bounded output DC correction |
+| MORPHOGEN | `instruments/morphogen/` | New: chemical fronts and movable acoustic probes |
+| GLYPH | `instruments/glyph/` | New: executable stroke geometry and cursor encounters |
+
+## Founding directions
 
 | ID | Lane | Initial design | Issue |
 |---|---|---|---|
@@ -19,23 +44,19 @@ All concepts below are planned, not implemented at bootstrap. Live issues and qu
 
 **PHOSPHOR:** reduced-resolution feedback/history, controllable decay, warp, rotation, injection and palette; fullscreen XY, freeze, clear, exit and presets. Six distinct scenes with actual rendered replay. Visual-only legitimate; optional sonification derives from actual visual-state features rather than decorative unrelated synth. Avoid duplicating Diviner Visions; prioritize original feedback structures and controls.
 
-## Future concept pool (not active issues)
+## Remaining concept pool (not active issues)
 
 | Instrument | Lane | Distinctive experiment |
 |---|---|---|
-| VECTORFIELD | SYNTH/CYBER | Attractors, repulsors, particles drive spatial modulation and sound |
 | PATCHSPACE | SYNTH/HYBRID | Small validated graph of oscillators, modulation and visual processors; bounded acyclic or explicitly delayed feedback |
-| MEMBRANE | CYBER/SYNTH | Touch-excited wave propagation and physical modelling |
 | STRANGE | CYBER | Chaotic attractors with stable mapped outputs and controllable regimes |
 | PALIMPSEST | GEN | Accumulating/decaying gesture memory and rhythmic quotation |
 | CRYSTAL | CYBER/VISUAL | Procedural crystal growth mapped to harmonic structures |
-| GLYPH | GEN | Symbolic graphical music programming with bounded execution |
 | PLASMATONE | VISUAL/SYNTH | Plasma fields with spectral sonification |
 | LITHOS | SYNTH | Virtual resonant materials, damping and touch excitation |
 | DREAMLOGIC | GEN/CYBER | Cellular automata controlling evolving graphics and music |
 | PSYCHOGEOGRAPH | GEN/VISUAL | Gesture exploration of abstract sonic landscapes |
 | SWARM | HYBRID | Cooperating CYD nodes, local autonomous fallback, optional FM-1 |
-| MORPHOGEN | CYBER/VISUAL | Procedural morphogenesis and musical interpretation |
 | DATAMOSH | VISUAL | Original bounded raster warp/glitch instrument |
 | SEMIOSPHERE | CYBER | Interacting symbols and agents with operational musical semantics |
 

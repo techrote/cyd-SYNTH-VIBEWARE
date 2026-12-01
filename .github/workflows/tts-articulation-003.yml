@@ -1,0 +1,122 @@
+name: TTS-ARTICULATION-003 feasibility
+on:
+  pull_request:
+    paths:
+      - 'instruments/tts-articulation-003/**'
+      - '.github/workflows/tts-articulation-003.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
+          path: platform-pin
+      - name: Native release and sanitizer evidence
+        run: |
+          set -euo pipefail
+          d=instruments/tts-articulation-003
+          cmake -S "$d" -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          (cd build && ./tts003_replay | tee resources.txt)
+          clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -Iplatform-pin/platform/dac-lifecycle "$d/replay.cpp" -o replay-san
+          mkdir san
+          (cd san && ../replay-san)
+          git rev-parse HEAD HEAD^{tree} > build/source.txt
+          git -C platform-pin rev-parse HEAD > build/platform.txt
+          (cd build && sha256sum *.wav *.ppm > media.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts003-native
+          path: |
+            build/*.wav
+            build/*.ppm
+            build/*.txt
+            build/media.sha256
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
+          path: platform-pin
+      - name: Interactive audition and extracted smoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake -S instruments/tts-articulation-003 -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) {throw 'configure'}
+          cmake --build build --config Release
+          if ($LASTEXITCODE) {throw 'build'}
+          New-Item -ItemType Directory package | Out-Null
+          Copy-Item build/Release/tts003*.exe package/
+          Copy-Item instruments/tts-articulation-003/README.md package/
+          Push-Location package
+          & ./tts003_replay.exe | Set-Content resources.txt
+          if ($LASTEXITCODE) {throw 'replay'}
+          $p=Start-Process ./tts003_windows.exe --smoke -Wait -PassThru
+          if ($p.ExitCode) {throw 'GDI smoke'}
+          $p=Start-Process ./tts003_windows.exe --waveout-smoke -Wait -PassThru
+          if ($p.ExitCode -notin @(0,77)) {throw 'waveout failure'}
+          "waveout exit=$($p.ExitCode) (77=NO_ENDPOINT, 0=submission PASS, not audible)" | Set-Content audio.txt
+          git rev-parse HEAD 'HEAD^{tree}' | Set-Content source.txt
+          git -C ../platform-pin rev-parse HEAD | Set-Content platform.txt
+          Get-ChildItem -File | ForEach-Object {"$((Get-FileHash $_.FullName -Algorithm SHA256).Hash) $($_.Name)"} | Set-Content manifest.sha256
+          Pop-Location
+          Compress-Archive package/* TTS003-Windows.zip
+          Expand-Archive TTS003-Windows.zip 'extracted tts003'
+          Push-Location 'extracted tts003'
+          Get-Content manifest.sha256 | ForEach-Object {if ($_ -notmatch '^([A-Fa-f0-9]{64}) (.+)$') {throw 'manifest'}; if ((Get-FileHash $Matches[2]).Hash -ne $Matches[1]) {throw 'checksum'}}
+          $p=Start-Process ./tts003_windows.exe --smoke -Wait -PassThru
+          if ($p.ExitCode) {throw 'extracted smoke'}
+          $p=Start-Process ./tts003_windows.exe --waveout-smoke -Wait -PassThru
+          if ($p.ExitCode -notin @(0,77)) {throw 'extracted waveout'}
+          & ./tts003_replay.exe
+          if ($LASTEXITCODE) {throw 'extracted replay'}
+          Pop-Location
+          (Get-FileHash TTS003-Windows.zip).Hash | Set-Content TTS003-Windows.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts003-windows-audition
+          path: |
+            TTS003-Windows.zip
+            TTS003-Windows.sha256
+  esp32-frontpanel:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          ref: 57859079fac8bf8253cca8aaff2a463f6578b2f5
+          path: platform-pin
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Digital-only CYD compile and link
+        run: |
+          set -euo pipefail
+          python -m pip install platformio==6.1.18
+          d=instruments/tts-articulation-003/target
+          mkdir receipts
+          pio run -d "$d" -e cyd-tts-frontpanel 2>&1 | tee receipts/build.log
+          pio pkg list -d "$d" > receipts/packages.txt
+          git rev-parse HEAD HEAD^{tree} > receipts/source.txt
+          git -C platform-pin rev-parse HEAD > receipts/platform.txt
+          cp "$d/.pio/build/cyd-tts-frontpanel/firmware.elf" receipts/
+          cp "$d/.pio/build/cyd-tts-frontpanel/firmware.map" receipts/
+          (cd receipts && sha256sum firmware.elf > elf.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tts003-cyd-digital-only-receipts
+          path: receipts/

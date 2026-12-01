@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   nine-profile-compile-only:
-    if: github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.head_ref, 'integration/')
+    if: github.event.pull_request.head.repo.full_name == github.repository && (startsWith(github.head_ref, 'integration/') || github.head_ref == 'renaissance/instrument-renaissance-001')
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
