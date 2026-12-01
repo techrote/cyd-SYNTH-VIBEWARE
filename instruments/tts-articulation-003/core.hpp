@@ -108,7 +108,7 @@ struct Spectral {
     Resonator resonators[3]{};
     uint32_t phase=0;
     Rng rng{0x734ad129u};
-    float env=0,hpIn=0,hpOut=0;
+    float env=0,hpIn=0,hpOut=0,outputMean=0;
     // The voice owns its coefficient clock; arbitrary caller fragments do not
     // alter articulation. These smoothed frequencies also drive live markers.
     unsigned quantumRemaining=0;
@@ -116,7 +116,7 @@ struct Spectral {
     std::array<float,3> soundingHz{},soundingGain{};
     float soundingPitch=0,quantumVoiced=0,quantumNoise=0;
     bool soundingReady=false;
-    void reset_voice(){for(auto& r:resonators)r.reset();phase=0;rng.v=0x734ad129u;env=hpIn=hpOut=0;
+    void reset_voice(){for(auto& r:resonators)r.reset();phase=0;rng.v=0x734ad129u;env=hpIn=hpOut=outputMean=0;
         quantumRemaining=0;quantumDelta=0;soundingReady=false;soundingHz={};soundingGain={};
         soundingPitch=quantumVoiced=quantumNoise=0;}
     void save(){undo=requested;hasUndo=true;}
@@ -192,7 +192,13 @@ struct Spectral {
                 const float x=(saw*quantumVoiced+white*quantumNoise*.6f)*env;
                 float y=0;for(auto& r:resonators)y+=r.tick(x);
                 const float hp=y-hpIn+.992f*hpOut;hpIn=y;hpOut=hp;
-                out[i]=int16_t(std::clamp(hp*7500.f,-12000.f,12000.f));
+                // Asymmetric limiting can reintroduce DC after the input HP.
+                // Keep bounded grit, then remove its mean. The convex mean
+                // stays within +/-12000; half gain reserves the subtraction
+                // excursion without another normal limiting stage.
+                const float limited=std::clamp(hp*7500.f,-12000.f,12000.f);
+                outputMean+=(limited-outputMean)*.005f;
+                out[i]=int16_t(std::clamp((limited-outputMean)*.5f,-12000.f,12000.f));
             }
             out+=q;n-=q;offset+=unsigned(q);quantumRemaining-=unsigned(q);
         }

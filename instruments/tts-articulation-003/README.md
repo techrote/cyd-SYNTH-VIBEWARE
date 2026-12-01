@@ -17,6 +17,16 @@ SPECTRAL: each of up to 48 source tokens becomes a cell with three sparse resona
 
 Panel is a serialized owner, fixed arrays, no full frame target allocation; Windows uses a desktop-only DIB. Software-clock sink is exercised with real generated PCM, but target ticks are simulated, not ISR; target is digital-only. A producer-ahead playhead is not a DAC acknowledgement. Windows uses actual waveOut submit path in UI thread, no endpoint is separate from open/write failure. Focus and capture loss invalidate; cancellation rejects held input until release. UI-thread scheduling is a feasibility choice, not a measured low-latency guarantee. No auxiliary cluster pending actual bottleneck measurement.
 
+## Renaissance spectral continuity and headroom
+
+SPECTRAL MOUTH now owns a fixed 32-sample coefficient clock. Frequencies, gains, pitch and excitation mix glide towards the trajectory. Smoothed sounding-formant markers supplement the planned curves. Arbitrary caller block sizes no longer restart interpolation. Gesture replay advances from generated sample counts in 128-sample quanta; capture is not sub-quantum sample-exact.
+
+The existing limiter could reintroduce DC after the preceding high-pass. A bounded post-limiter mean estimator removes that offset. Explicit half gain reserves the subtraction excursion; this intentionally lowers the level while retaining the clipped waveform's character. Panic/reset clears the estimator. The actual free-spectrum example changed from -455.426 to 0.400 mean PCM counts and from 12,000 to 8,276 peak. A separate warm looping-score regression changes from -243.800 to -0.230 counts; bypassing the correction makes it fail. These are numerical witnesses, not physical sound-quality or intelligibility judgments.
+
+The shared panel accepts a held field gesture dragged directly into PANIC for both XENOLALIA and SPECTRAL MOUTH. Repeated held panic cannot restart or repeatedly advance the cancellation epoch. Release rearms interaction.
+
+`../tts-collection/renaissance_test.cpp` covers partition invariance, mid-quantum edits, shortened cells, gesture replay, malformed edits, buffer bounds, DC/headroom, pause/restart and held-drag panic. Exact hosted results are linked from [PR #41](https://github.com/techrote/cyd-SYNTH-VIBEWARE/pull/41). Host Spectral/Panel sizes are 3,248/5,532 bytes; target static RAM and runtime stack/heap are separate quantities.
+
 ## Reproduction
 
 From repo root checkout exact P26 to platform-pin, then:

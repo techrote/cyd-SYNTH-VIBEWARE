@@ -31,6 +31,19 @@ static void prepare_timeline(tts3::Panel& p){
     p.toggle_record();p.begin_replay();
 }
 int main(){
+    // The asymmetric limiter used to recreate DC after the input high-pass.
+    // Measure an actual looping score after warmup, not an isolated filter.
+    {
+        tts3::Spectral dc;configure(dc,true);collect(dc,24000,true);
+        const auto signal=collect(dc,96000,true);
+        int64_t sum=0,energy=0;int peak=0;
+        for(const auto x:signal){sum+=x;energy+=int64_t(x)*x;peak=std::max(peak,std::abs(int(x)));}
+        const double mean=double(sum)/signal.size();
+        std::printf("Spectral post-limiter DC mean=%.6f peak=%d rms=%.6f\n",mean,peak,std::sqrt(double(energy)/signal.size()));
+        require(std::abs(mean)<8.,"post-limiter DC removed from actual looping score");
+        require(energy>int64_t(signal.size())*10000&&peak<12000,"DC correction preserves activity and output headroom");
+        dc.cancel();require(dc.outputMean==0&&collect(dc,513,true)==std::vector<int16_t>(513),"DC memory cleared by panic");
+    }
     for(bool free:{false,true}){
         tts3::Spectral a,b;configure(a,free);configure(b,free);
         const auto normal=collect(a,48000,false),split=collect(b,48000,true);
@@ -89,6 +102,7 @@ int main(){
         stress.apply({0,uint8_t(i%32),uint8_t(i%5),uint8_t(i%3),uint16_t(i&1?65535:0)},false);
         const size_t count=1+i%pcm.size();pcm.fill(12345);
         stress.render(pcm.data(),count);
+        require(std::isfinite(stress.spec.outputMean)&&std::abs(stress.spec.outputMean)<=12000.f,"bounded output DC estimator");
         for(size_t j=0;j<count;++j)require(std::abs(int(pcm[j]))<=12000,"bounded fresh spectral output");
         for(size_t j=count;j<pcm.size();++j)require(pcm[j]==12345,"partial render preserves suffix");
         if(i%137==0){stress.cancel();stress.spec.start();}
