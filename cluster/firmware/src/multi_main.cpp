@@ -32,6 +32,8 @@ std::array<Pairing,2> staging{};
 std::array<bool,2> staged{};
 std::array<Frame,2> outgoing{};
 std::atomic<uint32_t> busy{0}, rejected{0}, dropped{0}, tx_fail{0};
+// Written/read only by the control loop; callback owns only the busy flag.
+int64_t tx_started_us=0;
 unsigned configured_nodes=0, round_robin=0;
 bool attempted=false, configured=false;
 #if CLUSTER_MULTI_FIELD
@@ -128,12 +130,23 @@ void service_tx() {
         uint32_t expected=0;
         if(!busy.compare_exchange_strong(expected,1,std::memory_order_acq_rel)) return;
         round_robin=(slot+1)%configured_nodes;
+        tx_started_us=esp_timer_get_time();
         if(esp_now_send(peers[slot].data(),f.bytes.data(),f.size)!=ESP_OK) {
             tx_fail.fetch_add(1,std::memory_order_relaxed);
             busy.store(0,std::memory_order_release);
         }
         f={}; return;
     }
+}
+// Advisory sample: the SDK may complete immediately after the busy load.
+// No timeout, cancellation, reinitialization or callback ownership change.
+void tx_status() {
+    const auto outstanding=busy.load(std::memory_order_acquire);
+    const auto age=outstanding?esp_timer_get_time()-tx_started_us:0;
+    unsigned queued_mask=0;
+    for(unsigned i=0;i<configured_nodes;++i) if(outgoing[i].size) queued_mask|=1u<<i;
+    Serial.printf("tx_diag schema=1 outstanding=%u age_us=%lld queued_mask=%u\n",
+        unsigned(outstanding),static_cast<long long>(age),queued_mask);
 }
 bool configure(unsigned nodes) {
     if(attempted||nodes>2||!rx) return false;
@@ -184,6 +197,7 @@ void status() {
         unsigned(ESP.getFreeHeap()),unsigned(ESP.getMinFreeHeap()),static_cast<unsigned long>(busy.load()),
         static_cast<unsigned long>(tx_fail.load()),static_cast<unsigned long>(dropped.load()),static_cast<unsigned long>(rejected.load()));
 #endif
+    tx_status();
     for(unsigned i=0;i<configured_nodes;++i) {
 #if CLUSTER_MULTI_FIELD
         const auto& s=field.link_stats(i);
