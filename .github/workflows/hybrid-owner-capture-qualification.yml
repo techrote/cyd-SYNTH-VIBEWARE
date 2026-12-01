@@ -1,0 +1,96 @@
+name: HYBRID owner capture package qualification
+on:
+  pull_request:
+    branches: [hybrid/owner-capture-068-base]
+    paths: ['.github/workflows/hybrid-owner-capture-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  extracted:
+    if: github.event.pull_request.head.ref == 'hybrid/owner-capture-069-qualification'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify immutable inputs and export raw source
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$(git rev-parse HEAD^)" = 69691b90efb1917746d73660f6bee3e51417b89e
+          test "$(git rev-parse 'HEAD^^{tree}')" = 596811745784fd7916f8a2f2793e76886ca26a31
+          test "$(git hash-object cluster/owner_capture_bundle.py)" = 9cc16b90b264dd8440de7365f65013b51f6e9943
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/hybrid-owner-capture-qualification.yml
+          git archive --format=zip --output=owner-source.zip 50edb1dd4ec9528c88f35b46174021e676149631 cluster
+          python -m zipfile -e owner-source.zip 'owner raw source'
+      - name: Build actual package twice and verify exact extracted bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          python cluster/owner_capture_bundle.py build 'owner raw source/cluster' evidence/owner-capture.zip | tee evidence/build.json
+          python cluster/owner_capture_bundle.py build 'owner raw source/cluster' owner-repeat.zip
+          python cluster/owner_capture_bundle.py verify evidence/owner-capture.zip | tee evidence/verify.json
+          python - <<'PY'
+          import hashlib, json, pathlib, zipfile
+          a = pathlib.Path('evidence/owner-capture.zip').read_bytes()
+          assert a == pathlib.Path('owner-repeat.zip').read_bytes()
+          out = pathlib.Path('owner extracted tools')
+          with zipfile.ZipFile('evidence/owner-capture.zip') as z:
+              assert z.testzip() is None
+              assert len(z.infolist()) == 27
+              z.extractall(out)
+          m = json.loads((out/'capture-bundle.json').read_bytes())
+          assert m['source_commit'] == '50edb1dd4ec9528c88f35b46174021e676149631'
+          assert len(m['files']) == 26
+          assert {p.name for p in out.iterdir()} == set(m['files']) | {'capture-bundle.json'}
+          for name, record in m['files'].items():
+              b = (out/name).read_bytes()
+              assert b == (pathlib.Path('owner raw source/cluster')/name).read_bytes()
+              assert hashlib.sha256(b).hexdigest() == record['sha256']
+              assert hashlib.sha1((f'blob {len(b)}'+chr(0)).encode()+b).hexdigest() == record['git_blob']
+          print('27 archive entries; 26 raw source identities; repeated ZIP byte identical')
+          PY
+      - name: Execute every extracted test module with no source-tree imports
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd 'owner extracted tools'
+          python - <<'PY' | tee ../evidence/extracted-tests.txt
+          import pathlib, subprocess, sys
+          expected = {
+              'tx_diag_capture_test.py', 'multi_serial_capture_test.py',
+              'field_campaign_capture_test.py', 'spatial_rejoin_capture_test.py',
+              'checkpoint_rejoin_capture_test.py', 'transport_pair_compare_test.py',
+              'bench_capture_test.py', 'transport_capture_test.py',
+              'spatial_capture_test.py', 'checkpoint_capture_test.py'
+          }
+          found = {p.name for p in pathlib.Path('.').glob('*_test.py')}
+          assert found == expected, (found, expected)
+          for name in sorted(expected):
+              print('MODULE:', name, flush=True)
+              p = subprocess.run([sys.executable, '-E', name], stdout=subprocess.PIPE,
+                                 stderr=subprocess.STDOUT, text=True)
+              print(p.stdout, flush=True)
+              if p.returncode != 0 or 'Ran 0 tests' in p.stdout or 'Ran ' not in p.stdout:
+                  raise SystemExit(f'failed or empty module: {name}')
+          print('10/10 extracted test modules PASS', flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hybrid-owner-capture-${{ matrix.os }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
