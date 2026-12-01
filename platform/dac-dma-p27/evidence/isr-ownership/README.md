@@ -1,0 +1,15 @@
+# P27 SDK ISR pre-callback ownership witness — Draft/HOLD
+
+Read-only research successor to d84d5846cc355017d01451390afc478181579749. Frozen #33/#17 unchanged. No activation, driver patch, firmware or physical permission. Upstream ESP-IDF v5.4.2 f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0, components/esp_driver_dac/dac_continuous.c Git blob b3f8f9c25e01c374879dd5b3479e8d64b5327dc8, Apache-2.0, retrieved separately; no SDK body bundled. Companion source components/esp_driver_dac/esp32/dac_dma.c blob 8402fa27091caaae9e78e943f0ee0422a208c9f3 shows interrupt status is read and cleared before EOF descriptor lookup.
+
+The SDK handler performs noncyclic pending-chain removal under its descriptor critical section, then queue fullness check, optional receive and send, **before** calling the application EOF callback. Neither is_enabled nor is_running is an entry guard. TEOF clears is_running and may call on_stop independently. Application callback closure therefore does not itself prove SDK ISR/queue/descriptor quiescence. Do not infer a late interrupt actually occurs after successful disable, or that this is a demonstrated stock-board failure.
+
+Reproduce on Linux with Python 3, GCC and Clang, BSD queue header:
+
+    python3 run_isr.py /path/to/pinned/dac_continuous.c
+
+Alternatively pass exact extracted ISR and DAC_STAILQ_REMOVE macro files, verified by the runner. Local execution used that latter path, with hashes computed independently from connector-retrieved full source and local transcriptions. Full-file positive reproduction not executed locally; altered full-file and both altered excerpt guards rejected.
+
+Actual GCC 14.2 and Clang 17 ASan/UBSan: 768 scenarios each; 48 per compiler where closed registered callback writes nothing but noncyclic SDK queue operations still occur; 12 of these also have is_enabled and is_running both false. Counts are combinations, not frequencies or target timings. Matrix covers interrupt mask, cyclic, enabled/running, callback closed/open, registration, queue fullness and three pending-chain states. Modeled queue receive copies no host pointer into the SDK's 32-bit dummy; critical section, wake and hardware descriptor functions are stubs. Single-threaded fixture; no claim about locking latency, actual interrupt delivery, queue implementation, pointer provenance or cache behavior.
+
+Next: independently review the earlier app callback gate with QA054; require actual interrupt admission/acknowledgment, in-flight handler and peripheral/DMA quiescence evidence before any resource release. Do not simply skip acknowledgment or reuse a potentially active descriptor. No automatic deletion/rearm, no unconditional retry, no claim a new SDK entry check alone bounds a preexisting ISR. Review target-core interrupt affinity and mask semantics; retain all resources and physical isolation HOLD in meantime. An isolated build-only campaign after independent review can check code/atomic placement but cannot establish electrical safety or target latency.
