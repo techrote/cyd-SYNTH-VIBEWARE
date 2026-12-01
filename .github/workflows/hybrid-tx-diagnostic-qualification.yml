@@ -1,0 +1,62 @@
+name: HYBRID061 diagnostic target qualification
+on:
+  pull_request:
+    branches: [hybrid/tx-diagnostic-061-base]
+    paths: ['.github/workflows/hybrid-tx-diagnostic-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  target:
+    if: github.event.pull_request.head.ref == 'hybrid/tx-diagnostic-070-qualification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [cyd-multi, cyd-multi-field, cyd-multi-field-bench]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 16ddfd868b8e1444d6a813120e89d2867c82e44e
+          persist-credentials: false
+      - name: Verify exact diagnostic source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 16ddfd868b8e1444d6a813120e89d2867c82e44e
+          test "$(git rev-parse 'HEAD^{tree}')" = 7ea226c50cebe670d3b5136b174164f7fe198f4e
+          test "$(git hash-object cluster/firmware/src/multi_main.cpp)" = 4cf291232ea8bd04db0cefd029c78ffd101835eb
+          test "$(git hash-object cluster/firmware/platformio.ini)" = e0c971cad9345286a8727a68025abe23e7a15dc5
+          git status --porcelain
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Compile and link (no upload)
+        env:
+          PROFILE: ${{ matrix.profile }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          pio --version | tee evidence/toolchain.txt
+          pio run -d cluster/firmware -e "$PROFILE" 2>&1 | tee evidence/build.log
+          pio pkg list -d cluster/firmware -e "$PROFILE" | tee evidence/packages.txt
+          out="cluster/firmware/.pio/build/$PROFILE"
+          test -s "$out/firmware.elf"
+          test -s "$out/firmware.bin"
+          test -s "$out/firmware.map"
+          cp "$out/firmware.map" evidence/
+          {
+            git rev-parse HEAD 'HEAD^{tree}'
+            printf 'profile=%s\n' "$PROFILE"
+            wc -c "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map"
+            sha256sum "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map"
+          } | tee evidence/receipt.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hybrid061-${{ matrix.profile }}-compile-evidence
+          path: evidence/
+          if-no-files-found: warn
+          retention-days: 7
