@@ -7,7 +7,7 @@ static void check(bool pass,const char* what) {
 }
 int main() {
     constexpr uint32_t epoch=91;
-    for(unsigned scenario=0;scenario<4;++scenario) {
+    for(unsigned scenario=0;scenario<5;++scenario) {
         Link link(epoch); Worker worker(epoch), foreign(epoch+1);
         Frame response{};
         unsigned jobs=0;
@@ -22,6 +22,7 @@ int main() {
         check(link.tick(now,send)==Completion::none,"discovery tick");
         const Frame ready=response; response={};
         check(ready.size!=0,"worker READY");
+        if(scenario==4) link.disconnect(); // explicitly canceled discovery
         check(link.start(j,now,30,send),"start local fallback");
         Frame incoming=ready;
         if(scenario==1) incoming=foreign.receive(frame(Kind::hello,epoch+1,0));
@@ -30,6 +31,10 @@ int main() {
         check(link.receive(incoming,now)==Completion::local,"complete local exactly once");
         check(link.grid()==compute(j)&&link.stats.local==1&&!link.pending(),"local result exact");
         check(link.ready()==(scenario==0),"READY admission while local pending");
+        if(scenario==4) {
+            check(link.tick(now,send)==Completion::none,"restart discovery after disconnect");
+            check(response.size!=0,"fresh READY");
+        }
         if(scenario!=0) {
             check(link.receive(ready,now)==Completion::none&&link.ready(),"valid idle READY");
         }
@@ -53,5 +58,5 @@ int main() {
         }
         check(link.stats.local==65&&link.stats.remote==33,"completion accounting");
     }
-    std::cout<<"PASS four READY admission scenarios, 128 loss/rejoin cycles, exact output and completion accounting\n";
+    std::cout<<"PASS five READY admission scenarios, 160 loss/rejoin cycles, exact output and completion accounting\n";
 }
