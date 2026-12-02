@@ -134,7 +134,9 @@ void network_state(){
     const bool connected=joined&&WiFi.status()==WL_CONNECTED;
     if(!connected&&online){
         udp.stop();online=false;
-#if !CLUSTER_CHECKPOINT_PANEL
+#if CLUSTER_CHECKPOINT_PANEL
+        viewer->transport_lost();
+#else
         cancel_checkpoint();
 #endif
     }

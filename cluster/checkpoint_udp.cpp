@@ -139,7 +139,7 @@ static void receiver(Udp& udp,bool faults,bool paced=false){
         <<" matched="<<matched<<" caught_up="<<follower.caught_up<<" cold_losses="<<follower.cold_losses
         <<" loss="<<loss<<" rejoin="<<rejoin<<" catchup_during_loss="<<catchup_during_loss<<" last_seq="<<follower.view().sequence()<<'\n';
 }
-static void view_policy_test(){
+static void view_policy_test(bool explicit_loss){
     sf::ReactionView v(91);
     sf::ReactionField worker;
     sf::ReactionField::Checkpoint state{},actual{};
@@ -166,9 +166,20 @@ static void view_policy_test(){
         v.step(start+50u*(i-15u));v.present(start+50u*(i-15u));
     }
     const auto frozen=v.image();
-    const auto loss=start+200u+sf::lease_ms;
+    const auto loss=start+200u+(explicit_loss?1u:sf::lease_ms);
+    if(explicit_loss){
+        check(worker.export_checkpoint(state)&&frag(0,loss),"transport partial checkpoint");
+        v.transport_lost();
+        check(v.remote_allowed(),"transport loss disabled automatic rejoin");
+        check(!snap(loss)&&!frag(1,loss),"transport loss resurrected old sequence");
+    }
     v.step(loss);v.present(loss);
     check(v.frozen()&&v.image()==frozen,"view failed to freeze on loss");
+    if(explicit_loss){
+        check(v.follower().saved_sequence()==15&&v.follower().catchup_target()==19,
+              "transport loss destroyed saved state or target");
+        v.transport_lost(); // repeated notification must not reset catch-up
+    }
     unsigned work=1;
     while(v.frozen()&&work<101){
         check(v.step(loss),"view catchup progress");++work;
@@ -188,7 +199,15 @@ static void view_policy_test(){
     check(worker.advance()&&snap(loss+4),"view fresh rejoin");
     v.step(loss+4);v.present(loss+4);
     check(v.follower().remote()&&v.follower().admitted==1,"manual recovery");
-    std::cout<<"PASS reaction view policy catchup_slices="<<work<<'\n';
+    if(explicit_loss){
+        check(worker.export_checkpoint(state),"transport fresh export");
+        for(std::size_t j=0;j<cp::parts;++j)check(frag(j,loss+4),"transport fresh checkpoint");
+        v.step(loss+4);
+        check(v.follower().admitted==2&&v.follower().saved_sequence()==21,
+              "transport fresh checkpoint not admitted");
+        check(v.follower().local().export_checkpoint(actual)&&actual==state,"transport fresh checkpoint parity");
+    }
+    std::cout<<"PASS reaction view policy explicit_loss="<<explicit_loss<<" catchup_slices="<<work<<'\n';
 }
 static void policy_test(){
     sf::ReactionField worker;
@@ -245,7 +264,7 @@ static void policy_test(){
     std::cout<<"PASS checkpoint policy\n";
 }
 int main(int argc,char** argv){
-    if(argc==1){policy_test();view_policy_test();return 0;}
+    if(argc==1){policy_test();view_policy_test(false);view_policy_test(true);return 0;}
     if(argc!=5)fail("usage: checkpoint_udp send|receive own-port peer-port clean|faults|paced-clean|paced-faults; sender also stream|view-faults");
     const bool audition=std::strcmp(argv[4],"view-faults")==0;
     const bool stream=std::strcmp(argv[4],"stream")==0;
