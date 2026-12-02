@@ -54,6 +54,8 @@ def main():
         def __init__(self, root, core, audio):
             super().__init__(root, core, audio)
             if not mode.startswith('smoke-'):
+                root.update_idletasks()
+                root.focus_force()
                 root.after(50, lambda: self.pad.event_generate('<ButtonPress-1>', x=90, y=140))
             if target == 'normal':
                 root.after(300, self.stop)
