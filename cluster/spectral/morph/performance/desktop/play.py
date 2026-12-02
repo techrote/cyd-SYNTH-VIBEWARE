@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import time
 import tkinter as tk
+import traceback
 
 BLOCK = 128
 BYTES = BLOCK * 2
@@ -230,12 +231,25 @@ def main():
     try:
         audio = Audio(args.sdl)
         root = tk.Tk()
+        callback_failed = False
+
+        def callback_exception(exc_type, value, tb):
+            # Tk reports scheduled callback exceptions instead of propagating
+            # them through mainloop. Latch failure before leaving the loop.
+            nonlocal callback_failed
+            callback_failed = True
+            try:
+                traceback.print_exception(exc_type, value, tb)
+            finally:
+                root.quit()
+
+        root.report_callback_exception = callback_exception
         app = App(root, core, audio)
         if args.smoke:
             app.smoke_ok = False
             smoke(app)
         root.mainloop()
-        return int(args.smoke and not app.smoke_ok)
+        return int(callback_failed or (args.smoke and not app.smoke_ok))
     finally:
         if audio:
             audio.close()
