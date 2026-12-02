@@ -1,0 +1,154 @@
+name: HYBRID096 isolated Windows graphical spectral evaluation
+on:
+  push:
+    branches: ['hybrid/spectral-morph-096-windows-gui']
+permissions:
+  contents: read
+jobs:
+  windows-gui:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12.10'
+          architecture: x64
+      - name: Exact admitted consumer and dependency provenance
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base=93542647e2b9e4e72298f0f505dc2d555974772d
+          test "$(git rev-parse HEAD^)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/hybrid-spectral-gui-096.yml"
+          root=cluster/spectral/morph
+          test "$(git rev-parse HEAD:$root/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
+          test "$(git rev-parse HEAD:$root/voice/voice.hpp)" = b234f9c34a7946808daecee550bf23fc7fa5b0f3
+          test "$(git rev-parse HEAD:$root/performance/performance.hpp)" = 633076565af22bc846e332f3ab1fc93008094c13
+          root=$root/performance/desktop
+          test "$(git rev-parse HEAD:$root/core.cpp)" = 37cca5fa557067534b112202286c5c74616f9ba5
+          test "$(git rev-parse HEAD:$root/play.py)" = 5cc3ed1682af07e53463a8cb6f444fb91add5f08
+          test "$(git rev-parse HEAD:$root/fault_replay.py)" = 5d46fa93b9c2c4b9d3d38c59b503405926610b6e
+          mkdir gui-evidence gui-package gui-build-src
+          git rev-parse HEAD HEAD^{tree} > gui-evidence/source.txt
+          python --version > gui-evidence/python.txt
+          gh api repos/libsdl-org/SDL/commits/release-2.32.10 --jq .sha > gui-evidence/sdl-revision.txt
+          grep -Fx 5d249570393f7a37e037abf22cd6012a4cc56a71 gui-evidence/sdl-revision.txt
+          gh api repos/libsdl-org/SDL/releases/tags/release-2.32.10 > gui-evidence/sdl-release.json
+          python - <<'PY'
+          import json, pathlib, re
+          release = json.loads(pathlib.Path('gui-evidence/sdl-release.json').read_text(encoding='utf-8'))
+          assert release['tag_name'] == 'release-2.32.10'
+          matches = [a for a in release['assets'] if a['name'] == 'SDL2-2.32.10-win32-x64.zip']
+          assert len(matches) == 1
+          a = matches[0]
+          url = 'https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10-win32-x64.zip'
+          assert a['browser_download_url'] == url
+          assert re.fullmatch(r'sha256:[0-9a-f]{64}', a.get('digest') or ''), 'Official release asset digest unavailable; HOLD'
+          pathlib.Path('gui-evidence/sdl-asset.sha256').write_text(a['digest'][7:]+'  SDL2-2.32.10-win32-x64.zip\n', encoding='ascii')
+          PY
+          curl --fail --location --retry 2 -o SDL2-2.32.10-win32-x64.zip https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10-win32-x64.zip
+          sha256sum -c gui-evidence/sdl-asset.sha256
+          python - <<'PY'
+          import pathlib, zipfile
+          with zipfile.ZipFile('SDL2-2.32.10-win32-x64.zip') as z:
+              assert z.testzip() is None
+              dlls = [n for n in z.namelist() if n.rsplit('/', 1)[-1] == 'SDL2.dll']
+              assert len(dlls) == 1
+              pathlib.Path('gui-package/SDL2.dll').write_bytes(z.read(dlls[0]))
+          PY
+          curl --fail --location --retry 2 -o gui-package/SDL2-LICENSE.txt https://raw.githubusercontent.com/libsdl-org/SDL/5d249570393f7a37e037abf22cd6012a4cc56a71/LICENSE.txt
+          test "$(git hash-object gui-package/SDL2-LICENSE.txt)" = 23abb73f2b67d1f5b5b9b4d6c949654d525173bb
+          python - <<'PY'
+          import ctypes as C
+          from pathlib import Path
+          class Version(C.Structure):
+              _fields_ = [('major', C.c_uint8), ('minor', C.c_uint8), ('patch', C.c_uint8)]
+          lib = C.CDLL(str(Path('gui-package/SDL2.dll').resolve()))
+          lib.SDL_GetVersion.argtypes = [C.POINTER(Version)]
+          lib.SDL_GetVersion.restype = None
+          v = Version()
+          lib.SDL_GetVersion(C.byref(v))
+          assert (v.major,v.minor,v.patch) == (2,32,10)
+          PY
+      - name: Compile actual C++ desktop consumer
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > gui-build-src/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(spectral_desktop LANGUAGES CXX)
+          set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+          add_library(spectral SHARED ../cluster/spectral/morph/performance/desktop/core.cpp)
+          set_target_properties(spectral PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+          target_compile_options(spectral PRIVATE /W4 /EHsc)
+          EOF
+          cmake -S gui-build-src -B gui-build -A x64 2>&1 | tee gui-evidence/configure.log
+          cmake --build gui-build --config Release 2>&1 | tee gui-evidence/build.log
+          cp gui-build/Release/spectral.dll gui-package/
+          root=cluster/spectral/morph/performance/desktop
+          cp "$root"/{play.py,fault_replay.py,README.md} gui-package/
+          cp gui-evidence/{source.txt,python.txt,sdl-revision.txt,sdl-asset.sha256} gui-package/
+          cat > gui-package/Play.cmd <<'EOF'
+          @echo off
+          setlocal
+          py -3.12 "%~dp0play.py" --sdl "%~dp0SDL2.dll"
+          if errorlevel 1 pause
+          EOF
+          cat > gui-package/OWNER-README.txt <<'EOF'
+          HYBRID096 experimental Windows graphical consumer (Draft/HOLD).
+          Extract the entire ZIP. Requires installed 64-bit CPython 3.12 with Tk
+          and the Python launcher; no compiler needed. Double-click Play.cmd.
+          Hold/drag XY to play; release to fade. Pitch and level controls,
+          Escape, focus cancellation and MUTE. Local-only, not wireless.
+          SDL2 2.32.10 from the official unmodified x64 release; notice included.
+          Hosted tests use SDL dummy output, not actual speaker or CYD hardware.
+          This is not a self-contained Python runtime or an approved release.
+          EOF
+          (cd gui-package && sha256sum * > ../gui-evidence/package.sha256 && cp ../gui-evidence/package.sha256 SHA256SUMS)
+          python -m zipfile -c spectral-gui-windows.zip gui-package/*
+          python -m zipfile -e spectral-gui-windows.zip 'extracted spectral gui evaluation'
+          (cd 'extracted spectral gui evaluation' && sha256sum -c SHA256SUMS)
+      - name: Actual extracted Tk gesture and fault replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os, pathlib, subprocess, sys
+          root = pathlib.Path('extracted spectral gui evaluation').resolve()
+          logs = pathlib.Path('gui-evidence').resolve()
+          env = dict(os.environ, SDL_AUDIODRIVER='dummy', SDL2_LIBRARY=str(root/'SDL2.dll'))
+          cases = [('smoke', ['play.py','--smoke'])] + [
+              (m, ['fault_replay.py',m,str(root/'spectral.dll')])
+              for m in ('normal','queue','render','smoke-queue','smoke-render')]
+          for name,args in cases:
+              p = subprocess.run([sys.executable,*args], cwd=root,env=env,
+                                 stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                                 text=True, errors='replace',timeout=30)
+              (logs/(name+'.log')).write_text(p.stdout,encoding='utf-8')
+              print(name,p.returncode,p.stdout,flush=True)
+              assert p.returncode == 0, name
+              if name == 'smoke':
+                  assert sum(line.startswith('PASS ') for line in p.stdout.splitlines()) == 6
+              else:
+                  assert p.stdout.rstrip().endswith('PASS'), name
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spectral-gui-windows
+          path: spectral-gui-windows.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: spectral-gui-windows-evidence
+          path: gui-evidence/
+          if-no-files-found: warn
