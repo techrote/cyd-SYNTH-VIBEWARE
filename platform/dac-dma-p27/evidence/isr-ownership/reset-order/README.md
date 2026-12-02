@@ -1,0 +1,15 @@
+# P27 reset/stop before shared interrupt masking — host-only Draft/HOLD
+
+Parent 0d6c11c5b27f08e6e2c0fe8708fa04dd76ad72de. Pinned upstream ESP-IDF v5.4.2 f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0, dac_continuous.c b3f8f9c25e01c374879dd5b3479e8d64b5327dc8 and esp32/dac_dma.c 8402fa27091caaae9e78e943f0ee0422a208c9f3. Read-only Apache-2.0 upstream; no upstream source redistributed in this directory.
+
+The actual outer disable calls peripheral disable before esp_intr_disable. The ESP32 peripheral disable resets TX/DMA/FIFO, then stops TX/link, disables TX interrupt and three DMA settings. Prior shared-mask witness established conditional dispatcher serialization at the allocator lock; that barrier does not precede these nine operations. No claim that real registers, descriptor state or actual interrupt delivery behave like these host stubs.
+
+Compare the exact original function with a temporary mask-first variant that refuses all subsequent operations if interrupt mask returns an error. The comparison is NOT an approved SDK overlay: the earlier first-error propagation is not composed, and returning early can leave an active peripheral, PM lock, retained descriptors and live interrupt registration. Even successful mask-first leaves a window of ongoing DMA without application service. Independent output isolation and permanent quarantine remain prerequisites; no cleanup, rearm or electrical conclusions. Reordering requires independent review of peripheral semantics, same-source peer behavior, cache/IRAM and physical timing. It does not make the lock wait bounded.
+
+Reproduce from this directory using Python 3, GCC and Clang:
+    python3 run_order.py /path/to/pinned/dac_continuous.c /path/to/pinned/esp32/dac_dma.c
+Alternatively supply the three exact excerpts (outer disable; reset and stop bodies separated by a blank line; peripheral disable wrapper), with terminating newlines and Git blob pins in the runner.
+
+Executed local excerpt route only: GCC 14.2 and Clang 17 C++17 ASan/UBSan, PM on/off, 24 cases per process (96 total; 48 original, 48 comparison). Across four processes, 24 original active-handler cases showed all nine reset/stop operations before masking while modeled dispatch lock was held; all 24 corresponding mask-first cases had no modeled overlap. 24 mask-first returned-mask-error cases refused peripheral operations and retained is_running. 96 repeat and 96 null entry refusals checked within matrix. Three bad-input invocations refused. Actual mutex contention checked for active successful mask cases; no simulated elapsed time or hardware latency claim. Local direct Git DNS fails; idf.py/Xtensa absent, no full-file positive route, actual target build, hardware, or independent qualification. Source/test pins: runner b6fcdcb36d0279a0042854b1efec1148cb596fdf; fixture 50b8510c6d338d8ab3a6b6003fec4e2264564a77.
+
+Next: compose application callback admission and QA054 supervisor first, preserve startup/musical mute/drain, then decide whether mask-first is proportionate after reviewing isolation and SDK peer/interrupt semantics. Keep frozen #33/#17 untouched. No firmware generation, installation or physical change.

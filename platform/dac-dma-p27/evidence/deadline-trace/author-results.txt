@@ -1,0 +1,19 @@
+PASS complete nominal
+PASS exact rational period over 9000 blocks
+PASS strict deadline equality
+PASS floor timestamp uncertainty
+PASS late service despite short execution
+PASS missing prefix/suffix and internal gaps
+PASS explicit recorder drop
+PASS explicit underrun is not inferred from timing
+PASS early start not concealed
+PASS empty capture is incomplete
+PASS wrong identity refusal
+PASS wrong artifact refusal
+PASS wrong sample rate refusal
+PASS duplicate sequence refusal
+PASS overlapping serial worker refusal
+PASS invalid timestamp refusal
+PASS unextended clock refusal
+PASS oversized capture refusal
+PASS horizon overflow refusal

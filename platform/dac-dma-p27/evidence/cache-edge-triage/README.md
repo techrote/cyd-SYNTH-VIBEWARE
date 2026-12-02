@@ -1,0 +1,12 @@
+# P27 cache edge triage — Draft/HOLD evidence only
+
+Source b56e6b320e34bfed6df4917c14b197fa6b8ba013; original artifact 15362305367 from run 46388134135, SHA256 4227a62f01aed1299839449766530e51a1bc977c3397d2550e004b83bdf82f98. Run from this directory with Python 3.8+: python3 -m unittest -v; python3 triage.py /path/to/p27-qa056.zip > receipt.json. Actual local five test methods PASS (six candidate-negative controls and three malformed/duplicate controls included); original archive executed, receipt SHA256 0900611091d0c7e3c6468a84538e355246feb38a6807779ebbc45ff66bd93348. Script SHA256 a901555fa231227f5eeaeef7d24ccf4f9c9645636e0ee87e2603f7a735ea946d; tests SHA256 c7be032ebdfebf5622534237e22e1da4c75dca6bf6f2c2f8ca0205eead15cd52.
+
+## New evidence
+- 8 of 11 review sites have adjacent literal-loaded absolute-symbol candidates: memcpy at 40085c6b/40085c8a/40085cea, _xtos_set_intlevel at 40086689/4008675a/400867f9, itoa at 4008b766, memset at 4008b78f. Absolute symbols corroborated by linked nm listing. These are candidates, not proven ROM behavior or runtime register values.
+- 2 runtime callback sites (400842b9 and 400842e2): exact IdfBridge start registers done and stopped; SDK callback field integrity and lifetime on target require proof.
+- 1 apparent direct call at 400844a2: linear decode lists call0 4000ce44 <__moddi3+0xf8>, but actual branch at 400844bb targets 400844a0, inside an instruction in the linear listing. Do not accept the apparent call as real or remove it as false until aligned raw ELF decoding establishes the instruction boundaries.
+- Interior branch targets occur in functions containing 7 of the 11 sites; this flag is orthogonal to candidate classification. The text scan cannot prove completeness of reachable instructions, absence of data in executable sections, dynamic memory placement or ROM behavior. All 11 remain UNRESOLVED; existing direct screen unchanged. No cache-safety waiver.
+
+## Next exact gate
+At the next authorized successor link, retain targeted raw-section byte and alternate-entry disassembly receipts for each interior target and verify branch-aware instruction boundaries, callback field provenance, ROM leaf identities/behavior and dynamic data placement. Keep assertion and fault paths. Do not distribute ELF/firmware, change inert app_main, or flash. Independent QA owns review; no new CI here. Physical isolation, bounded SDK shutdown and board qualification remain HOLD.
