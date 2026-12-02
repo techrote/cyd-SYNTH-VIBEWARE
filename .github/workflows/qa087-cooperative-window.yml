@@ -1,0 +1,75 @@
+name: QA087 independent staged cooperative runtime
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['.github/workflows/qa087-cooperative-window.yml']
+permissions:
+  contents: read
+jobs:
+  independent-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0f8fe7419e8f1a41f631a883d7eb5d53c789a286
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ef03bef7bd46cdd5ea3665190fbc4edf20d3c185
+          path: successor
+          persist-credentials: false
+      - name: Verify exact source and reproduce actual staged translation units
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/qa087-evidence"
+          evidence="$RUNNER_TEMP/qa087-evidence"
+          sub=platform/dac-dma-p27/evidence/cooperative-runtime
+          for source in baseline successor; do
+            if [[ "$source" == baseline ]]; then
+              pin=0f8fe7419e8f1a41f631a883d7eb5d53c789a286
+              runner=d74b47d088730bd56689ae3b94f29392a705a757
+            else
+              pin=ef03bef7bd46cdd5ea3665190fbc4edf20d3c185
+              runner=8fbf0b7ce5c8a8783269335d2b440b9b67212ccb
+            fi
+            (
+              cd "$source"
+              test "$(git rev-parse HEAD)" = "$pin"
+              test "$(git hash-object --no-filters "$sub/run_window.py")" = "$runner"
+              git diff --exit-code
+              git rev-parse HEAD 'HEAD^{tree}' > "$evidence/$source-identity.txt"
+              git ls-tree -r HEAD "$sub" >> "$evidence/$source-identity.txt"
+              cat "$evidence/$source-identity.txt"
+              cd "$sub"
+              for compiler in g++ clang++; do
+                "$compiler" --version | tee "$evidence/$source-$compiler-version.txt"
+                timeout 240 python3 run_window.py host qa-host-stage qa-host-stage/mock "$compiler" 2>&1 | tee "$evidence/$source-$compiler.log"
+              done
+            )
+          done
+      - name: Reproduce original visual-deadline cancellation with unchanged witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/qa087-evidence"
+          sub=platform/dac-dma-p27/evidence/cooperative-runtime
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          cp "baseline/$sub/cooperative.hpp" "baseline/$sub/running_window.hpp" "successor/$sub/deadline_test.cpp" "$tmp/"
+          test "$(git -C baseline hash-object --no-filters "$tmp/cooperative.hpp")" = 8e40fce102153653e3b16d6c5b2bc3293c36a485
+          test "$(git -C baseline hash-object --no-filters "$tmp/running_window.hpp")" = 7e0ff28872140b58e2df0f3cc33aa9ea08c22d01
+          test "$(git -C successor hash-object --no-filters "$tmp/deadline_test.cpp")" = d2380c52a53f06b6a988cc91f2bc84ffc973f533
+          for compiler in g++ clang++; do
+            "$compiler" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie "$tmp/deadline_test.cpp" -o "$tmp/test"
+            timeout 30 "$tmp/test" baseline 2>&1 | tee "$evidence/negative-$compiler.log"
+            grep -F 'BASELINE: visual transfer crossed acquisition deadline and cancelled running audio' "$evidence/negative-$compiler.log"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa087-host-evidence
+          path: ${{ runner.temp }}/qa087-evidence
+          if-no-files-found: error
