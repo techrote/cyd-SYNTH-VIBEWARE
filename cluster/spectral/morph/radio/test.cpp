@@ -28,5 +28,13 @@ int main(){
     q=request(3);assert(m.begin(q,t+freshness+500,[](const Request&){return true;}));m.enable(false);assert(m.endpoint.scheduler.state==State::local);
     for(unsigned i=0;i<24;++i)m.endpoint.step(t+freshness+510+i*10);
     assert(m.endpoint.take(out,t+freshness+800));assert(j.start(q));while(!j.step()){}assert(out==j.result);
-    std::printf("PASS capability, epoch, duplicate, expiry, wrap, rejoin, refused-send, local-mode exact; master=%zu node=%zu\n",sizeof(m),sizeof(w));
+    // Latch expiry under continuous polling: a 32-bit micros wrap cannot revive a dead peer.
+    Master long_m(7);Node long_w(7);Hello long_h{},long_a{};long_m.enable(true);
+    long_m.poll(1,[&](const auto& v){long_h=v;return true;});assert(long_w.receive(long_h.data(),long_h.size(),1));
+    long_w.step(2,[&](const auto& v){if(v.size()==H)std::copy_n(v.begin(),H,long_a.begin());return true;});assert(long_m.receive(long_a.data(),long_a.size(),2));
+    for(uint64_t tick=1000000;tick<=4295000000ULL;tick+=1000000){long_m.poll(uint32_t(tick),[](const auto&){return false;});long_w.step(uint32_t(tick),[](const auto&){return false;});}
+    assert(!long_m.ready(10000)&&!long_w.ready(10000));assert(!long_w.receive(long_h.data(),long_h.size(),10000));assert(!long_m.receive(long_a.data(),long_a.size(),10000));
+    long_m.poll(1000000,[&](const auto& v){long_h=v;return true;});assert(long_w.receive(long_h.data(),long_h.size(),1000000));
+    long_w.step(1000001,[&](const auto& v){return long_m.receive(v.data(),v.size(),1000001);});assert(long_m.ready(1000002)&&long_w.ready(1000002));
+    std::printf("PASS capability, epoch, duplicate, expiry, wrap, rejoin, refused-send, local-mode exact, long-wrap expiry latch; master=%zu node=%zu\n",sizeof(m),sizeof(w));
 }
