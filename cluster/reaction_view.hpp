@@ -18,6 +18,9 @@ public:
         if(allowed_&&!allow)follower_.suspend_remote();
         allowed_=allow;
     }
+    // A known transport loss bypasses the packet-age lease without disabling
+    // automatic rejoin. Retain the last saved state and both high-water marks.
+    void transport_lost(){follower_.suspend_remote();}
     bool receive(const uint8_t* p,std::size_t n,uint32_t now){
         return allowed_&&follower_.receive(p,n,now);
     }
