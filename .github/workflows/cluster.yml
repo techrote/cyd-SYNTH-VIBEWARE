@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 env:
-  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' }}
-  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' }}
+  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' }}
+  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' }}
+  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' }}
 jobs:
   native:
     strategy:
@@ -29,7 +30,17 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$RECONNECT_OVERLAY" = true ]; then
+          if [ "$REACTION_OVERLAY" = true ]; then
+            test "$(git rev-parse HEAD^)" = 90325a556d13f69c888273119e6174400b324bd0
+            test "$(git rev-parse HEAD^^{tree})" = 782eb671dbec45409b1e634d9211a483b2d481e1
+            test "$(git rev-parse HEAD:cluster/reaction.hpp)" = fba3561d44de5a964ba72c641e3dd0d857473212
+            test "$(git rev-parse HEAD:cluster/reaction_row_test.cpp)" = 90fd6f590bd34d8f6e75e816465ff596c902e4e5
+            test "$(git rev-parse HEAD^:cluster/reaction.hpp)" = 5337c9f71e0d40d95ac264dec42c41100ff237e4
+            test "$(git rev-parse HEAD:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD:cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
+            test "$(git rev-parse HEAD:cluster/multi_tx_diag_test.py)" = 54fd2b889f6064c9f9bf77b4be0cd772cf9b42f9
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/reaction.hpp cluster/reaction_row_test.cpp)"
+          elif [ "$RECONNECT_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD^)" = 8ef7be72ff74c8522f2fe902fbc4225744bd1e38
             test "$(git rev-parse HEAD:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
             test "$(git rev-parse HEAD:cluster/multi_tx_diag_test.py)" = 54fd2b889f6064c9f9bf77b4be0cd772cf9b42f9
@@ -59,6 +70,33 @@ jobs:
         run: |
           test "$(git -C platform-contract rev-parse HEAD)" = b7ad6410eca359603195634059cb2e9b2cabc4ec
           test "$(git hash-object platform-contract/platform/dac-lifecycle/clock_sink.hpp)" = 0cc9887b6325cf79b414d5ef026c4c20946bfbf8
+      - name: Exact predecessor reaction differential
+        if: env.REACTION_OVERLAY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir reaction-reference
+          git show 90325a556d13f69c888273119e6174400b324bd0:cluster/reaction.hpp > reaction-reference/original.hpp
+          test "$(git hash-object --no-filters reaction-reference/original.hpp)" = 5337c9f71e0d40d95ac264dec42c41100ff237e4
+          cat > reaction-reference/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(integrated_reaction_witness LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 17)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+          add_executable(reaction_row ../cluster/reaction_row_test.cpp)
+          target_include_directories(reaction_row PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+          if(MSVC)
+            target_compile_options(reaction_row PRIVATE /W4 /WX)
+          else()
+            target_compile_options(reaction_row PRIVATE -Wall -Wextra -Werror -pedantic)
+          endif()
+          enable_testing()
+          add_test(NAME reaction_row COMMAND reaction_row)
+          EOF
+          cmake -S reaction-reference -B reaction-row-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build reaction-row-build --config Release
+          ctest --test-dir reaction-row-build -C Release --output-on-failure --no-tests=error -V
       - run: cmake -S cluster -B build/cluster -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DCLUSTER_CLOCK_SINK_INCLUDE="${{ github.workspace }}/platform-contract/platform/dac-lifecycle"
       - run: cmake --build build/cluster --config Release
       - shell: bash
@@ -205,7 +243,7 @@ jobs:
           Expand-Archive -LiteralPath "$extracted/native-source.zip" -DestinationPath $sourceRoot
           Expand-Archive -LiteralPath "$extracted/p14-source.zip" -DestinationPath "$sourceRoot/p14"
           $treeEntries = @(git ls-tree -r HEAD -- cluster)
-          $expectedTreeCount = if ($env:RECONNECT_OVERLAY -eq 'true') { 100 } elseif ($env:INTEGRATION_OVERLAY -eq 'true') { 99 } else { 77 }
+          $expectedTreeCount = if ($env:REACTION_OVERLAY -eq 'true') { 101 } elseif ($env:RECONNECT_OVERLAY -eq 'true') { 100 } elseif ($env:INTEGRATION_OVERLAY -eq 'true') { 99 } else { 77 }
           if ($LASTEXITCODE -ne 0 -or $treeEntries.Count -ne $expectedTreeCount) { throw 'Unexpected cluster source inventory' }
           $sourceFiles = @(Get-ChildItem -LiteralPath "$sourceRoot/cluster" -File -Recurse -Force)
           if ($sourceFiles.Count -ne $treeEntries.Count) { throw 'Extracted source inventory mismatch' }
@@ -377,7 +415,17 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$RECONNECT_OVERLAY" = true ]; then
+          if [ "$REACTION_OVERLAY" = true ]; then
+            test "$(git rev-parse HEAD^)" = 90325a556d13f69c888273119e6174400b324bd0
+            test "$(git rev-parse HEAD^^{tree})" = 782eb671dbec45409b1e634d9211a483b2d481e1
+            test "$(git rev-parse HEAD:cluster/reaction.hpp)" = fba3561d44de5a964ba72c641e3dd0d857473212
+            test "$(git rev-parse HEAD:cluster/reaction_row_test.cpp)" = 90fd6f590bd34d8f6e75e816465ff596c902e4e5
+            test "$(git rev-parse HEAD^:cluster/reaction.hpp)" = 5337c9f71e0d40d95ac264dec42c41100ff237e4
+            test "$(git rev-parse HEAD:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD:cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
+            test "$(git rev-parse HEAD:cluster/multi_tx_diag_test.py)" = 54fd2b889f6064c9f9bf77b4be0cd772cf9b42f9
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/reaction.hpp cluster/reaction_row_test.cpp)"
+          elif [ "$RECONNECT_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD^)" = 8ef7be72ff74c8522f2fe902fbc4225744bd1e38
             test "$(git rev-parse HEAD:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
             test "$(git rev-parse HEAD:cluster/multi_tx_diag_test.py)" = 54fd2b889f6064c9f9bf77b4be0cd772cf9b42f9
@@ -409,6 +457,18 @@ jobs:
           test "$(git hash-object platform-contract/platform/dac-lifecycle/clock_sink.hpp)" = 0cc9887b6325cf79b414d5ef026c4c20946bfbf8
       - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wshadow -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -Iplatform-contract/platform/dac-lifecycle cluster/reaction_producer_test.cpp -o producer_sanitized
       - run: ./producer_sanitized
+      - name: Integrated reaction differential with sanitizers
+        if: env.REACTION_OVERLAY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir reaction-reference
+          git show 90325a556d13f69c888273119e6174400b324bd0:cluster/reaction.hpp > reaction-reference/original.hpp
+          test "$(git hash-object --no-filters reaction-reference/original.hpp)" = 5337c9f71e0d40d95ac264dec42c41100ff237e4
+          for cxx in g++ clang++; do
+            "$cxx" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -Ireaction-reference cluster/reaction_row_test.cpp -o reaction-differential
+            ./reaction-differential
+          done
 
       - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/native.cpp -o cluster_sanitized
       - run: ./cluster_sanitized
