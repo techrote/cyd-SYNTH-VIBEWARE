@@ -50,14 +50,22 @@ jobs:
           # The reviewed shell permits missing Clang with a NOT RUN marker;
           # this campaign requires the full native-body gate before linking.
           command -v g++
-          if ! command -v clang++ >/dev/null; then
+          # Ubuntu 24.04 clang alone omits the sanitizer archives when
+          # installed without recommends (run 46801150993).
+          if ! command -v clang++ >/dev/null || ! dpkg-query -W -f='${Status}' libclang-rt-18-dev 2>/dev/null | grep -qx 'install ok installed'; then
             # Disposable CI container only; use its configured distribution repositories.
             apt-get update
-            apt-get install -y --no-install-recommends clang
+            apt-get install -y --no-install-recommends clang libclang-rt-18-dev
           fi
           command -v clang++
           g++ --version
           clang++ --version
+          # Exercise the actual required sanitizer link/run, not just compiler discovery.
+          smoke=$(mktemp -d)
+          trap 'rm -rf "$smoke"' EXIT
+          printf '%s\n' 'int main() { return 0; }' | clang++ -x c++ - -std=c++17 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -o "$smoke/sanitizer-probe"
+          "$smoke/sanitizer-probe"
+          echo 'Clang ASan/UBSan preflight PASS'
           bash "$p/qualify_target.sh" --link-after-independent-qa "$IDF_PATH" "$root/consumer" "$sup" "$root/p27-cumulative-work"
           test -s "$root/p27-cumulative-work/receipts/full-body-native.log"
           test ! -e "$root/p27-cumulative-work/receipts/native-pending.txt"
