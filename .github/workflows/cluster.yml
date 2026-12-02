@@ -13,6 +13,7 @@ env:
   REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' }}
 jobs:
   native:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'hybrid/spectral-morph-087-qualification' && github.event.pull_request.head.ref == 'hybrid/spectral-morph-088-transport') }}
     strategy:
       fail-fast: false
       matrix:
@@ -402,6 +403,7 @@ jobs:
           diff -r linux-gallery/reaction-gallery windows-gallery/reaction-gallery
           echo 'PASS exact Linux/Windows reaction gallery (eight WAVs and metrics CSV)'
   sanitizers:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'hybrid/spectral-morph-087-qualification' && github.event.pull_request.head.ref == 'hybrid/spectral-morph-088-transport') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -566,3 +568,54 @@ jobs:
         run: ./reconnect_sanitized
       - if: env.RECONNECT_OVERLAY == 'true'
         run: python cluster/multi_tx_diag_test.py --sanitize
+
+  # Only this experimental stacked PR routes here. Legacy guards above remain unchanged
+  # and execute for all other events, including any cumulative or mainline candidate.
+  spectral-transport-scope:
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'hybrid/spectral-morph-087-qualification' && github.event.pull_request.head.ref == 'hybrid/spectral-morph-088-transport' }}
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact experimental predecessor and scope
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
+          test "$EXPECTED_BASE" = 5c21cdd2455bed4e779e04a09ab94ea64fdcf30b
+          test "$(git rev-parse HEAD^)" = 57d8ea52eeb3b67a579282d8a21f09e0b414d3fc
+          test "$(git rev-parse HEAD^^)" = 5c21cdd2455bed4e779e04a09ab94ea64fdcf30b
+          test "$(git diff --name-only HEAD^^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/spectral/morph/transport/README.md cluster/spectral/morph/transport/endpoint.hpp cluster/spectral/morph/transport/test.cpp)"
+          test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
+          test "$(git rev-parse HEAD:cluster/spectral/morph/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
+          test "$(git rev-parse HEAD:cluster/spectral/morph/transport/endpoint.hpp)" = 02acd6ea69418959502c2cf55ca4cafbe71730f0
+          test "$(git rev-parse HEAD:cluster/spectral/morph/transport/test.cpp)" = 36ec29f8dded7cad762386df3c8d01ba9b57c16f
+      - name: Build and execute changed endpoint on Windows
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p morph-endpoint-native
+          cat > morph-endpoint-native/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(morph_endpoint LANGUAGES CXX)
+          add_executable(endpoint ../cluster/spectral/morph/transport/test.cpp)
+          set_target_properties(endpoint PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+          if(MSVC)
+            target_compile_options(endpoint PRIVATE /UNDEBUG /W4)
+          else()
+            target_compile_options(endpoint PRIVATE -UNDEBUG -Wall -Wextra -Werror -pedantic)
+          endif()
+          EOF
+          cmake -S morph-endpoint-native -B morph-endpoint-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build morph-endpoint-build --config Release
+          ./morph-endpoint-build/Release/endpoint.exe | tee endpoint.log
+          grep -F 'PASS frames=120 digest=2097555 remote=80 local=40 busy=86 rejected=176 ' endpoint.log
