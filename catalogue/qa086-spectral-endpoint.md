@@ -1,0 +1,19 @@
+# QA086 — bounded spectral transport endpoints — 2 Dec 2026
+
+Claim #7 7341635266. QA predecessor 63e11b9c96ad51c533c5103708a349df67a2f666. Exact #53 head ab5a38bd472958b1cf38d5184e5721ebfbd697b5, functional donor 57d8ea52eeb3b67a579282d8a21f09e0b414d3fc, frozen experimental base 5c21cdd2455bed4e779e04a09ab94ea64fdcf30b.
+
+## Independent native execution
+Reconstructed morph.hpp and endpoint.hpp from connector source. git hash-object exactly aa2146a8fa957133027a9a2de926059153493b94 / 02acd6ea69418959502c2cf55ca4cafbe71730f0. New independent fixture qualification/qa086_endpoint.cpp, executed source blob 6216ac9b392249e991e7d768d900c2a31d554ee6.
+
+    $CC -std=c++17 -O1 -g -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -I PATH/cluster/spectral/morph/transport qualification/qa086_endpoint.cpp -o witness
+    ./witness
+
+Actual GCC 14.2 and Clang 17 each exit 0: PASS endpoint-boundary cases=16; no sanitizer findings. Four clock starting points including wrap, four scenarios each. Exact computed replies compared to direct Job execution, not a new independent numerical oracle (QA085 retained). Pending refused TX cannot be displaced by newer work; exact cached retry at lease-1 succeeds, conflicting payload and wrong epoch rejected; at lease expiry no late send and newer work admitted; duplicate old job rejected. Explicit loss immediate local state, repeated notification idempotent, late valid remote reply rejected; local result exactly matches direct computation. Exact lease and publication deadline refusal, refusal fallback, expiry clearing and same sequence rejection verified. Modeled clock, no actual radio or target timing.
+
+## Hosted Windows and scoped routing
+Actual job 143366211253 in run 46854148627: exact predecessor/scope guard success, MSVC 19.52.37029.0 compile and execution output PASS frames=120 digest=2097555 remote=80 local=40 busy=86 rejected=176 controller=860 worker=712. Native, sanitizers, cross-platform gallery skipped; target run 46854148732 skipped. These are NOT broad passes. Reviewed both workflow patches: existing guard bodies retained, exact experimental base/head branch pair bypasses legacy jobs and runs dedicated Windows job; validates base SHA, parent and grandparent, five changed paths, second commit two workflow paths and three source blobs. Scoped experimental routing acceptable for this exact head only, not a substitute for required cumulative checks; future changes need fresh review. No newly authored ESP-NOW binding or target execution; preserve local default, authenticated provisioned peer and single control-task ownership, bounded callback queue and epoch-qualified loss notifications as integration prerequisites. Independent Windows/target execution NOT RUN. No production admission.
+
+## PLATFORM custody
+Exact 0f8fe7419e8f1a41f631a883d7eb5d53c789a286 adds 14 paths only; connector reads of ten staged files, three mocks and six runner/runtime/test files match runner pins and recorded identities. Actual staged inputs now available in Git; source-custody handoff accepted. Local git ls-remote failed DNS resolution of github.com; no gh CLI, no direct connector-to-container source bundle available in this invocation. Actual nine-mode staged replay NOT RUN; no new target admission. Next permitted route: materialize exact source stage and unchanged runner in execution environment and run python3 run_window.py host qa-host-stage qa-host-stage/mock g++ and clang++. Eleven cache edges, physical HOLD unchanged. #52 target archives author custody only; QA independent archive inspection not run here.
+
+Preserve prior accepted #51, no rerun. Integration #7 comment 7341020619 records recovered original #51 companion and separate private live audition sidecar; Windows GUI/physical not run there. Speech DC corrective and private cumulative archive transfer remain external. No merges, release, flash, CI dispatch, automation changes.
