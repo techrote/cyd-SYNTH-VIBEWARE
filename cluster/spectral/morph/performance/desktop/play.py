@@ -85,6 +85,8 @@ class App:
         self.root, self.core, self.audio = root, core, audio
         self.held = False
         self.running = True
+        self.trace_focus = False
+        self.focus_pending = False
         self.blocks = self.peak_queue = self.empty_polls = 0
         self.last = (128, 128)
         self.buf = (C.c_int16 * BLOCK)()
@@ -103,7 +105,7 @@ class App:
         self.pad.bind('<ButtonPress-1>', self.down)
         self.pad.bind('<B1-Motion>', self.move)
         root.bind_all('<ButtonRelease-1>', self.up, add='+')
-        root.bind('<FocusOut>', self.up, add='+')
+        root.bind('<FocusOut>', self.focus_out, add='+')
         root.bind('<Escape>', self.up)
         for label, var, lo, hi in [('Pitch (Hz)', self.pitch, 45, 180), ('Level', self.level, 0, 256)]:
             tk.Scale(root, label=label, variable=var, from_=lo, to=hi, orient='horizontal',
@@ -137,6 +139,29 @@ class App:
         self.pad.coords(self.dot, x-6, y-6, x+6, y+6)
         self.pad.itemconfigure(self.dot, state='normal')
         self.update_controls()
+
+    def focus_out(self, event):
+        # Toplevel bindtags also receive descendant FocusOut events. Let Tk
+        # finish the transfer before deciding whether the instrument lost focus.
+        if self.trace_focus:
+            print(f'TRACE focus-out widget={event.widget} held={self.held}', flush=True)
+        if not self.focus_pending:
+            self.focus_pending = True
+            self.root.after_idle(self.check_focus)
+
+    def check_focus(self):
+        self.focus_pending = False
+        if not self.running:
+            return
+        try:
+            focus = self.root.focus_displayof()
+            inside = focus is not None and focus.winfo_toplevel() == self.root
+        except (tk.TclError, KeyError):
+            focus, inside = None, False
+        if self.trace_focus:
+            print(f'TRACE focus-settled widget={focus} inside={inside} held={self.held}', flush=True)
+        if not inside:
+            self.up()
 
     def up(self, event=None):
         self.held = False
@@ -183,6 +208,15 @@ def smoke(app):
     root, pad, core = app.root, app.pad, app.core
     start = time.monotonic()
     checks = []
+    app.trace_focus = True
+    # Establish a real focus owner for repeatable synthetic input. The first
+    # press moves focus from the toplevel to its pad (not out of the app).
+    root.update_idletasks()
+    root.focus_force()
+    other = tk.Toplevel(root)
+    other.title('Focus-loss replay target')
+    other.geometry('140x60+0+0')
+    other.withdraw()
 
     def press():
         pad.event_generate('<ButtonPress-1>', x=40, y=180)
@@ -201,11 +235,14 @@ def smoke(app):
 
     def cancel():
         checks.append(('repress sounds', bool(core.stat(core.h, 2)) and any(app.buf)))
-        pad.event_generate('<FocusOut>')
+        other.deiconify()
+        other.update_idletasks()
+        other.focus_force()
 
     def finish():
         checks.append(('focus cancel silent', not core.stat(core.h, 2) and not any(app.buf)))
         checks.append(('bounded queue', 0 < app.peak_queue <= LIMIT and app.blocks > 0))
+        print(f'TRACE final focus={root.focus_displayof()} held={app.held} spectra={core.stat(core.h, 0)} expired={core.stat(core.h, 1)}', flush=True)
         print(f'blocks={app.blocks} queue_peak={app.peak_queue} empty_polls={app.empty_polls} seconds={time.monotonic()-start:.3f}')
         for name, ok in checks:
             print(('PASS ' if ok else 'FAIL ') + name)
