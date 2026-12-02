@@ -8,10 +8,11 @@ on:
 permissions:
   contents: read
 env:
-  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' }}
-  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' }}
-  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' }}
-  LOSS_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' }}
+  CUMULATIVE_REBUILD: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
+  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
+  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
+  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
+  LOSS_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
 jobs:
   target:
     runs-on: ubuntu-latest
@@ -19,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         # #44 only: the sole changed firmware translation unit is multi_main.cpp; other profiles retain predecessor evidence, not new PASS.
-        profile: ${{ fromJSON(github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' && '["cyd-reaction-checkpoint","cyd-reaction-checkpoint-digital"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' && '["cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' && '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' && '["cyd-multi","cyd-multi-field","cyd-multi-field-bench"]' || '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker","cyd-ble-field","s3-ble-client","c3-ble-client","cyd-spatial","s3-spatial-worker","c3-spatial-worker","cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]') }}
+        profile: ${{ fromJSON((github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006') && '["cyd-reaction-checkpoint","cyd-reaction-checkpoint-digital"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' && '["cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' && '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' && '["cyd-multi","cyd-multi-field","cyd-multi-field-bench"]' || '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker","cyd-ble-field","s3-ble-client","c3-ble-client","cyd-spatial","s3-spatial-worker","c3-spatial-worker","cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,15 +35,21 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           if [ "$LOSS_OVERLAY" = true ]; then
-            test "$(git rev-parse HEAD^)" = 9d3efec06f94216dbdb1c7e035450addf411e1c6
-            test "$(git rev-parse HEAD^^)" = c9c50cb07b3d62304b30e1e68efccd4f9b79c43c
+            loss_pin=HEAD
+            if [ "$CUMULATIVE_REBUILD" = true ]; then
+              loss_pin=28cb5f3645fc3ca0e4b70b4749342498a8938e90
+              git merge-base --is-ancestor "$loss_pin" HEAD
+              test "$(git diff --name-only "$loss_pin" HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
+            fi
+            test "$(git rev-parse "${loss_pin}^")" = 9d3efec06f94216dbdb1c7e035450addf411e1c6
+            test "$(git rev-parse "${loss_pin}^^")" = c9c50cb07b3d62304b30e1e68efccd4f9b79c43c
             test "$(git rev-parse '9d3efec06f94216dbdb1c7e035450addf411e1c6^{tree}')" = 72250d00965f25bca2d21e51ad020008c03c3cd4
             test "$(git rev-parse 'c9c50cb07b3d62304b30e1e68efccd4f9b79c43c^{tree}')" = 4cbe10860eb71597ad8cd626077cc2c162a598bb
             test "$(git rev-parse HEAD:cluster)" = a30e2ed9e0bc36a93644448a6c7765101e0364da
             test "$(git rev-parse HEAD:cluster/reaction_view.hpp)" = fc2274ae148e59f3a3b2690f25c0d6941a693b67
             test "$(git rev-parse HEAD:cluster/firmware/src/checkpoint_main.cpp)" = b2c6f7dd6bee922650b93b7ccf3e262408e37da0
             test "$(git rev-parse HEAD:cluster/checkpoint_udp.cpp)" = ad6840d782f54442255a4cd515034003a0436ba8
-            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
+            test "$(git diff --name-only "${loss_pin}^" "$loss_pin")" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
           elif [ "$REACTION_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD^)" = 90325a556d13f69c888273119e6174400b324bd0
             test "$(git rev-parse HEAD^^{tree})" = 782eb671dbec45409b1e634d9211a483b2d481e1
