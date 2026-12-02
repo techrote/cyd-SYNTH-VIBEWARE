@@ -34,7 +34,13 @@ public:
         if(armed_since!=armed_since_||now<last_touch_||!deadline_valid())return fail(a);
         if(expired(now))return cancel(a);
         Proxy<A> proxy{*this,a};
-        auto r=coop_.step(proxy,!has_touch_||now-last_touch_>=period_);
+        auto r=coop_.step(proxy,!has_touch_||now-last_touch_>=period_,[&](unsigned cost){
+            // Reserve time for the next acquisition as well as the visual operation.
+            // Strict inequality matches the absolute acquisition expiry rule.
+            const auto t=clock(a);
+            return !bad_clock_&&!expired(t)&&
+                Time(cost)+budget_.touch+budget_.guard < Time(gap_)-(t-last_touch_);
+        });
         const auto after=clock(a);
         if(bad_clock_||a.failed()||r==Cooperative::Result::overrun||r==Cooperative::Result::invalid)
             return fail(a);

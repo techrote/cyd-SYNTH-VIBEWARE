@@ -40,9 +40,10 @@ int main(){
     // Late scan inside its individual operation budget still cannot extend an expired acquisition lease.
     {Model a;W w(b,2000,10000);assert(w.step(a,0).renew);a.now=9900;a.scan_cost=100;
      auto o=w.step(a,0);assert(o.result==R::cancelled&&!o.renew&&a.rows==1);}
-    // A long visual operation crosses acquisition deadline before the next transfer.
+    // A visual operation that cannot fit must defer, but actual expiry still cancels.
     {Model x;W short_gap(b,100,200);x.raster_cost=150;
-     auto o=short_gap.step(x,0);assert(o.result==R::cancelled&&!o.renew&&x.rows==0);}
+     auto o=short_gap.step(x,0);assert(o.result==R::pressure&&o.renew&&x.rows==0&&x.renders==0);
+     x.now=200;assert(short_gap.step(x,0).result==R::cancelled&&x.cancels==1);}
     // Fault/overrun/lease refusal: no renewal and one cancellation.
     for(unsigned mode=0;mode<3;++mode){Model a;W w(b,2000,10000);
       a.fail_transfer=mode==0;a.raster_cost=mode==1?1501:100;a.lease_fail=mode==2;

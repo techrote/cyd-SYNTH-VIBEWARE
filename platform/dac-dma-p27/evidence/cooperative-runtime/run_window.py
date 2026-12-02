@@ -52,7 +52,7 @@ def compose(stage, out, target=False):
     if target:
         pins.update(TARGET)
     files = {name: require(stage/name, pin) for name, pin in pins.items()}
-    files[MAIN+'cooperative.hpp'] = require(HERE/'cooperative.hpp','8e40fce102153653e3b16d6c5b2bc3293c36a485')
+    files[MAIN+'cooperative.hpp'] = require(HERE/'cooperative.hpp','e44b87ed2c76e72577d155a08612545a09618505')
     for name in ('running_window.hpp','staged_window.inc'):
         files[MAIN+name] = (HERE/name).read_bytes()
     files[MAIN+'main.cpp'] += b'\n#include "staged_window.inc"\n'
@@ -77,6 +77,8 @@ def host(stage, mocks, compiler):
         flags=[compiler,'-std=c++17','-O1','-g','-Wall','-Wextra','-Werror','-fsanitize=address,undefined','-fno-sanitize-recover=all','-no-pie']
         exe=temp/'test'
         subprocess.run(flags+[str(HERE/'window_test.cpp'),'-o',str(exe)],check=True)
+        subprocess.run([str(exe)],check=True,timeout=30)
+        subprocess.run(flags+[str(HERE/'deadline_test.cpp'),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True,timeout=30)
         subprocess.run(flags+['-DESP_PLATFORM','-I',str(main),'-I',str(main/'consumer'),'-I',str(mocks),str(HERE/'staged_window_test.cpp'),'-o',str(exe)],check=True)
         for mode in ('music','flush','pressure','late','lease','denied','transfer','panic','panic-denied'):

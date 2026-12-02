@@ -26,6 +26,10 @@ public:
     // isolation. A pressure/overrun/fault result is NOT a successful touch.
     // Non-running phases, fresh intent and rearm remain external responsibilities.
     template<class A> Result step(A& a,bool touch_due) {
+        return step(a,touch_due,[](unsigned){return true;});
+    }
+    // Optional independent visual admission; audio refill/touch unchanged.
+    template<class A,class VisualAdmission> Result step(A& a,bool touch_due,VisualAdmission visual) {
         if(!valid()) return Result::invalid;
         if(latched_!=Result::progress) return latched_;
         auto r=refill(a); if(r!=Result::progress) return r;
@@ -36,13 +40,13 @@ public:
             r=refill(a); if(r!=Result::progress) return r;
         }
         if(!pending_) {
-            if(!admit(a,b_.raster)) return deferred();
+            if(!admit(a,b_.raster)||!visual(b_.raster)) return deferred();
             r=invoke(a,stats_.raster,b_.raster,[&]{return a.raster(row_,rows);});
             if(r!=Result::progress) return r;
             pending_=true;
         }
         r=refill(a); if(r!=Result::progress) return r;
-        if(!admit(a,b_.transfer)) return deferred();
+        if(!admit(a,b_.transfer)||!visual(b_.transfer)) return deferred();
         r=invoke(a,stats_.transfer,b_.transfer,[&]{return a.transfer(row_,rows);});
         if(r!=Result::progress) return r;
         pending_=false; row_+=rows;
