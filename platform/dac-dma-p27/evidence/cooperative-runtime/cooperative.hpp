@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <limits>
 
 namespace cyd_dma::experimental {
 // Single producer/task only. No driver, ISR, gate, rearm or hardware activation.
@@ -9,7 +10,12 @@ class Cooperative {
 public:
     static constexpr unsigned depth=4, rows=8, height=240, period_us=5333;
     struct Budget { unsigned producer, touch, raster, transfer, guard; };
-    struct Metric { std::uint64_t calls=0, overruns=0, maximum_us=0; };
+    struct Metric {
+        std::uint64_t calls=0, overruns=0, maximum_us=0, timed_calls=0, total_us=0;
+        std::uint64_t admission_checks=0, admission_denied=0, visual_denied=0;
+        // Software queue budget margin only, not measured DMA deadline slack.
+        std::int64_t minimum_admission_slack_us=std::numeric_limits<std::int64_t>::max();
+    };
     struct Stats { Metric audio, touch, raster, transfer; std::uint64_t frames=0, deferred=0; unsigned min_queue=depth; };
     enum class Result { progress, pressure, inactive, fault, overrun, invalid };
     explicit Cooperative(Budget b): b_(b) {}
@@ -38,19 +44,19 @@ public:
         if(latched_!=Result::progress) return latched_;
         auto r=refill(a); if(r!=Result::progress) return r;
         if(touch_due()) {
-            if(!admit(a,b_.touch)) return deferred();
+            if(!admit(a,b_.touch,stats_.touch)) return deferred();
             r=invoke(a,stats_.touch,b_.touch,[&]{return a.touch();});
             if(r!=Result::progress) return r;
             r=refill(a); if(r!=Result::progress) return r;
         }
         if(!pending_) {
-            if(!admit(a,b_.raster)||!visual(b_.raster)) return deferred();
+            if(!admit(a,b_.raster,stats_.raster)||!admit_visual(visual,b_.raster,stats_.raster)) return deferred();
             r=invoke(a,stats_.raster,b_.raster,[&]{return a.raster(row_,rows);});
             if(r!=Result::progress) return r;
             pending_=true;
         }
         r=refill(a); if(r!=Result::progress) return r;
-        if(!admit(a,b_.transfer)||!visual(b_.transfer)) return deferred();
+        if(!admit(a,b_.transfer,stats_.transfer)||!admit_visual(visual,b_.transfer,stats_.transfer)) return deferred();
         r=invoke(a,stats_.transfer,b_.transfer,[&]{return a.transfer(row_,rows);});
         if(r!=Result::progress) return r;
         pending_=false; row_+=rows;
@@ -68,15 +74,32 @@ private:
     template<class A> unsigned queue(A& a) {
         const unsigned q=a.queued();if(q<stats_.min_queue)stats_.min_queue=q;return q;
     }
-    template<class A> bool admit(A& a,unsigned cost) {
-        const auto q=queue(a);
-        return q<=depth && std::uint64_t(cost)+b_.producer+b_.guard < std::uint64_t(q)*period_us;
+    bool reserve(unsigned q,unsigned cost,Metric& m) {
+        ++m.admission_checks;
+        if(q>depth){++m.admission_denied;return false;}
+        const auto slack=std::int64_t(q)*period_us-std::int64_t(cost)-b_.producer-b_.guard;
+        if(slack<m.minimum_admission_slack_us)m.minimum_admission_slack_us=slack;
+        if(slack<=0){++m.admission_denied;return false;}
+        return true;
+    }
+    template<class A> bool admit(A& a,unsigned cost,Metric& m) {
+        return reserve(queue(a),cost,m);
+    }
+    template<class V> bool admit_visual(V& visual,unsigned cost,Metric& m) {
+        if(visual(cost))return true;
+        ++m.visual_denied;return false;
     }
     template<class A,class F> Result invoke(A& a,Metric& m,unsigned bound,F f) {
         auto s=state(a);if(s!=Result::progress)return s;
         const std::uint64_t begin=a.now_us();const bool ok=f();const std::uint64_t end=a.now_us();
         ++m.calls;
-        if(end>=begin && end-begin>m.maximum_us)m.maximum_us=end-begin;
+        if(end>=begin){
+            const auto elapsed=end-begin;
+            ++m.timed_calls;
+            if(elapsed>m.maximum_us)m.maximum_us=elapsed;
+            const auto limit=std::numeric_limits<std::uint64_t>::max();
+            m.total_us=elapsed>limit-m.total_us?limit:m.total_us+elapsed;
+        }
         if(end<begin || end-begin>bound){++m.overruns;return latched_=Result::overrun;}
         if(!ok)return latched_=Result::fault;
         return state(a);
@@ -87,7 +110,7 @@ private:
             const auto q=queue(a);
             if(q>depth)return latched_=Result::fault;
             if(q==depth)return Result::progress;
-            if(std::uint64_t(b_.producer)+b_.guard>=std::uint64_t(q)*period_us)return deferred();
+            if(!reserve(q,0,stats_.audio))return deferred();
             s=invoke(a,stats_.audio,b_.producer,[&]{return a.produce();});
             if(s!=Result::progress)return s;
         }
