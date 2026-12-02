@@ -1,7 +1,7 @@
 name: HYBRID089 isolated spectral radio qualification
 on:
   push:
-    branches: ['hybrid/spectral-morph-089-radio']
+    branches: ['hybrid/spectral-morph-089-lease-fix']
 permissions:
   contents: read
 jobs:
@@ -15,19 +15,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 2
+          fetch-depth: 4
           persist-credentials: false
       - name: Exact scope and inherited source identity
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = ab5a38bd472958b1cf38d5184e5721ebfbd697b5
-          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 6
-          test "$(git diff --name-only HEAD^ HEAD | grep -v '^cluster/spectral/morph/radio/' | grep -v '^.github/workflows/hybrid-spectral-radio-089.yml$' | wc -l)" -eq 0
+          test "$(git rev-parse HEAD^)" = 043f6383e5c91ee3b75487a157075e73f4730cff
+          test "$(git rev-parse HEAD^^)" = c3d1f6a579442fcaf4879104a2b88d5fe32abb76
+          test "$(git rev-parse HEAD^^^)" = ab5a38bd472958b1cf38d5184e5721ebfbd697b5
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/hybrid-spectral-radio-089.yml
+          test "$(git diff --name-only HEAD^^^ HEAD | wc -l)" -eq 6
+          test "$(git diff --name-only HEAD^^^ HEAD | grep -v '^cluster/spectral/morph/radio/' | grep -v '^.github/workflows/hybrid-spectral-radio-089.yml$' | wc -l)" -eq 0
           test "$(git rev-parse HEAD:cluster/spectral/morph/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
           test "$(git rev-parse HEAD:cluster/spectral/morph/transport/endpoint.hpp)" = 02acd6ea69418959502c2cf55ca4cafbe71730f0
           test "$(git rev-parse HEAD:cluster/pairing.hpp)" = 9847cc3fe2cd4935a96d9af5510752dd5c07169a
-          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/session.hpp)" = 2785832aae6b142af44ead5de3630d3e8e4c677f
-          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/test.cpp)" = bb728d43c592cf2e48daa293a7bf7a38ef808fd2
+          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/session.hpp)" = 3898e85c8013e61080265732cd1b2e211b1cc2d7
+          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/test.cpp)" = c0813ac42b76152e15da28877834f53f4bf667ba
           test "$(git rev-parse HEAD:cluster/spectral/morph/radio/src/main.cpp)" = 7b47d62dcad61a8654747550a5ce509d7b7b582f
           test "$(git rev-parse HEAD:cluster/spectral/morph/radio/platformio.ini)" = 77d700b04a8e4e8dd41b9549f950883d62ba6bc4
       - uses: actions/setup-python@v5
@@ -40,18 +43,51 @@ jobs:
         run: |
           set -euo pipefail
           project=cluster/spectral/morph/radio
-          mkdir evidence
-          git rev-parse HEAD HEAD^{tree} > evidence/source.txt
-          pio --version > evidence/toolchain.txt
-          pio run -d "$project" -e "$PROFILE" 2>&1 | tee evidence/build.log
-          pio pkg list -d "$project" -e "$PROFILE" > evidence/packages.txt
+          mkdir spectral-radio-evidence
+          git rev-parse HEAD HEAD^{tree} > spectral-radio-evidence/source.txt
+          pio --version > spectral-radio-evidence/toolchain.txt
+          pio run -d "$project" -e "$PROFILE" 2>&1 | tee spectral-radio-evidence/build.log
+          pio pkg list -d "$project" -e "$PROFILE" > spectral-radio-evidence/packages.txt
           out="$project/.pio/build/$PROFILE"
           for f in firmware.elf firmware.bin firmware.map; do test -s "$out/$f"; done
-          cp "$out/firmware.map" evidence/
-          (cd "$out" && sha256sum firmware.elf firmware.bin firmware.map) > evidence/SHA256SUMS
-          wc -c "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map" > evidence/sizes.txt
+          cp "$out/firmware.map" spectral-radio-evidence/
+          (cd "$out" && sha256sum firmware.elf firmware.bin firmware.map) > spectral-radio-evidence/SHA256SUMS
+          wc -c "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map" > spectral-radio-evidence/sizes.txt
       - uses: actions/upload-artifact@v4
         with:
           name: spectral-radio-${{ matrix.profile }}
-          path: evidence/
+          path: spectral-radio-evidence/
           if-no-files-found: error
+  windows-session:
+    runs-on: windows-latest
+    steps:
+      - shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Exact source and execute changed session
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 043f6383e5c91ee3b75487a157075e73f4730cff
+          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/session.hpp)" = 3898e85c8013e61080265732cd1b2e211b1cc2d7
+          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/test.cpp)" = c0813ac42b76152e15da28877834f53f4bf667ba
+          mkdir morph-radio-native
+          cat > morph-radio-native/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(morph_radio LANGUAGES CXX)
+          add_executable(session ../cluster/spectral/morph/radio/test.cpp)
+          set_target_properties(session PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+          if(MSVC)
+            target_compile_options(session PRIVATE /UNDEBUG /W4)
+          else()
+            target_compile_options(session PRIVATE -UNDEBUG -Wall -Wextra -Werror -pedantic)
+          endif()
+          EOF
+          cmake -S morph-radio-native -B morph-radio-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build morph-radio-build --config Release
+          ./morph-radio-build/Release/session.exe | tee session.log
+          grep -F 'long-wrap expiry latch;' session.log
