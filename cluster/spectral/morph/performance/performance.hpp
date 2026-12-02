@@ -12,7 +12,7 @@ struct Panel {
         if(!held||c.level!=controls.level)level_dirty=true;
         controls=c;held=true;return true;
     }
-    void release(){held=false;dirty=false;valid_spectrum=false;pending_mute=true;eligible=false;}
+    void release(){if(!held)return;held=false;dirty=false;valid_spectrum=false;pending_mute=true;eligible=false;}
     void remote(bool on){offload=on;if(!on)lost();}
     void lost(){if(scheduler.state==State::waiting)scheduler.state=State::local;}
     bool receive(const Reply& r,uint32_t now){return scheduler.accept(r,now);}
