@@ -8,9 +8,10 @@ on:
 permissions:
   contents: read
 env:
-  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' }}
-  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' }}
-  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' }}
+  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' }}
+  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' }}
+  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' }}
+  LOSS_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' }}
 jobs:
   native:
     strategy:
@@ -30,7 +31,17 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$REACTION_OVERLAY" = true ]; then
+          if [ "$LOSS_OVERLAY" = true ]; then
+            test "$(git rev-parse HEAD^)" = 9d3efec06f94216dbdb1c7e035450addf411e1c6
+            test "$(git rev-parse HEAD^^)" = c9c50cb07b3d62304b30e1e68efccd4f9b79c43c
+            test "$(git rev-parse '9d3efec06f94216dbdb1c7e035450addf411e1c6^{tree}')" = 72250d00965f25bca2d21e51ad020008c03c3cd4
+            test "$(git rev-parse 'c9c50cb07b3d62304b30e1e68efccd4f9b79c43c^{tree}')" = 4cbe10860eb71597ad8cd626077cc2c162a598bb
+            test "$(git rev-parse HEAD:cluster)" = a30e2ed9e0bc36a93644448a6c7765101e0364da
+            test "$(git rev-parse HEAD:cluster/reaction_view.hpp)" = fc2274ae148e59f3a3b2690f25c0d6941a693b67
+            test "$(git rev-parse HEAD:cluster/firmware/src/checkpoint_main.cpp)" = b2c6f7dd6bee922650b93b7ccf3e262408e37da0
+            test "$(git rev-parse HEAD:cluster/checkpoint_udp.cpp)" = ad6840d782f54442255a4cd515034003a0436ba8
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
+          elif [ "$REACTION_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD^)" = 90325a556d13f69c888273119e6174400b324bd0
             test "$(git rev-parse HEAD^^{tree})" = 782eb671dbec45409b1e634d9211a483b2d481e1
             test "$(git rev-parse HEAD:cluster/reaction.hpp)" = fba3561d44de5a964ba72c641e3dd0d857473212
@@ -71,7 +82,7 @@ jobs:
           test "$(git -C platform-contract rev-parse HEAD)" = b7ad6410eca359603195634059cb2e9b2cabc4ec
           test "$(git hash-object platform-contract/platform/dac-lifecycle/clock_sink.hpp)" = 0cc9887b6325cf79b414d5ef026c4c20946bfbf8
       - name: Exact predecessor reaction differential
-        if: env.REACTION_OVERLAY == 'true'
+        if: env.REACTION_OVERLAY == 'true' && env.LOSS_OVERLAY != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -275,7 +286,7 @@ jobs:
             throw "Extracted source executable inventory mismatch: $($inventoryDelta | Out-String)"
           }
           Write-Host "PASS exact rebuilt executable inventory: $($actualRebuilt.Count), including 23 consumers"
-          $replayPattern = if ($env:RECONNECT_OVERLAY -eq 'true') { '^(cluster_reaction_producer|cluster_desktop_waveout|cluster_link_rejoin)$' } else { '^(cluster_reaction_producer|cluster_desktop_waveout)$' }
+          $replayPattern = if ($env:LOSS_OVERLAY -eq 'true') { '^(cluster_checkpoint|cluster_checkpoint_udp|cluster_reaction_producer|cluster_desktop_waveout|cluster_link_rejoin)$' } elseif ($env:RECONNECT_OVERLAY -eq 'true') { '^(cluster_reaction_producer|cluster_desktop_waveout|cluster_link_rejoin)$' } else { '^(cluster_reaction_producer|cluster_desktop_waveout)$' }
           ctest --test-dir "$buildRoot" -C Release -R $replayPattern --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { throw 'Rebuilt source contract/audio smoke failed' }
           @($env:PR_HEAD_SHA,"$expectedTreeCount raw cluster blobs; exact P14 header; clean extracted build exact $($actualRebuilt.Count) EXEs (23 consumer); selected CTests PASS: $replayPattern") | Set-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt'
@@ -415,7 +426,17 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$REACTION_OVERLAY" = true ]; then
+          if [ "$LOSS_OVERLAY" = true ]; then
+            test "$(git rev-parse HEAD^)" = 9d3efec06f94216dbdb1c7e035450addf411e1c6
+            test "$(git rev-parse HEAD^^)" = c9c50cb07b3d62304b30e1e68efccd4f9b79c43c
+            test "$(git rev-parse '9d3efec06f94216dbdb1c7e035450addf411e1c6^{tree}')" = 72250d00965f25bca2d21e51ad020008c03c3cd4
+            test "$(git rev-parse 'c9c50cb07b3d62304b30e1e68efccd4f9b79c43c^{tree}')" = 4cbe10860eb71597ad8cd626077cc2c162a598bb
+            test "$(git rev-parse HEAD:cluster)" = a30e2ed9e0bc36a93644448a6c7765101e0364da
+            test "$(git rev-parse HEAD:cluster/reaction_view.hpp)" = fc2274ae148e59f3a3b2690f25c0d6941a693b67
+            test "$(git rev-parse HEAD:cluster/firmware/src/checkpoint_main.cpp)" = b2c6f7dd6bee922650b93b7ccf3e262408e37da0
+            test "$(git rev-parse HEAD:cluster/checkpoint_udp.cpp)" = ad6840d782f54442255a4cd515034003a0436ba8
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
+          elif [ "$REACTION_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD^)" = 90325a556d13f69c888273119e6174400b324bd0
             test "$(git rev-parse HEAD^^{tree})" = 782eb671dbec45409b1e634d9211a483b2d481e1
             test "$(git rev-parse HEAD:cluster/reaction.hpp)" = fba3561d44de5a964ba72c641e3dd0d857473212
@@ -458,7 +479,7 @@ jobs:
       - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -Wshadow -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -Iplatform-contract/platform/dac-lifecycle cluster/reaction_producer_test.cpp -o producer_sanitized
       - run: ./producer_sanitized
       - name: Integrated reaction differential with sanitizers
-        if: env.REACTION_OVERLAY == 'true'
+        if: env.REACTION_OVERLAY == 'true' && env.LOSS_OVERLAY != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -548,7 +569,7 @@ jobs:
           UBSAN_OPTIONS: halt_on_error=1
           ASAN_OPTIONS: halt_on_error=1
 
-      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer cluster/checkpoint_udp.cpp -o checkpoint_udp_sanitized
+      - run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie cluster/checkpoint_udp.cpp -o checkpoint_udp_sanitized
       - run: python cluster/checkpoint_udp_test.py ./checkpoint_udp_sanitized
         env:
           UBSAN_OPTIONS: halt_on_error=1
