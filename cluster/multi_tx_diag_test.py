@@ -11,7 +11,7 @@ PINS = {
     'firmware/src/multi_main.cpp': '4cf291232ea8bd04db0cefd029c78ffd101835eb',
     'multi_field.hpp': '22ddbc723cd480a8634bc83d01971309930c07b3',
     'multi.hpp': '589006d5096720f874f019696d78e94e3488a788',
-    'link.hpp': 'b6405ea1384219cba50918421c40581731e8a2f2',
+    'link.hpp': 'c782c5a24971920ef08f28c2c8971a1f038e62b9',
     'cluster.hpp': '59cbadad54211dda93258ce4cfb46a33f53f2932',
     'field_av.hpp': '51b156b326feafc13a0d6fbd241c88008ca7c115',
 }

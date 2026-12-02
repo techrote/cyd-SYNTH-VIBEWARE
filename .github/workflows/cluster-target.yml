@@ -32,16 +32,20 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
           if [ "$RECONNECT_OVERLAY" = true ]; then
-            test "$(git rev-parse HEAD^)" = d127b269c449dc4550c25df7370caf43fbc444c6
-            test "$(git rev-parse HEAD^^)" = 1ba604aa48e87327b0bee47f94cd2fdfeb26bcde
+            test "$(git rev-parse HEAD^)" = 8ef7be72ff74c8522f2fe902fbc4225744bd1e38
             test "$(git rev-parse HEAD:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
-            test "$(git rev-parse HEAD:cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
-            test "$(git rev-parse HEAD:cluster/CMakeLists.txt)" = ad29115c47e0e6dc35cf8221a69335dd7984cc56
-            test "$(git rev-parse HEAD:cluster/firmware/src/multi_main.cpp)" = 4cf291232ea8bd04db0cefd029c78ffd101835eb
+            test "$(git rev-parse HEAD:cluster/multi_tx_diag_test.py)" = 54fd2b889f6064c9f9bf77b4be0cd772cf9b42f9
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/multi_tx_diag_test.py)"
+            test "$(git rev-parse HEAD^^)" = d127b269c449dc4550c25df7370caf43fbc444c6
+            test "$(git rev-parse HEAD^^^)" = 1ba604aa48e87327b0bee47f94cd2fdfeb26bcde
             test "$(git rev-parse HEAD^:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
-            test "$(git rev-parse HEAD^^:cluster/link.hpp)" = b6405ea1384219cba50918421c40581731e8a2f2
-            test "$(git diff --name-only HEAD^^ HEAD^)" = "$(printf '%s\n' cluster/link.hpp cluster/link_rejoin_test.cpp)"
-            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/CMakeLists.txt)"
+            test "$(git rev-parse HEAD^:cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
+            test "$(git rev-parse HEAD^:cluster/CMakeLists.txt)" = ad29115c47e0e6dc35cf8221a69335dd7984cc56
+            test "$(git rev-parse HEAD^:cluster/firmware/src/multi_main.cpp)" = 4cf291232ea8bd04db0cefd029c78ffd101835eb
+            test "$(git rev-parse HEAD^^:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD^^^:cluster/link.hpp)" = b6405ea1384219cba50918421c40581731e8a2f2
+            test "$(git diff --name-only HEAD^^^ HEAD^^)" = "$(printf '%s\n' cluster/link.hpp cluster/link_rejoin_test.cpp)"
+            test "$(git diff --name-only HEAD^^ HEAD^)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/CMakeLists.txt)"
           elif [ "$INTEGRATION_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD:cluster)" = "$(git rev-parse 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6:cluster)"
             git merge-base --is-ancestor 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6 HEAD
