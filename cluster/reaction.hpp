@@ -19,8 +19,8 @@ class ReactionField {
     std::size_t row_=0;
     bool busy_=false;
     static uint16_t clamp(int32_t x){return uint16_t(x<0?0:(x>one?one:x));}
-    static int32_t lap(const Plane& p,std::size_t x,std::size_t y){
-        return int32_t(p[y*w+(x+w-1)%w])+p[y*w+(x+1)%w]+p[((y+h-1)%h)*w+x]+p[((y+1)%h)*w+x]-4*int32_t(p[y*w+x]);
+    static int32_t lap(const Plane& p,std::size_t i,std::size_t l,std::size_t r,std::size_t above,std::size_t below){
+        return int32_t(p[l])+p[r]+p[above]+p[below]-4*int32_t(p[i]);
     }
     void inject(std::size_t cx,std::size_t cy){
         for(std::size_t dy=0;dy<5;++dy)for(std::size_t dx=0;dx<5;++dx){
@@ -62,11 +62,17 @@ public:
         if(sub_==substeps){project();++step_;busy_=false;return true;}
         const auto& up=u_[bank_];const auto& vp=v_[bank_];
         auto& nu=u_[bank_^1u];auto& nv=v_[bank_^1u];
-        for(std::size_t y=row_;y<row_+slice_rows;++y)for(std::size_t x=0;x<w;++x){
-            const auto i=y*w+x;
-            const int32_t u=up[i],v=vp[i],reaction=((u*v)/one*v)/one;
-            nu[i]=clamp(u+(640*lap(up,x,y))/one-reaction+150*(one-u)/one);
-            nv[i]=clamp(v+(320*lap(vp,x,y))/one+reaction-395*v/one);
+        for(std::size_t y=row_;y<row_+slice_rows;++y){
+            const auto base=y*w,above=(y==0?h-1:y-1)*w,below=(y+1==h?0:y+1)*w;
+            auto cell=[&](std::size_t x,std::size_t l,std::size_t r){
+                const auto i=base+x;
+                const int32_t u=up[i],v=vp[i],reaction=((u*v)/one*v)/one;
+                nu[i]=clamp(u+(640*lap(up,i,base+l,base+r,above+x,below+x))/one-reaction+150*(one-u)/one);
+                nv[i]=clamp(v+(320*lap(vp,i,base+l,base+r,above+x,below+x))/one+reaction-395*v/one);
+            };
+            cell(0,w-1,1);
+            for(std::size_t x=1;x+1<w;++x)cell(x,x-1,x+1);
+            cell(w-1,w-2,0);
         }
         row_+=slice_rows;
         if(row_==h){bank_^=1u;row_=0;++sub_;}
