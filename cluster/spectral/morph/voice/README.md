@@ -1,0 +1,11 @@
+# HYBRID090 phase-continuous spectral voice (Draft/HOLD)
+Original fixed-point local audio consumer of the HYBRID086 64-band reply. 24 kHz mono; 45–180 Hz fundamental, 64 harmonics, interpolated sine lookup, Q8 gains, 128-sample retarget/mute ramp and conservative headroom. Pitch and amplitude controls are independent of radio. One owner only: the audio task must own the Voice; transfer already admitted snapshots via a Platform-approved bounded handoff. No allocation or network calls in Voice. This is not yet connected to physical DAC, display, touch or concurrent radio scheduling. Magnitude-only synthesis deliberately discards source phase; no claim of source waveform reconstruction.
+
+Native reproduction from cluster/spectral/morph:
+  g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic demo.cpp -o demo
+  ./demo fixture.bin
+  g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic voice/test.cpp -o voice-test
+  ./voice-test fixture.bin voice.wav
+Expected fixture SHA256 e93f686cd776e25e6cafbe874743317b0c46732a92c662cda731d32629aed36e, identical to prior HYBRID086 actual UDP capture. Expected WAV SHA256 4b29aad0c22cddc59e2cea61a18962460684ed7e4782adc33ddefa8f851ff5b3. Local author GCC/Clang/ASan+UBSan executed against actual frozen UDP capture, 120 exact spectra, exact PCM despite distinct block partitions, invalid inputs, retarget continuity and mute, dense stress, native 780 B object. Six-second four-note audition; PCM is not subjective listening evidence. Native dense 128 sample median ~24 us, p95 ~27 us; not ESP32 timings. The serial-only target benchmark (send r at 115200 after separately approved owner programming) checks 2000 dense blocks against the 5333 us nominal audio budget and reports digest 8028331892. It has no audio/display/radio activation. Target execution, independent admission and physical audio remain HOLD. No changes to prior radio adapter, accepted sources or shared contracts.
+
+Predecessor radio b7c129aeb12f3e834db9856e58ec799833a769a0: hosted run 46865985355 four jobs succeeded, including classic CYD/S3/C3 compile/link and MSVC session regression. Radio target physical throughput and security are unmeasured. New scoped compile and Windows package qualification must be reported separately.

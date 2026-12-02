@@ -1,0 +1,99 @@
+name: HYBRID090 isolated spectral voice qualification
+on:
+  push:
+    branches: ['hybrid/spectral-morph-090-voice']
+permissions:
+  contents: read
+jobs:
+  cyd-voice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact parent and voice-only scope
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = b7c129aeb12f3e834db9856e58ec799833a769a0
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 6
+          test "$(git diff --name-only HEAD^ HEAD | grep -v '^cluster/spectral/morph/voice/' | grep -v '^.github/workflows/hybrid-spectral-voice-090.yml$' | wc -l)" -eq 0
+          test "$(git rev-parse HEAD:cluster/spectral/morph/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
+          test "$(git rev-parse HEAD:cluster/spectral/morph/voice/voice.hpp)" = b234f9c34a7946808daecee550bf23fc7fa5b0f3
+          test "$(git rev-parse HEAD:cluster/spectral/morph/voice/target/src/main.cpp)" = e67ae870aa08e7ddda457bd06fa39854bc7df197
+          test "$(git rev-parse HEAD:cluster/spectral/morph/voice/target/platformio.ini)" = 8a39ffc8458242eb520ec696df3f0fa9a24140eb
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install platformio==6.1.18
+      - name: Compile and link serial-only bench (no flash)
+        run: |
+          set -euo pipefail
+          project=cluster/spectral/morph/voice/target
+          mkdir spectral-voice-evidence
+          git rev-parse HEAD HEAD^{tree} > spectral-voice-evidence/source.txt
+          pio --version > spectral-voice-evidence/toolchain.txt
+          pio run -d "$project" -e cyd-morph-voice-bench 2>&1 | tee spectral-voice-evidence/build.log
+          pio pkg list -d "$project" -e cyd-morph-voice-bench > spectral-voice-evidence/packages.txt
+          out="$project/.pio/build/cyd-morph-voice-bench"
+          for f in firmware.elf firmware.bin firmware.map; do test -s "$out/$f"; done
+          cp "$out/firmware.map" spectral-voice-evidence/
+          (cd "$out" && sha256sum firmware.elf firmware.bin firmware.map) > spectral-voice-evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spectral-voice-cyd
+          path: spectral-voice-evidence/
+          if-no-files-found: error
+  windows-voice:
+    runs-on: windows-latest
+    steps:
+      - shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exact source and build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = b7c129aeb12f3e834db9856e58ec799833a769a0
+          test "$(git rev-parse HEAD:cluster/spectral/morph/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
+          test "$(git rev-parse HEAD:cluster/spectral/morph/demo.cpp)" = b848fc1f74ce90fa4334c2c42b8b3d248dfbf0f6
+          test "$(git rev-parse HEAD:cluster/spectral/morph/voice/voice.hpp)" = b234f9c34a7946808daecee550bf23fc7fa5b0f3
+          test "$(git rev-parse HEAD:cluster/spectral/morph/voice/test.cpp)" = 2823c93fc271b0572f751bd3d07ecac5d16cd658
+          mkdir spectral-voice-native
+          cat > spectral-voice-native/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(spectral_voice LANGUAGES CXX)
+          set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+          add_executable(fixture ../cluster/spectral/morph/demo.cpp)
+          add_executable(voice-test ../cluster/spectral/morph/voice/test.cpp)
+          foreach(t fixture voice-test)
+            set_target_properties(${t} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            target_compile_options(${t} PRIVATE /UNDEBUG /W4)
+          endforeach()
+          EOF
+          cmake -S spectral-voice-native -B spectral-voice-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build spectral-voice-build --config Release
+          mkdir spectral-voice-package
+          ./spectral-voice-build/Release/fixture.exe spectral-voice-package/fixture.bin
+          echo 'e93f686cd776e25e6cafbe874743317b0c46732a92c662cda731d32629aed36e  spectral-voice-package/fixture.bin' | sha256sum -c -
+          cp spectral-voice-build/Release/voice-test.exe spectral-voice-package/
+          cp cluster/spectral/morph/voice/README.md spectral-voice-package/
+          git rev-parse HEAD HEAD^{tree} > spectral-voice-package/source.txt
+          (cd spectral-voice-package && ./voice-test.exe fixture.bin voice.wav | tee test.log)
+          echo '4b29aad0c22cddc59e2cea61a18962460684ed7e4782adc33ddefa8f851ff5b3  spectral-voice-package/voice.wav' | sha256sum -c -
+          python -m zipfile -c spectral-voice-windows.zip spectral-voice-package/*
+          python -m zipfile -e spectral-voice-windows.zip 'extracted voice evaluation'
+          (cd 'extracted voice evaluation' && ./voice-test.exe fixture.bin replay.wav && cmp voice.wav replay.wav)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spectral-voice-windows
+          path: spectral-voice-windows.zip
+          if-no-files-found: error
