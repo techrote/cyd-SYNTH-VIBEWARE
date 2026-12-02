@@ -22,6 +22,43 @@ def bind(lib, name, result, *args):
     return f
 
 
+class Foreground:
+    """Windows activation is not the same as Tk's cached keyboard focus."""
+    def __init__(self):
+        self.native = os.name == 'nt'
+        if self.native:
+            user32 = C.WinDLL('user32', use_last_error=True)
+            self.get = bind(user32, 'GetForegroundWindow', C.c_void_p)
+            self.ancestor = bind(user32, 'GetAncestor', C.c_void_p, C.c_void_p, C.c_uint)
+            self.set = bind(user32, 'SetForegroundWindow', C.c_int, C.c_void_p)
+
+    def identity(self, widget):
+        if self.native:
+            return self.ancestor(widget.winfo_id(), 2)  # GA_ROOT: Tk wrapper HWND
+        return widget.winfo_toplevel()
+
+    def owner(self, root):
+        if self.native:
+            return self.get()
+        try:
+            focus = root.focus_displayof()
+            return focus.winfo_toplevel() if focus is not None else None
+        except (tk.TclError, KeyError):
+            return None
+
+    def inside(self, root):
+        owner = self.owner(root)
+        return owner is not None and owner == self.identity(root)
+
+    def request(self, widget):
+        # Replay only: request a real activation and verify it separately.
+        widget.lift()
+        widget.focus_force()
+        if self.native:
+            return bool(self.set(self.identity(widget)))
+        return True
+
+
 class Core:
     def __init__(self, path):
         lib = C.CDLL(str(path))
@@ -87,6 +124,7 @@ class App:
         self.running = True
         self.trace_focus = False
         self.focus_pending = False
+        self.foreground = Foreground()
         self.blocks = self.peak_queue = self.empty_polls = 0
         self.last = (128, 128)
         self.buf = (C.c_int16 * BLOCK)()
@@ -153,13 +191,10 @@ class App:
         self.focus_pending = False
         if not self.running:
             return
-        try:
-            focus = self.root.focus_displayof()
-            inside = focus is not None and focus.winfo_toplevel() == self.root
-        except (tk.TclError, KeyError):
-            focus, inside = None, False
+        inside = self.foreground.inside(self.root)
         if self.trace_focus:
-            print(f'TRACE focus-settled widget={focus} inside={inside} held={self.held}', flush=True)
+            print(f'TRACE focus-settled owner={self.foreground.owner(self.root)} '
+                  f'inside={inside} held={self.held}', flush=True)
         if not inside:
             self.up()
 
@@ -173,6 +208,10 @@ class App:
     def pump(self):
         if not self.running:
             return
+        # Win32 can retain Tk's last focused child after activation leaves.
+        # Poll only while sounding; a missing foreground is not admission.
+        if self.held and self.foreground.native and not self.foreground.inside(self.root):
+            self.up()
         self.core.pump(self.core.h)
         n = self.audio.queued(self.audio.device)
         self.empty_polls += int(n == 0)
@@ -212,17 +251,22 @@ def smoke(app):
     # Establish a real focus owner for repeatable synthetic input. The first
     # press moves focus from the toplevel to its pad (not out of the app).
     root.update_idletasks()
-    root.focus_force()
+    app.foreground.request(root)
     other = tk.Toplevel(root)
     other.title('Focus-loss replay target')
     other.geometry('140x60+0+0')
     other.withdraw()
 
+    initial_owner = False
+
     def press():
+        nonlocal initial_owner
+        initial_owner = app.foreground.inside(root)
+        print(f'TRACE initial activation={initial_owner} owner={app.foreground.owner(root)}', flush=True)
         pad.event_generate('<ButtonPress-1>', x=40, y=180)
 
     def move():
-        checks.append(('press sounds', bool(core.stat(core.h, 2)) and any(app.buf)))
+        checks.append(('press sounds', initial_owner and bool(core.stat(core.h, 2)) and any(app.buf)))
         pad.event_generate('<B1-Motion>', x=270, y=40)
 
     def release():
@@ -237,10 +281,13 @@ def smoke(app):
         checks.append(('repress sounds', bool(core.stat(core.h, 2)) and any(app.buf)))
         other.deiconify()
         other.update_idletasks()
-        other.focus_force()
+        print(f'TRACE external request={app.foreground.request(other)} '
+              f'target={app.foreground.identity(other)}', flush=True)
 
     def finish():
-        checks.append(('focus cancel silent', not core.stat(core.h, 2) and not any(app.buf)))
+        external = app.foreground.inside(other) and not app.foreground.inside(root)
+        print(f'TRACE external activation={external} owner={app.foreground.owner(root)}', flush=True)
+        checks.append(('focus cancel silent', external and not app.held and not core.stat(core.h, 2) and not any(app.buf)))
         checks.append(('bounded queue', 0 < app.peak_queue <= LIMIT and app.blocks > 0))
         print(f'TRACE final focus={root.focus_displayof()} held={app.held} spectra={core.stat(core.h, 0)} expired={core.stat(core.h, 1)}', flush=True)
         print(f'blocks={app.blocks} queue_peak={app.peak_queue} empty_polls={app.empty_polls} seconds={time.monotonic()-start:.3f}')

@@ -1,7 +1,7 @@
-name: HYBRID098 focus-safe Windows graphical spectral evaluation
+name: HYBRID099 activation-safe Windows graphical spectral evaluation
 on:
   push:
-    branches: ['hybrid/spectral-morph-098-focus']
+    branches: ['hybrid/spectral-morph-099-activation']
 permissions:
   contents: read
 jobs:
@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 6
+          fetch-depth: 7
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -27,11 +27,12 @@ jobs:
         run: |
           set -euo pipefail
           base=93542647e2b9e4e72298f0f505dc2d555974772d
-          test "$(git rev-parse HEAD^)" = "92e618c834dfae2e18f084f417adeaaa636d2e98"
-          test "$(git rev-parse HEAD^^)" = "34bffe94dfd48f264c34283b20d2c231769e6a6e"
-          test "$(git rev-parse HEAD^^^)" = "864eae7499d5fb04534e81e0629c587577a4a643"
-          test "$(git rev-parse HEAD^^^^)" = "01f63511a33a1c1993d538ae1219cdc299e867f6"
-          test "$(git rev-parse HEAD^^^^^)" = "$base"
+          test "$(git rev-parse HEAD^)" = "f3ca46560eab8f3c41b58c95aa12294d2da79f07"
+          test "$(git rev-parse HEAD^^)" = "92e618c834dfae2e18f084f417adeaaa636d2e98"
+          test "$(git rev-parse HEAD^^^)" = "34bffe94dfd48f264c34283b20d2c231769e6a6e"
+          test "$(git rev-parse HEAD^^^^)" = "864eae7499d5fb04534e81e0629c587577a4a643"
+          test "$(git rev-parse HEAD^^^^^)" = "01f63511a33a1c1993d538ae1219cdc299e867f6"
+          test "$(git rev-parse HEAD^^^^^^)" = "$base"
           expected=$(printf '%s\n' '.github/workflows/hybrid-spectral-gui-096.yml' 'cluster/spectral/morph/performance/desktop/fault_replay.py' 'cluster/spectral/morph/performance/desktop/play.py')
           test "$(git diff --name-only "$base" HEAD)" = "$expected"
           root=cluster/spectral/morph
@@ -40,7 +41,7 @@ jobs:
           test "$(git rev-parse HEAD:$root/performance/performance.hpp)" = 633076565af22bc846e332f3ab1fc93008094c13
           root=$root/performance/desktop
           test "$(git rev-parse HEAD:$root/core.cpp)" = 37cca5fa557067534b112202286c5c74616f9ba5
-          test "$(git rev-parse HEAD:$root/play.py)" = 4537764de4226945c8d4cb17797858a0ac9cee0e
+          test "$(git rev-parse HEAD:$root/play.py)" = 705fd8cea66f7da29e5d4cab44626e1e8180b084
           test "$(git rev-parse HEAD:$root/fault_replay.py)" = 6d34b7e16a5e0fdd7a00833fd875fbe4f4d7638d
           mkdir gui-evidence gui-package gui-build-src
           git rev-parse HEAD HEAD^{tree} > gui-evidence/source.txt
@@ -109,7 +110,7 @@ jobs:
           if errorlevel 1 pause
           EOF
           cat > gui-package/OWNER-README.txt <<'EOF'
-          HYBRID098 experimental Windows graphical consumer (Draft/HOLD).
+          HYBRID099 experimental Windows graphical consumer (Draft/HOLD).
           Extract the entire ZIP. Requires installed 64-bit CPython 3.12 with Tk
           and the Python launcher; no compiler needed. Double-click Play.cmd.
           Hold/drag XY to play; release to fade. Pitch and level controls,
