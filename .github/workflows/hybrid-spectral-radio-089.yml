@@ -1,0 +1,57 @@
+name: HYBRID089 isolated spectral radio qualification
+on:
+  push:
+    branches: ['hybrid/spectral-morph-089-radio']
+permissions:
+  contents: read
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [cyd-morph-radio, s3-morph-radio, c3-morph-radio]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Exact scope and inherited source identity
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = ab5a38bd472958b1cf38d5184e5721ebfbd697b5
+          test "$(git diff --name-only HEAD^ HEAD | wc -l)" -eq 6
+          test "$(git diff --name-only HEAD^ HEAD | grep -v '^cluster/spectral/morph/radio/' | grep -v '^.github/workflows/hybrid-spectral-radio-089.yml$' | wc -l)" -eq 0
+          test "$(git rev-parse HEAD:cluster/spectral/morph/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
+          test "$(git rev-parse HEAD:cluster/spectral/morph/transport/endpoint.hpp)" = 02acd6ea69418959502c2cf55ca4cafbe71730f0
+          test "$(git rev-parse HEAD:cluster/pairing.hpp)" = 9847cc3fe2cd4935a96d9af5510752dd5c07169a
+          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/session.hpp)" = 2785832aae6b142af44ead5de3630d3e8e4c677f
+          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/test.cpp)" = bb728d43c592cf2e48daa293a7bf7a38ef808fd2
+          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/src/main.cpp)" = 7b47d62dcad61a8654747550a5ce509d7b7b582f
+          test "$(git rev-parse HEAD:cluster/spectral/morph/radio/platformio.ini)" = 77d700b04a8e4e8dd41b9549f950883d62ba6bc4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install platformio==6.1.18
+      - name: Compile and link (no flash)
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          project=cluster/spectral/morph/radio
+          mkdir evidence
+          git rev-parse HEAD HEAD^{tree} > evidence/source.txt
+          pio --version > evidence/toolchain.txt
+          pio run -d "$project" -e "$PROFILE" 2>&1 | tee evidence/build.log
+          pio pkg list -d "$project" -e "$PROFILE" > evidence/packages.txt
+          out="$project/.pio/build/$PROFILE"
+          for f in firmware.elf firmware.bin firmware.map; do test -s "$out/$f"; done
+          cp "$out/firmware.map" evidence/
+          (cd "$out" && sha256sum firmware.elf firmware.bin firmware.map) > evidence/SHA256SUMS
+          wc -c "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map" > evidence/sizes.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spectral-radio-${{ matrix.profile }}
+          path: evidence/
+          if-no-files-found: error
