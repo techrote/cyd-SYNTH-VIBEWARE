@@ -1,0 +1,149 @@
+name: HYBRID079 reaction kernel qualification
+on:
+  pull_request:
+    branches: [hybrid/reaction-row-079]
+    paths: ['.github/workflows/hybrid-reaction-row-qualification.yml']
+permissions:
+  contents: read
+jobs:
+  target:
+    if: github.event.pull_request.head.ref == 'hybrid/reaction-row-080-qualification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [cyd-reaction, s3-reaction-worker, c3-reaction-worker, cyd-reaction-checkpoint, s3-reaction-checkpoint, c3-reaction-checkpoint, cyd-reaction-checkpoint-digital]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e867c38e8724ff9fbc3de358cc3c170188c55cb0
+          persist-credentials: false
+      - name: Verify immutable candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e867c38e8724ff9fbc3de358cc3c170188c55cb0
+          test "$(git rev-parse 'HEAD^{tree}')" = 460792995c3d0b718471b6dbe4c60334b3f72d73
+          test "$(git hash-object --no-filters cluster/reaction.hpp)" = fba3561d44de5a964ba72c641e3dd0d857473212
+          test "$(git hash-object --no-filters cluster/reaction_row_test.cpp)" = 90fd6f590bd34d8f6e75e816465ff596c902e4e5
+          test "$(git hash-object --no-filters cluster/firmware/platformio.ini)" = e0c971cad9345286a8727a68025abe23e7a15dc5
+      - name: Stage reviewed digital-only P16 source
+        if: matrix.profile == 'cyd-reaction-checkpoint-digital'
+        uses: actions/checkout@v4
+        with:
+          ref: d33fbb23e5297871c1e6a8a51c022a6ade453024
+          path: digital-platform-contract
+          persist-credentials: false
+      - name: Verify staged contract
+        if: matrix.profile == 'cyd-reaction-checkpoint-digital'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C digital-platform-contract rev-parse HEAD)" = d33fbb23e5297871c1e6a8a51c022a6ade453024
+          header=digital-platform-contract/platform/dac-lifecycle/clock_sink.hpp
+          test "$(git hash-object --no-filters "$header")" = 5bfd4df2805da51e57d17aa7f483e0403389c092
+          mkdir -p cluster/firmware/include
+          cp "$header" cluster/firmware/include/clock_sink.hpp
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Compile and link only
+        shell: bash
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          mkdir reaction-target-output
+          pio --version | tee reaction-target-output/toolchain.txt
+          pio run -d cluster/firmware -e "$PROFILE" 2>&1 | tee reaction-target-output/build.log
+          pio pkg list -d cluster/firmware -e "$PROFILE" > reaction-target-output/packages.txt
+          out="cluster/firmware/.pio/build/$PROFILE"
+          for f in firmware.elf firmware.bin firmware.map; do test -s "$out/$f"; done
+          cp "$out/firmware.map" reaction-target-output/
+          git rev-parse HEAD > reaction-target-output/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > reaction-target-output/source-tree.txt
+          printf '%s\n' "$PROFILE" > reaction-target-output/profile.txt
+          wc -c "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map" > reaction-target-output/sizes.txt
+          (cd "$out" && sha256sum firmware.elf firmware.bin firmware.map) > reaction-target-output/SHA256SUMS
+          if [ "$PROFILE" = cyd-reaction-checkpoint-digital ]; then
+            git -C digital-platform-contract rev-parse HEAD > reaction-target-output/clock-contract-commit.txt
+            git hash-object --no-filters cluster/firmware/include/clock_sink.hpp > reaction-target-output/clock-contract-blob.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reaction-row-target-${{ matrix.profile }}-evidence
+          path: reaction-target-output/
+          if-no-files-found: warn
+          retention-days: 7
+  native:
+    if: github.event.pull_request.head.ref == 'hybrid/reaction-row-080-qualification'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: e867c38e8724ff9fbc3de358cc3c170188c55cb0
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify candidate and run exact predecessor differential
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e867c38e8724ff9fbc3de358cc3c170188c55cb0
+          test "$(git rev-parse 'HEAD^{tree}')" = 460792995c3d0b718471b6dbe4c60334b3f72d73
+          test "$(git hash-object --no-filters cluster/reaction.hpp)" = fba3561d44de5a964ba72c641e3dd0d857473212
+          test "$(git hash-object --no-filters cluster/reaction_row_test.cpp)" = 90fd6f590bd34d8f6e75e816465ff596c902e4e5
+          test "$(git hash-object --no-filters cluster/firmware/platformio.ini)" = e0c971cad9345286a8727a68025abe23e7a15dc5
+          test "$(git rev-parse HEAD^)" = 2acec916fbbdd88e3fcb2c68c07e1ad5e7391f75
+          mkdir reaction-native-output reaction-native
+          git show 2acec916fbbdd88e3fcb2c68c07e1ad5e7391f75:cluster/reaction.hpp > reaction-native/original.hpp
+          test "$(git hash-object --no-filters reaction-native/original.hpp)" = 5337c9f71e0d40d95ac264dec42c41100ff237e4
+          cat > reaction-native/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(reaction_row_witness LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 17)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+          add_executable(reaction_row ../cluster/reaction_row_test.cpp)
+          target_include_directories(reaction_row PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+          if(MSVC)
+            target_compile_options(reaction_row PRIVATE /W4 /WX)
+            set_property(TARGET reaction_row PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+          else()
+            target_compile_options(reaction_row PRIVATE -Wall -Wextra -Werror -pedantic)
+          endif()
+          enable_testing()
+          add_test(NAME reaction_row COMMAND reaction_row)
+          EOF
+          cmake -S reaction-native -B reaction-row-build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee reaction-native-output/differential-configure.log
+          cmake --build reaction-row-build --config Release 2>&1 | tee reaction-native-output/differential-build.log
+          ctest --test-dir reaction-row-build -C Release --output-on-failure -V 2>&1 | tee reaction-native-output/differential-replay.log
+          git rev-parse HEAD > reaction-native-output/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > reaction-native-output/source-tree.txt
+          git hash-object --no-filters reaction-native/original.hpp > reaction-native-output/reference-blob.txt
+      - name: Run actual spatial and checkpoint consumers
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S cluster -B reaction-consumer-build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee reaction-native-output/consumer-configure.log
+          cmake --build reaction-consumer-build --config Release --target cluster_spatial cluster_reaction cluster_reaction_bench cluster_checkpoint cluster_checkpoint_udp 2>&1 | tee reaction-native-output/consumer-build.log
+          ctest --test-dir reaction-consumer-build -C Release --output-on-failure -V -R '^(cluster_spatial|cluster_reaction|cluster_reaction_udp|cluster_reaction_bench|cluster_checkpoint|cluster_checkpoint_udp)$' 2>&1 | tee reaction-native-output/consumer-replay.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reaction-row-native-${{ matrix.os }}-evidence
+          path: reaction-native-output/
+          if-no-files-found: warn
+          retention-days: 7
