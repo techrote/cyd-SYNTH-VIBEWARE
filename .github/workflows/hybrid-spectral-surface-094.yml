@@ -1,0 +1,100 @@
+name: HYBRID094 isolated CYD spectral surface qualification
+on:
+  push:
+    branches: ['hybrid/spectral-morph-094-cyd-surface']
+permissions:
+  contents: read
+jobs:
+  surface:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Exact source and bounded successor
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 9b9d0e5648d39d75572bb1b4b886eaad7f186d3c
+          base=b1d943a39575e61082994d7aaacb3c16625218bc
+          git merge-base --is-ancestor "$base" HEAD
+          test "$(git diff --name-only "$base" HEAD | wc -l)" -eq 6
+          test "$(git diff --name-only "$base" HEAD | grep -v '^cluster/spectral/morph/performance/cyd/' | grep -v '^.github/workflows/hybrid-spectral-surface-094.yml$' | wc -l)" -eq 0
+          root=cluster/spectral/morph
+          test "$(git rev-parse HEAD:$root/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
+          test "$(git rev-parse HEAD:$root/voice/voice.hpp)" = b234f9c34a7946808daecee550bf23fc7fa5b0f3
+          test "$(git rev-parse HEAD:$root/performance/performance.hpp)" = 633076565af22bc846e332f3ab1fc93008094c13
+          root=$root/performance/cyd
+          test "$(git rev-parse HEAD:$root/panel.hpp)" = ed431bc05b535f3df7eedd3880ce40eee1d07475
+          test "$(git rev-parse HEAD:$root/test.cpp)" = 5be0170cd0512132a876d90ea3c1a6393ed5fa4d
+          test "$(git rev-parse HEAD:$root/target/src/main.cpp)" = 21c0d801f16eec74ca667c5c58a778fcbb0d7061
+          test "$(git rev-parse HEAD:$root/target/platformio.ini)" = 39987fe9e41f1e27d9ac14dcc9522d2903cd0654
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: CYD serial-only compile and link
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install platformio==6.1.18
+          project=cluster/spectral/morph/performance/cyd/target
+          mkdir surface-target-evidence
+          git rev-parse HEAD HEAD^{tree} > surface-target-evidence/source.txt
+          pio --version > surface-target-evidence/toolchain.txt
+          pio run -d "$project" -e cyd-morph-surface-bench 2>&1 | tee surface-target-evidence/build.log
+          pio pkg list -d "$project" -e cyd-morph-surface-bench > surface-target-evidence/packages.txt
+          out="$project/.pio/build/cyd-morph-surface-bench"
+          for f in firmware.elf firmware.bin firmware.map; do test -s "$out/$f"; done
+          cp "$out/firmware.map" surface-target-evidence/
+          (cd "$out" && sha256sum firmware.elf firmware.bin firmware.map) > surface-target-evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-latest'
+        with:
+          name: spectral-surface-cyd-receipts
+          path: surface-target-evidence/
+          if-no-files-found: error
+      - name: Windows native surface and extracted package
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir surface-native surface-package
+          cat > surface-native/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(spectral_surface LANGUAGES CXX)
+          set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+          set(root ../cluster/spectral/morph/performance/cyd)
+          add_executable(surface-test ${root}/test.cpp)
+          add_executable(surface-bench ${root}/target/src/main.cpp)
+          foreach(t surface-test surface-bench)
+            set_target_properties(${t} PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+            target_compile_options(${t} PRIVATE /UNDEBUG /W4)
+          endforeach()
+          EOF
+          cmake -S surface-native -B surface-build -DCMAKE_BUILD_TYPE=Release
+          cmake --build surface-build --config Release
+          cp surface-build/Release/surface-{test,bench}.exe surface-package/
+          cp cluster/spectral/morph/performance/cyd/README.md surface-package/
+          git rev-parse HEAD HEAD^{tree} > surface-package/source.txt
+          (cd surface-package && ./surface-test.exe panel.ppm | tee test.log && ./surface-bench.exe | tee bench.log)
+          echo 'c76e4904b230872525e565916d3a0300c3fdfe065a32f49c7b3839be83f3eea7  surface-package/panel.ppm' | sha256sum -c -
+          grep -F 'spectra=6 expired=0 audible=90 audio=376049251 video=23615729391' surface-package/bench.log
+          (cd surface-package && sha256sum *.exe panel.ppm README.md source.txt test.log bench.log > SHA256SUMS)
+          python -m zipfile -c spectral-surface-windows.zip surface-package/*
+          python -m zipfile -e spectral-surface-windows.zip 'extracted surface evaluation'
+          (cd 'extracted surface evaluation' && sha256sum -c SHA256SUMS && ./surface-test.exe replay.ppm && cmp panel.ppm replay.ppm && ./surface-bench.exe | tee replay.log && grep -F 'spectra=6 expired=0 audible=90 audio=376049251 video=23615729391' replay.log)
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-latest'
+        with:
+          name: spectral-surface-windows
+          path: spectral-surface-windows.zip
+          if-no-files-found: error
