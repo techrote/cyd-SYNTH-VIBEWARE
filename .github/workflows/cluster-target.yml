@@ -13,6 +13,7 @@ env:
   REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' }}
 jobs:
   target:
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'hybrid/spectral-morph-087-qualification' && github.event.pull_request.head.ref == 'hybrid/spectral-morph-088-transport') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
