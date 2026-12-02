@@ -1,0 +1,131 @@
+name: HYBRID087 spectral morph target and Windows
+on:
+  pull_request:
+    branches: [hybrid/spectral-morph-086]
+    paths: ['.github/workflows/hybrid-spectral-morph-087.yml']
+permissions:
+  contents: read
+jobs:
+  target:
+    if: github.event.pull_request.head.ref == 'hybrid/spectral-morph-087-qualification'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [cyd-morph-bench, s3-morph-bench, c3-morph-bench]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify frozen kernel and tested benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 7f439954ad3e968687bbdef2297f2cacb069bc33
+          test "$(git hash-object --no-filters cluster/spectral/morph/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
+          test "$(git hash-object --no-filters cluster/spectral/morph/target/src/main.cpp)" = 7a56ecc0477594cbe3f21b138688a95b4a56c0ab
+          test "$(git hash-object --no-filters cluster/spectral/morph/target/platformio.ini)" = 97db9c225fd393438d5395d63e593898b1c7d797
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install platformio==6.1.18
+      - name: Compile/link serial-only benchmark
+        shell: bash
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -euo pipefail
+          project=cluster/spectral/morph/target
+          mkdir -p morph-target-evidence
+          pio --version | tee morph-target-evidence/toolchain.txt
+          pio run -d "$project" -e "$PROFILE" 2>&1 | tee morph-target-evidence/build.log
+          pio pkg list -d "$project" -e "$PROFILE" > morph-target-evidence/packages.txt
+          out="$project/.pio/build/$PROFILE"
+          for f in firmware.elf firmware.bin firmware.map; do test -s "$out/$f"; done
+          cp "$out/firmware.map" morph-target-evidence/
+          git rev-parse HEAD > morph-target-evidence/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > morph-target-evidence/source-tree.txt
+          printf '%s\n' "$PROFILE" > morph-target-evidence/profile.txt
+          wc -c "$out/firmware.elf" "$out/firmware.bin" "$out/firmware.map" > morph-target-evidence/sizes.txt
+          (cd "$out" && sha256sum firmware.elf firmware.bin firmware.map) > morph-target-evidence/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: morph-target-${{ matrix.profile }}-evidence
+          path: morph-target-evidence/
+          if-no-files-found: warn
+          retention-days: 7
+  windows:
+    if: github.event.pull_request.head.ref == 'hybrid/spectral-morph-087-qualification'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Build exact core and benchmark
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 7f439954ad3e968687bbdef2297f2cacb069bc33
+          test "$(git hash-object --no-filters cluster/spectral/morph/morph.hpp)" = aa2146a8fa957133027a9a2de926059153493b94
+          test "$(git hash-object --no-filters cluster/spectral/morph/demo.cpp)" = b848fc1f74ce90fa4334c2c42b8b3d248dfbf0f6
+          test "$(git hash-object --no-filters cluster/spectral/morph/replay.py)" = 60a47e1a226f386cb22a08320a87ede111fb122e
+          test "$(git hash-object --no-filters cluster/spectral/morph/target/src/main.cpp)" = 7a56ecc0477594cbe3f21b138688a95b4a56c0ab
+          mkdir -p morph-native morph-package morph-evidence
+          cat > morph-native/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.20)
+          project(morph LANGUAGES CXX)
+          set(CMAKE_CXX_STANDARD 17)
+          set(CMAKE_CXX_STANDARD_REQUIRED ON)
+          set(CMAKE_CXX_EXTENSIONS OFF)
+          add_executable(morph_demo ../cluster/spectral/morph/demo.cpp)
+          add_executable(morph_bench ../cluster/spectral/morph/target/src/main.cpp)
+          foreach(t morph_demo morph_bench)
+            if(MSVC)
+              target_compile_options(${t} PRIVATE /UNDEBUG /W4)
+              set_property(TARGET ${t} PROPERTY MSVC_RUNTIME_LIBRARY MultiThreaded)
+            else()
+              target_compile_options(${t} PRIVATE -UNDEBUG -Wall -Wextra -Werror -pedantic)
+            endif()
+          endforeach()
+          EOF
+          cmake -S morph-native -B morph-build -DCMAKE_BUILD_TYPE=Release 2>&1 | tee morph-evidence/configure.log
+          cmake --build morph-build --config Release 2>&1 | tee morph-evidence/build.log
+          cp morph-build/Release/morph_{demo,bench}.exe morph-package/
+          cp cluster/spectral/morph/replay.py morph-package/
+          git rev-parse HEAD > morph-package/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > morph-package/source-tree.txt
+          printf '%s\n' 'Run morph_bench.exe for native timings; python replay.py morph_demo.exe output for actual loopback and WAV. No hardware operation.' > morph-package/README.txt
+          python -m zipfile -c morph-evidence/morph-windows.zip morph-package/*
+          python -m zipfile -e morph-evidence/morph-windows.zip 'clean extracted morph'
+      - name: Execute extracted Windows benchmark and actual UDP replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd 'clean extracted morph'
+          ./morph_bench.exe | tee ../morph-evidence/benchmark.log
+          grep 'PASS frames=120 digest=2097555 ' ../morph-evidence/benchmark.log
+          ./morph_demo.exe ../morph-evidence/frames.bin | tee ../morph-evidence/demo.log
+          python replay.py morph_demo.exe ../morph-evidence/replay
+          cd ..
+          echo 'e93f686cd776e25e6cafbe874743317b0c46732a92c662cda731d32629aed36e  morph-evidence/frames.bin' | sha256sum -c -
+          cmp morph-evidence/frames.bin morph-evidence/replay/frames.bin
+          sha256sum morph-evidence/morph-windows.zip > morph-evidence/package.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: morph-windows-evidence
+          path: morph-evidence/
+          if-no-files-found: warn
+          retention-days: 7
