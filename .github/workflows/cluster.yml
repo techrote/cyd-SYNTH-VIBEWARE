@@ -8,7 +8,8 @@ on:
 permissions:
   contents: read
 env:
-  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' }}
+  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' }}
+  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' }}
 jobs:
   native:
     strategy:
@@ -28,7 +29,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$INTEGRATION_OVERLAY" = true ]; then
+          if [ "$RECONNECT_OVERLAY" = true ]; then
+            test "$(git rev-parse HEAD^)" = d127b269c449dc4550c25df7370caf43fbc444c6
+            test "$(git rev-parse HEAD^^)" = 1ba604aa48e87327b0bee47f94cd2fdfeb26bcde
+            test "$(git rev-parse HEAD:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD:cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
+            test "$(git rev-parse HEAD:cluster/CMakeLists.txt)" = ad29115c47e0e6dc35cf8221a69335dd7984cc56
+            test "$(git rev-parse HEAD:cluster/firmware/src/multi_main.cpp)" = 4cf291232ea8bd04db0cefd029c78ffd101835eb
+            test "$(git rev-parse HEAD^:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD^^:cluster/link.hpp)" = b6405ea1384219cba50918421c40581731e8a2f2
+            test "$(git diff --name-only HEAD^^ HEAD^)" = "$(printf '%s\n' cluster/link.hpp cluster/link_rejoin_test.cpp)"
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/CMakeLists.txt)"
+          elif [ "$INTEGRATION_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD:cluster)" = "$(git rev-parse 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6:cluster)"
             git merge-base --is-ancestor 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6 HEAD
           else
@@ -48,7 +60,7 @@ jobs:
       - shell: bash
         run: |
           set -euo pipefail
-          ctest --test-dir build/cluster -C Release --show-only=json-v1 | python -c 'import json,sys; t=json.load(sys.stdin)["tests"]; names={x["name"] for x in t}; sys.exit(0 if len(t)==26 and len(names)==26 and {"cluster_reaction_producer","cluster_desktop_waveout"} <= names else "Unexpected exact-head CTest registration")'
+          ctest --test-dir build/cluster -C Release --show-only=json-v1 | python -c 'import json,sys,os; t=json.load(sys.stdin)["tests"]; names={x["name"] for x in t}; rejoin=os.environ["RECONNECT_OVERLAY"]=="true"; expected=27 if rejoin else 26; required={"cluster_reaction_producer","cluster_desktop_waveout"} | ({"cluster_link_rejoin"} if rejoin else set()); sys.exit(0 if len(t)==expected and len(names)==expected and required <= names else "Unexpected exact-head CTest registration")'
           ctest --test-dir build/cluster -C Release --output-on-failure -V --no-tests=error
       - run: python cluster/checkpoint_capture_test.py
       - if: runner.os == 'Linux'
@@ -189,7 +201,7 @@ jobs:
           Expand-Archive -LiteralPath "$extracted/native-source.zip" -DestinationPath $sourceRoot
           Expand-Archive -LiteralPath "$extracted/p14-source.zip" -DestinationPath "$sourceRoot/p14"
           $treeEntries = @(git ls-tree -r HEAD -- cluster)
-          $expectedTreeCount = if ($env:INTEGRATION_OVERLAY -eq 'true') { 99 } else { 77 }
+          $expectedTreeCount = if ($env:RECONNECT_OVERLAY -eq 'true') { 100 } elseif ($env:INTEGRATION_OVERLAY -eq 'true') { 99 } else { 77 }
           if ($LASTEXITCODE -ne 0 -or $treeEntries.Count -ne $expectedTreeCount) { throw 'Unexpected cluster source inventory' }
           $sourceFiles = @(Get-ChildItem -LiteralPath "$sourceRoot/cluster" -File -Recurse -Force)
           if ($sourceFiles.Count -ne $treeEntries.Count) { throw 'Extracted source inventory mismatch' }
@@ -214,15 +226,17 @@ jobs:
           $consumer = @(Get-ChildItem -LiteralPath $extracted -Filter '*.exe' -File | ForEach-Object { $_.Name })
           if ($consumer.Count -ne 23 -or $consumer -contains 'cluster_reaction_producer.exe') { throw 'Unexpected consumer executable inventory' }
           $expectedRebuilt = @($consumer + 'cluster_reaction_producer.exe')
+          if ($env:RECONNECT_OVERLAY -eq 'true') { $expectedRebuilt += 'cluster_link_rejoin.exe' }
           $actualRebuilt = @($rebuilt | ForEach-Object { $_.Name })
           $inventoryDelta = @(Compare-Object -ReferenceObject $expectedRebuilt -DifferenceObject $actualRebuilt -CaseSensitive)
-          if ($actualRebuilt.Count -ne 24 -or $inventoryDelta.Count -ne 0) {
+          if ($actualRebuilt.Count -ne $expectedRebuilt.Count -or $inventoryDelta.Count -ne 0) {
             throw "Extracted source executable inventory mismatch: $($inventoryDelta | Out-String)"
           }
-          Write-Host 'PASS exact rebuilt executable inventory: 23 consumer + 1 P14 producer test'
-          ctest --test-dir "$buildRoot" -C Release -R '^(cluster_reaction_producer|cluster_desktop_waveout)$' --output-on-failure --no-tests=error
+          Write-Host "PASS exact rebuilt executable inventory: $($actualRebuilt.Count), including 23 consumers"
+          $replayPattern = if ($env:RECONNECT_OVERLAY -eq 'true') { '^(cluster_reaction_producer|cluster_desktop_waveout|cluster_link_rejoin)$' } else { '^(cluster_reaction_producer|cluster_desktop_waveout)$' }
+          ctest --test-dir "$buildRoot" -C Release -R $replayPattern --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { throw 'Rebuilt source contract/audio smoke failed' }
-          @($env:PR_HEAD_SHA,'77 raw cluster blobs; exact P14 header; clean extracted build exact 23 consumer EXEs + 1 P14 producer test; producer/audio CTests PASS') | Set-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt'
+          @($env:PR_HEAD_SHA,"$expectedTreeCount raw cluster blobs; exact P14 header; clean extracted build exact $($actualRebuilt.Count) EXEs (23 consumer); selected CTests PASS: $replayPattern") | Set-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt'
           $audioReceipt = (& './extracted cluster/cluster_desktop_waveout_test.exe' | Out-String)
           if ($LASTEXITCODE -ne 0) { throw 'Extracted R1R4 modeled driver regression failed' }
           Write-Host $audioReceipt
@@ -359,7 +373,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$INTEGRATION_OVERLAY" = true ]; then
+          if [ "$RECONNECT_OVERLAY" = true ]; then
+            test "$(git rev-parse HEAD^)" = d127b269c449dc4550c25df7370caf43fbc444c6
+            test "$(git rev-parse HEAD^^)" = 1ba604aa48e87327b0bee47f94cd2fdfeb26bcde
+            test "$(git rev-parse HEAD:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD:cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
+            test "$(git rev-parse HEAD:cluster/CMakeLists.txt)" = ad29115c47e0e6dc35cf8221a69335dd7984cc56
+            test "$(git rev-parse HEAD:cluster/firmware/src/multi_main.cpp)" = 4cf291232ea8bd04db0cefd029c78ffd101835eb
+            test "$(git rev-parse HEAD^:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD^^:cluster/link.hpp)" = b6405ea1384219cba50918421c40581731e8a2f2
+            test "$(git diff --name-only HEAD^^ HEAD^)" = "$(printf '%s\n' cluster/link.hpp cluster/link_rejoin_test.cpp)"
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/CMakeLists.txt)"
+          elif [ "$INTEGRATION_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD:cluster)" = "$(git rev-parse 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6:cluster)"
             git merge-base --is-ancestor 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6 HEAD
           else
@@ -466,3 +491,10 @@ jobs:
         env:
           UBSAN_OPTIONS: halt_on_error=1
           ASAN_OPTIONS: halt_on_error=1:detect_stack_use_after_return=1
+
+      - if: env.RECONNECT_OVERLAY == 'true'
+        run: g++ -std=c++17 -O1 -g -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie cluster/link_rejoin_test.cpp -o reconnect_sanitized
+      - if: env.RECONNECT_OVERLAY == 'true'
+        run: ./reconnect_sanitized
+      - if: env.RECONNECT_OVERLAY == 'true'
+        run: python cluster/multi_tx_diag_test.py

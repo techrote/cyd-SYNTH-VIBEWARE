@@ -8,7 +8,8 @@ on:
 permissions:
   contents: read
 env:
-  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' }}
+  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' }}
+  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' }}
 jobs:
   target:
     runs-on: ubuntu-latest
@@ -16,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         # #44 only: the sole changed firmware translation unit is multi_main.cpp; other profiles retain predecessor evidence, not new PASS.
-        profile: ${{ fromJSON(github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' && '["cyd-multi","cyd-multi-field","cyd-multi-field-bench"]' || '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker","cyd-ble-field","s3-ble-client","c3-ble-client","cyd-spatial","s3-spatial-worker","c3-spatial-worker","cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]') }}
+        profile: ${{ fromJSON(github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' && '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' && '["cyd-multi","cyd-multi-field","cyd-multi-field-bench"]' || '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker","cyd-ble-field","s3-ble-client","c3-ble-client","cyd-spatial","s3-spatial-worker","c3-spatial-worker","cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -30,7 +31,18 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$INTEGRATION_OVERLAY" = true ]; then
+          if [ "$RECONNECT_OVERLAY" = true ]; then
+            test "$(git rev-parse HEAD^)" = d127b269c449dc4550c25df7370caf43fbc444c6
+            test "$(git rev-parse HEAD^^)" = 1ba604aa48e87327b0bee47f94cd2fdfeb26bcde
+            test "$(git rev-parse HEAD:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD:cluster/link_rejoin_test.cpp)" = 61ce7b2ad0fef7807b460b1d50fd61fa35ff3fc5
+            test "$(git rev-parse HEAD:cluster/CMakeLists.txt)" = ad29115c47e0e6dc35cf8221a69335dd7984cc56
+            test "$(git rev-parse HEAD:cluster/firmware/src/multi_main.cpp)" = 4cf291232ea8bd04db0cefd029c78ffd101835eb
+            test "$(git rev-parse HEAD^:cluster/link.hpp)" = c782c5a24971920ef08f28c2c8971a1f038e62b9
+            test "$(git rev-parse HEAD^^:cluster/link.hpp)" = b6405ea1384219cba50918421c40581731e8a2f2
+            test "$(git diff --name-only HEAD^^ HEAD^)" = "$(printf '%s\n' cluster/link.hpp cluster/link_rejoin_test.cpp)"
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml cluster/CMakeLists.txt)"
+          elif [ "$INTEGRATION_OVERLAY" = true ]; then
             test "$(git rev-parse HEAD:cluster)" = "$(git rev-parse 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6:cluster)"
             git merge-base --is-ancestor 1d6b4d2a1cb0852b49e6ac25200d1ad8e00ee9c6 HEAD
             test "$(git diff --name-only 8666e662ab52c7d0f01545c3ca2b9baaeab5e313 HEAD -- cluster/firmware)" = cluster/firmware/src/multi_main.cpp
