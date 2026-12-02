@@ -52,9 +52,9 @@ def compose(stage, out, target=False):
     if target:
         pins.update(TARGET)
     files = {name: require(stage/name, pin) for name, pin in pins.items()}
-    files[MAIN+'cooperative.hpp'] = require(HERE/'cooperative.hpp','e44b87ed2c76e72577d155a08612545a09618505')
-    for name in ('running_window.hpp','staged_window.inc'):
-        files[MAIN+name] = (HERE/name).read_bytes()
+    files[MAIN+'cooperative.hpp'] = require(HERE/'cooperative.hpp','db96fcf16c4eec5c6384fe6f2a8766be6d71c69f')
+    files[MAIN+'running_window.hpp'] = require(HERE/'running_window.hpp','90420345535458684025c959ac9817e331bdd537')
+    files[MAIN+'staged_window.inc'] = (HERE/'staged_window.inc').read_bytes()
     files[MAIN+'main.cpp'] += b'\n#include "staged_window.inc"\n'
     if target:
         files[MAIN+'CMakeLists.txt'] += b'\ntarget_link_options(${COMPONENT_LIB} INTERFACE "-Wl,-u,cyd_dma_cooperative_step")\n'
@@ -79,6 +79,8 @@ def host(stage, mocks, compiler):
         subprocess.run(flags+[str(HERE/'window_test.cpp'),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True,timeout=30)
         subprocess.run(flags+[str(HERE/'deadline_test.cpp'),'-o',str(exe)],check=True)
+        subprocess.run([str(exe)],check=True,timeout=30)
+        subprocess.run(flags+[str(HERE/'refill_touch_test.cpp'),'-o',str(exe)],check=True)
         subprocess.run([str(exe)],check=True,timeout=30)
         subprocess.run(flags+['-DESP_PLATFORM','-I',str(main),'-I',str(main/'consumer'),'-I',str(mocks),str(HERE/'staged_window_test.cpp'),'-o',str(exe)],check=True)
         for mode in ('music','flush','pressure','late','lease','denied','transfer','panic','panic-denied'):

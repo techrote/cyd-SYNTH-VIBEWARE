@@ -34,7 +34,10 @@ public:
         if(armed_since!=armed_since_||now<last_touch_||!deadline_valid())return fail(a);
         if(expired(now))return cancel(a);
         Proxy<A> proxy{*this,a};
-        auto r=coop_.step(proxy,!has_touch_||now-last_touch_>=period_,[&](unsigned cost){
+        auto r=coop_.step_with_touch_due(proxy,[&]{
+            const auto t=clock(a);
+            return !bad_clock_&&!expired(t)&&(!has_touch_||t-last_touch_>=period_);
+        },[&](unsigned cost){
             // Reserve time for the next acquisition as well as the visual operation.
             // Strict inequality matches the absolute acquisition expiry rule.
             const auto t=clock(a);

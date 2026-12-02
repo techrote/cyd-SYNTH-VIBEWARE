@@ -30,10 +30,14 @@ public:
     }
     // Optional independent visual admission; audio refill/touch unchanged.
     template<class A,class VisualAdmission> Result step(A& a,bool touch_due,VisualAdmission visual) {
+        return step_with_touch_due(a,[touch_due]{return touch_due;},visual);
+    }
+    // Sample acquisition readiness AFTER the producer refill, not before it.
+    template<class A,class TouchDue,class VisualAdmission> Result step_with_touch_due(A& a,TouchDue touch_due,VisualAdmission visual) {
         if(!valid()) return Result::invalid;
         if(latched_!=Result::progress) return latched_;
         auto r=refill(a); if(r!=Result::progress) return r;
-        if(touch_due) {
+        if(touch_due()) {
             if(!admit(a,b_.touch)) return deferred();
             r=invoke(a,stats_.touch,b_.touch,[&]{return a.touch();});
             if(r!=Result::progress) return r;
