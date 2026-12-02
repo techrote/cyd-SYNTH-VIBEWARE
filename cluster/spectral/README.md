@@ -1,0 +1,19 @@
+# HYBRID085 — spectral control-rate vertical slice (Draft/HOLD)
+Original experimental code, separate from admitted reaction/checkpoint firmware. No existing profile, protocol, shared scheduling, or instrument changed. Base #49 c9c50cb07b3d62304b30e1e68efccd4f9b79c43c. QA082 checkpoint-loss donor remains separately admitted to Integration.
+
+## Run
+From cluster/spectral:
+```sh
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -pedantic spectral.cpp -o spectral
+./spectral --selftest
+python replay.py ./spectral out
+```
+On Windows, a C++17 compiler and Python 3 are needed; for MSVC use cl /std:c++17 /EHsc /O2 /W4 spectral.cpp /Fe:spectral.exe, then python replay.py spectral.exe out. Windows execution NOT RUN. The two native processes exchange binary frames through actual IPv4 UDP loopback, with each process executing the identical native C++ kernel through a persistent pipe. This is offline author-side replay, not an interactive or real-time audio engine. Audition out/spectral.wav: three seconds, mono 24 kHz, 16 smoothly modulated local oscillators responding to three scripted spectral gestures.
+
+## Workload and protocol
+64 signed int16 samples at a modeled 8 kHz (8 ms aperture), rectangular-window 16-bin integer DFT at 125 Hz increments through 2 kHz. Original Q14 sine table and integer square root, 64-bit accumulators, normalized capped magnitudes. Request 144 bytes, result 48 bytes; 16-byte SP v1 header (magic, version, kind, epoch, sequence, payload size, reserved zero; little endian). Both packets below 250 bytes. One synchronous request in this offline replay; 15 ms remote acceptance lease, at most 16 received datagrams per frame, exact source port, epoch and sequence checks, same local kernel on timeout. No retry, no network calls in a real audio callback (there is no live callback), no physical hardware access. Fixed experiment epoch and endpoint filtering are not authentication or capability negotiation. Production adapter must integrate the existing provisioning/session contract, nonblocking scheduler, expiry and immutable local gain transfer. Do not deploy this loopback harness on LAN/radio.
+
+## Evidence and decision
+AMD EPYC 9V74 x86_64; GCC 14.2, Clang 17 strict -O2 and Clang ASan/UBSan actual self-test and loopback replay PASS. Each compiler: 120 clean remote/0 fallback, 103 faulty remote/17 local, 81 rejected stale/wrong-epoch/duplicate datagrams; byte-exact every frame against local reference. All three WAV hashes identical on this host, fec0ecaa41f7ec968c23e3fbd3aa55dc363f7a2d8e042fad9b15833c5bfe4d11. 72,000 PCM samples, peak absolute 2999, zero full-scale samples. No subjective audition claim. Native 10,000-frame kernel+input generation benchmark 25.437 ms GCC / 15.096 ms Clang; same digest 671309595. GCC actual loopback median completion 37.8 us clean / 82.0 us fault; local pipe median 17.2 / 28.7 us, fault p95 15.184 ms; this small workload is NOT a demonstrated offload acceleration. Direct request/result application payload 192 bytes; at modeled 40 updates/s 7,680 B/s excluding network headers/retries. Explicit 144/48/128/32-byte frame/sample/band objects and 128-byte LUT are not a target RAM budget. No target compile/link, Windows execution, physical timing or audio. No deployment or merge authority.
+
+Next: independent review of this isolated slice, move kernel into a firmware-usable header and evaluate a materially heavier spectral/polyphonic control workload (e.g. longer windows with compact parameterized source or persistent worker state), attach to existing provisioned transport and nonblocking control scheduler only after Platform coordination. Local fallback stays mandatory; measured small workload should default local unless larger-workload or target evidence changes that decision. Preserve #49 and checkpoint donor; no production admission requested.
