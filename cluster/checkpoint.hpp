@@ -55,14 +55,17 @@ public:
     bool accept(const uint8_t* p,std::size_t size,uint32_t now){
         expire(now);
         if(!p||size!=prefix+payload||!epoch_||p[0]!='R'||p[1]!='C'||p[2]!=1||p[3]!=ReactionField::variant||
-           get(p+4)!=epoch_||p[12]>=parts||p[13]!=parts||p[14]||p[15]||
-           get(p+20)!=hash(p+prefix,payload,hash(p,20)))return false;
+           get(p+4)!=epoch_||p[12]>=parts||p[13]!=parts||p[14]||p[15])return false;
         const auto seq=get(p+8),whole=get(p+16);
         if(!seq||seq==UINT32_MAX||seq<seq_)return false;
-        if(seq>seq_){seq_=seq;whole_=whole;started_=now;mask_=0;active_=true;complete_=false;}
-        if(!active_||whole!=whole_)return false;
         const auto bit=uint16_t(1u<<p[12]);
-        if(mask_&bit)return false;
+        // A same-sequence fragment can be rejected from immutable header/state
+        // facts alone. Never let unverified fields advance the high-water mark,
+        // restart assembly or copy payload. All potentially admissible data
+        // still pass the original full packet and whole-state integrity checks.
+        if(seq==seq_&&(!active_||whole!=whole_||(mask_&bit)))return false;
+        if(get(p+20)!=hash(p+prefix,payload,hash(p,20)))return false;
+        if(seq>seq_){seq_=seq;whole_=whole;started_=now;mask_=0;active_=true;complete_=false;}
         std::copy_n(p+prefix,payload,data_.data()+std::size_t(p[12])*payload);
         mask_=uint16_t(mask_|bit);
         if(mask_==all){active_=false;complete_=hash(data_.data(),data_.size())==whole_;return complete_;}
