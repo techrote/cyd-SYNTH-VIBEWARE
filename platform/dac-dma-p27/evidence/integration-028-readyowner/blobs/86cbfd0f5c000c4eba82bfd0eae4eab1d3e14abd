@@ -1,0 +1,31 @@
+// Inert link witness only. No construction, driver startup, board binding,
+// gate permission or automatic scheduling. Callers own typed object lifetime.
+namespace cyd_dma::experimental {
+static_assert(Cooperative::rows == 4 || Cooperative::rows == 8);
+static_assert(sizeof(ReadyOwner::Strip)==grimoire::width*Cooperative::rows*sizeof(std::uint16_t));
+}
+extern "C" unsigned cyd_dma_ready_step(cyd_dma::experimental::ReadyOwner* owner,bool* renew){
+    using Owner=cyd_dma::experimental::ReadyOwner;
+    if(renew)*renew=false;
+    if(!owner||!renew)return unsigned(Owner::Result::fault);
+    const auto result=owner->step();*renew=result.renew;return unsigned(result.result);
+}
+extern "C" unsigned cyd_dma_ready_mute(cyd_dma::experimental::ReadyOwner* owner){
+    using Owner=cyd_dma::experimental::ReadyOwner;
+    return unsigned(owner?owner->mute().result:Owner::Result::fault);
+}
+extern "C" bool cyd_dma_ready_arm(cyd_dma::experimental::ReadyOwner* owner,cyd_dma::IsolationCheck permit){
+    return owner&&owner->arm(permit);
+}
+extern "C" bool cyd_dma_ready_metrics(const cyd_dma::experimental::ReadyOwner* owner,
+    cyd_dma::experimental::MetricsSnapshot* out,std::size_t bytes){
+    if(!owner||!out||bytes!=sizeof(*out))return false;
+    owner->read_running_metrics(*out);return true;
+}
+// ELF-only resource receipt. No runtime allocation or peripheral reads.
+extern "C" const std::uint32_t cyd_dma_ready_profile[] = {
+    1, cyd_dma::experimental::Cooperative::rows, grimoire::width, grimoire::height,
+    sizeof(cyd_dma::experimental::ReadyOwner::Strip), sizeof(cyd_dma::experimental::ReadyOwner),
+    alignof(cyd_dma::experimental::ReadyOwner), sizeof(grimoire::PanelRaster),
+    sizeof(cyd_dma::experimental::MetricsSnapshot), sizeof(void*)
+};
