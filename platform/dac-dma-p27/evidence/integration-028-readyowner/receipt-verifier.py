@@ -15,6 +15,10 @@ RETAINED = ('worker_start worker_stop shutdown_request shutdown_poll stage_block
             'ready_step ready_mute ready_arm ready_metrics ready_profile').split()
 RETAINED = tuple('cyd_dma_' + s for s in RETAINED)
 PROFILE = RETAINED[-1]
+ABI = 'cyd_dma_cooperative_abi_sizes'
+OBJECT_SIZES = {PROFILE: 40, ABI: 36}
+# Exact metrics_snapshot.inc 61284c0b694dedf9e092c5a41890ebca92811c35.
+ABI_FIELDS = 'version metric stats running_window staged_window staged_alignment metrics_snapshot metrics_alignment pointer_bytes'.split()
 FIELDS = 'version rows width height scratch owner owner_alignment raster metrics pointer_bytes'.split()
 
 
@@ -75,8 +79,8 @@ def inspect(path, rows, native_fixture=False):
         for poff, va, filesz, _memsz, flags in overlapping:
             require(va <= value and value + size <= va + filesz and poff + value - va == off,
                     'inconsistent or non-file-backed PT_LOAD mapping: ' + name)
-            if name == PROFILE:
-                require(flags & 4 and not flags & 2, 'profile PT_LOAD must be read-only: ' + name)
+            if name in OBJECT_SIZES:
+                require(flags & 4 and not flags & 2, ('profile' if name == PROFILE else 'ABI') + ' PT_LOAD must be read-only: ' + name)
             else:
                 require(flags & 1, 'function PT_LOAD must be executable: ' + name)
 
@@ -108,7 +112,10 @@ def inspect(path, rows, native_fixture=False):
         require(0 < index < shnum and size > 0 and info >> 4 in (1, 2), 'invalid retained symbol: ' + name)
         sec = sections[index]
         require(sec[2] & 2 and sec[3] <= value and value + size <= sec[3] + sec[5], 'unmapped symbol: ' + name)
-        if name != PROFILE:
+        if name in OBJECT_SIZES:
+            require(info & 15 == 1 and size == OBJECT_SIZES[name] and not sec[2] & 1 and sec[1] == 1 and value % 4 == 0,
+                    ('profile' if name == PROFILE else 'ABI') + ' must be a read-only object of exact size: ' + name)
+        else:
             require(info & 15 == 2 and sec[2] & 4, 'not an executable function: ' + name)
         mapped(name, sec, value, size)
     value, size, info, index = found[PROFILE][0]
@@ -123,8 +130,23 @@ def inspect(path, rows, native_fixture=False):
     require(align > 0 and align & (align - 1) == 0 and p['owner'] >= p['scratch'] and p['owner'] % align == 0,
             'invalid owner size/alignment')
     require(p['raster'] > 0 and p['metrics'] > 0, 'empty raster/metrics size')
+    value, size, info, index = found[ABI][0]
+    sec = sections[index]
+    abi = dict(zip(ABI_FIELDS, struct.unpack_from('<9I', payload(sec), value - sec[3])))
+    require(abi['version'] == 1, 'wrong cooperative ABI version')
+    require(abi['pointer_bytes'] == p['pointer_bytes'], 'wrong cooperative ABI pointer width')
+    for k in ABI_FIELDS[1:-1]:
+        require(0 < abi[k] <= 1048576, 'cooperative ABI value out of range: ' + k)
+    for size_key, align_key in (('staged_window', 'staged_alignment'), ('metrics_snapshot', 'metrics_alignment')):
+        alignment = abi[align_key]
+        require(alignment & (alignment - 1) == 0 and abi[size_key] % alignment == 0,
+                'invalid cooperative ABI alignment: ' + align_key)
+    require(abi['stats'] >= abi['metric'] and abi['running_window'] >= abi['stats'] and
+            abi['staged_window'] >= abi['running_window'] + p['scratch'] and
+            p['owner'] >= abi['staged_window'] and abi['metrics_snapshot'] >= 2 * abi['stats'] and
+            abi['metrics_snapshot'] == p['metrics'], 'inconsistent cooperative ABI sizes')
     return {'elf_sha256': hashlib.sha256(raw).hexdigest(), 'elf_class': 32 if cls == 1 else 64,
-            'machine': machine, 'profile': p, 'retained_symbols': sorted(RETAINED),
+            'machine': machine, 'profile': p, 'cooperative_abi': abi, 'retained_symbols': sorted(RETAINED),
             'app_main_symbol_present': True, 'load_mapping_verified': True}
 
 
@@ -135,6 +157,11 @@ def compare(four, eight, native_fixture=False):
     x, y = a['profile'], b['profile']
     for k in ('version', 'width', 'height', 'raster', 'metrics', 'pointer_bytes', 'owner_alignment'):
         require(x[k] == y[k], 'profile mismatch: ' + k)
+    ax, bx = a['cooperative_abi'], b['cooperative_abi']
+    for k in ABI_FIELDS:
+        if k != 'staged_window':
+            require(ax[k] == bx[k], 'cooperative ABI mismatch: ' + k)
+    require(ax['staged_window'] < bx['staged_window'], 'four-row staged window does not reduce size')
     require(x['owner'] < y['owner'], 'four-row owner does not reduce size')
     return {'scope': 'NATIVE_FIXTURE_ONLY' if native_fixture else 'XTENSA_LINK_RECEIPT_ONLY',
             'four': a, 'eight': b, 'owner_bytes_saved': y['owner'] - x['owner'],

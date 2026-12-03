@@ -1,4 +1,4 @@
-# QA122-admitted exact ReadyOwner stage, inert compile/link only.
+# QA122-admitted exact ReadyOwner stage; QA123 verifier-only correction, inert compile/link only.
 # Ordinary real-clock failure and unresolved cache edges remain HOLD.
 name: PLATFORM P27 ReadyOwner dual-profile compile-only qualification
 on:
@@ -55,12 +55,14 @@ jobs:
           test "$(git hash-object "$p/qualify_target.sh")" = 511d7b4276cd1f24eba524b8359bff07c939688f
           test "$(git hash-object "$p/run_stage.py")" = 24a8e7db0e614225e3ce90567c267c96d9a645e1
           test "$(git -C "$root/transport" rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git -C "$root/transport" rev-parse HEAD^)" = 2ff74483b76fafec5fdb51d2af874829a6ce6181
-          test "$(git -C "$root/transport" rev-parse 'HEAD^1^{tree}')" = 28a8a1c5089f6c0eaa689d2b6ab7a35eb4abffd6
-          test "$(git -C "$root/transport" diff --name-only HEAD^ HEAD)" = .github/workflows/platform-p27-readyowner-029.yml
+          test "$(git -C "$root/transport" rev-parse HEAD^)" = 42ee0c5551c20c8a5b3a69cddaa12b32650ef76f
+          test "$(git -C "$root/transport" rev-parse 'HEAD^1^{tree}')" = 1be2b70f50410e338c09138387071d2e51ff9889
+          expected_changes=$(printf '%s\n' '.github/workflows/platform-p27-readyowner-029.yml' 'platform/dac-dma-p27/evidence/integration-028-readyowner/receipt-verifier.py' 'platform/dac-dma-p27/evidence/integration-028-readyowner/test_abi_receipt.py')
+          test "$(git -C "$root/transport" diff --name-only HEAD^ HEAD)" = "$expected_changes"
           stage="$root/transport/platform/dac-dma-p27/evidence/integration-028-readyowner"
           test "$(git hash-object "$stage/stage.py")" = 871f27e9bbb6de7c66a2bff73a9641830f2ab06f
-          test "$(git hash-object "$stage/receipt-verifier.py")" = 4e1f052b86bacd4c50d8bee1d9b42599303fd2ec
+          test "$(git hash-object "$stage/receipt-verifier.py")" = 8bc00b46214274c26194bf95d4fbd1639873eafc
+          test "$(git hash-object "$stage/test_abi_receipt.py")" = 07338a14595281464a9e0376f82687ad5a65be9d
           # The reviewed shell permits missing Clang with a NOT RUN marker;
           # this campaign requires the full native-body gate before linking.
           command -v g++
@@ -91,13 +93,16 @@ jobs:
           r="$work/receipts"
           test -s "$r/full-body-native.log"
           test ! -e "$r/native-pending.txt"
+          git -C "$root/transport" show "HEAD^:platform/dac-dma-p27/evidence/integration-028-readyowner/receipt-verifier.py" > "$smoke/prior.py"
+          test "$(git hash-object "$smoke/prior.py")" = 4e1f052b86bacd4c50d8bee1d9b42599303fd2ec
+          python3 "$stage/test_abi_receipt.py" "$stage/receipt-verifier.py" "$smoke/prior.py" | tee "$r/abi-verifier-native.log"
           # Preserve QA122 independent original archive/stage admission; don't repeat restoration.
           python3 "$stage/stage.py" "$stage" "$work/readyowner" | tee "$r/readyowner-prepare.log"
           cp "$work/readyowner/transport-receipt.json" "$r/"
           cp "$work/readyowner/rows4/manifest.json" "$r/manifest-4.json"
           cp "$work/readyowner/rows8/manifest.json" "$r/manifest-8.json"
           printf '%s\n' 'Independent exact archive/stage admission QA122: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7390686699' > "$r/independent-host.txt"
-          printf '%s\n' 'Independent supplementary verifier QA120: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7387289685' >> "$r/independent-host.txt"
+          printf '%s\n' 'Prior mapping-only verifier QA120: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7387289685; QA123 exact-TU defect: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7392088028; correction independent disposition pending' >> "$r/independent-host.txt"
           git -C "$root/transport" rev-parse HEAD 'HEAD^{tree}' > "$r/transport-head.txt"
           p="$root/candidate/platform/dac-dma-p27"
           # Remaining steps mirror the pinned prior compile-only runner, with
@@ -167,9 +172,11 @@ jobs:
           done
           r="$receipts"
           python3 "$stage/receipt-verifier.py" "$work/build-4/cyd_dma_p27.elf" "$work/build-8/cyd_dma_p27.elf" | tee "$r/readyowner-profile.json"
+          test -s "$r/readyowner-profile.json"
           # No binaries may be included in the receipt tree.
           test -z "$(find "$r" -type f \( -iname '*.elf' -o -iname '*.bin' -o -iname '*.hex' \) -print)"
           (cd "$r" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          test -s "$r/SHA256SUMS"
           # Publish ONLY receipts/, never work/stage, work/build, ELF or firmware.
           LINK_WINDOW
           bash -n "$work/link-window.sh"
@@ -177,6 +184,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: p27-readyowner-029-dual-profile-receipts-no-firmware
+          name: p27-readyowner-030-dual-profile-receipts-no-firmware
           path: p27-cumulative-work/receipts/
           if-no-files-found: warn
