@@ -10,9 +10,10 @@ inline Hello hello(unsigned kind,uint32_t epoch,uint32_t challenge) {
 inline bool is_hello(const uint8_t* p,std::size_t n,unsigned kind,uint32_t epoch) {
     return p&&n==H&&header(p,kind,0)&&u32(p+4)==epoch;
 }
-struct Master {
-    explicit Master(uint32_t e): endpoint(e) {}
-    transport::Controller endpoint;
+// Lease-only handshake: no job, reply buffer or scheduler ownership.
+struct MasterLease {
+    explicit MasterLease(uint32_t e): epoch(e) {}
+    const uint32_t epoch;
     uint32_t challenge=0, sent=0, confirmed=0;
     bool enabled=false, pending=false, admitted=false;
     bool ready(uint32_t now) const {return enabled&&admitted&&uint32_t(now-confirmed)<freshness;}
@@ -23,22 +24,36 @@ struct Master {
     void enable(bool on) {
         if(enabled==on)return;
         enabled=on; pending=false; admitted=false;
+    }
+    template<class Send> void poll(uint32_t now,bool idle,Send&& send) {
+        expire(now);
+        if(!enabled||!idle||challenge==UINT32_MAX)return;
+        if(challenge&&uint32_t(now-sent)<period)return;
+        ++challenge; sent=now;
+        pending=send(hello(3,epoch,challenge));
+    }
+    bool receive(const uint8_t* p,std::size_t n,uint32_t now) {
+        expire(now);
+        if(!enabled||!is_hello(p,n,4,epoch))return false;
+        if(!pending||u32(p+8)!=challenge||uint32_t(now-sent)>=period)return false;
+        pending=false; admitted=true; confirmed=now;return true;
+    }
+};
+struct Master : MasterLease {
+    explicit Master(uint32_t e): MasterLease(e), endpoint(e) {}
+    transport::Controller endpoint;
+    void enable(bool on) {
+        if(enabled==on)return;
+        MasterLease::enable(on);
         if(!on) endpoint.lost();
     }
     template<class Send> void poll(uint32_t now,Send&& send) {
-        expire(now);
-        if(!enabled||endpoint.scheduler.state!=State::idle||challenge==UINT32_MAX)return;
-        if(challenge&&uint32_t(now-sent)<period)return;
-        ++challenge; sent=now;
-        pending=send(hello(3,endpoint.scheduler.epoch,challenge));
+        MasterLease::poll(now,endpoint.scheduler.state==State::idle,send);
     }
     bool receive(const uint8_t* p,std::size_t n,uint32_t now) {
         expire(now);
         if(!enabled)return false;
-        if(is_hello(p,n,4,endpoint.scheduler.epoch)) {
-            if(!pending||u32(p+8)!=challenge||uint32_t(now-sent)>=period)return false;
-            pending=false; admitted=true; confirmed=now;return true;
-        }
+        if(is_hello(p,n,4,epoch))return MasterLease::receive(p,n,now);
         return endpoint.receive(p,n,now);
     }
     template<class Send> bool begin(const Request& q,uint32_t now,Send&& send) {
