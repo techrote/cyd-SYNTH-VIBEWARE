@@ -31,3 +31,18 @@ add_test(NAME cyd_spectral_radio_cumulative COMMAND cyd_spectral_radio_cumulativ
 add_test(NAME cyd_spectral_radio_session COMMAND cyd_spectral_radio_session)
 add_test(NAME cyd_spectral_radio_transport COMMAND cyd_spectral_radio_transport)
 add_test(NAME cyd_spectral_radio_surface COMMAND cyd_spectral_radio_surface)
+
+# QA110 admitted owner binding, inert native qualification only. Explicit opt-in
+# requires the exact adopted source; never silently omit a missing binding.
+option(CYD_RADIO_BINDING "Qualify the adopted native RadioSurface owner binding" OFF)
+if(CYD_RADIO_BINDING)
+  add_executable(cyd_spectral_radio_binding ../../../../../platform/radio/binding_test.cpp)
+  target_compile_features(cyd_spectral_radio_binding PRIVATE cxx_std_17)
+  set_target_properties(cyd_spectral_radio_binding PROPERTIES CXX_EXTENSIONS OFF)
+  if(MSVC)
+    target_compile_options(cyd_spectral_radio_binding PRIVATE /W4 /WX /UNDEBUG)
+  else()
+    target_compile_options(cyd_spectral_radio_binding PRIVATE -Wall -Wextra -Werror -pedantic -UNDEBUG)
+  endif()
+  add_test(NAME cyd_spectral_radio_binding COMMAND cyd_spectral_radio_binding)
+endif()
