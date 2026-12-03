@@ -1,0 +1,159 @@
+# PRE-ADMISSION TEMPLATE ONLY. DO NOT install under .github/workflows until
+# independent QA admits the exact cumulative source and supplies the receipt URL
+# and verified tree SHA. Replace all three __QA089_*__ placeholders together.
+# The ordinary host timing FAIL remains outstanding. Compile-only, no activation.
+name: PLATFORM P27 QA089 cumulative cooperative compile-only qualification
+on:
+  pull_request:
+    branches: [platform/p27-deadline-metrics-001]
+    paths:
+      - '.github/workflows/platform-p27-cooperative-qa089.yml'
+permissions:
+  contents: read
+jobs:
+  sdk-link:
+    if: github.head_ref == 'platform/p27-cooperative-link-qa089' && 'admitted' == 'admitted' && github.event.pull_request.base.sha == 'c2640e0c290a3411c6be1460f0cdfcbb6c6c2009'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    container: espressif/idf:v5.4.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c2640e0c290a3411c6be1460f0cdfcbb6c6c2009
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 68e0d8606dd20099e1e4d3fef950182ae60f1b9d
+          path: consumer
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a6126b1b387f8093444b0a86b42d02e61d9e3fd
+          path: qa054
+          persist-credentials: false
+      - name: Prepare pinned stage, retain admitted cumulative cooperative adapter, inert link
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE"
+          p="$root/candidate/platform/dac-dma-p27/evidence/cumulative-link"
+          sup="$root/qa054/platform/dac-dma-p27/evidence/shutdown-supervisor-witness/shutdown_supervisor.hpp"
+          for dir in "$IDF_PATH" "$root/candidate" "$root/consumer" "$root/qa054"; do
+            git config --global --add safe.directory "$dir"
+          done
+          test "$(git -C "$root/candidate" rev-parse HEAD)" = c2640e0c290a3411c6be1460f0cdfcbb6c6c2009
+          test "$(git -C "$root/candidate" rev-parse 'HEAD^{tree}')" = de3ae288cc2054bd888e3b907cbf58825cc6d6e0
+          test "$(git -C "$root/consumer" rev-parse HEAD)" = 68e0d8606dd20099e1e4d3fef950182ae60f1b9d
+          test "$(git -C "$root/qa054" rev-parse HEAD)" = 2a6126b1b387f8093444b0a86b42d02e61d9e3fd
+          test "$(git -C "$IDF_PATH" rev-parse HEAD)" = f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0
+          test "$(git hash-object "$sup")" = b986dc3195d52e3b952187a0685b9eaf08a3ce53
+          test "$(git hash-object "$p/qualify_target.sh")" = 511d7b4276cd1f24eba524b8359bff07c939688f
+          test "$(git hash-object "$p/run_stage.py")" = 24a8e7db0e614225e3ce90567c267c96d9a645e1
+          # The reviewed shell permits missing Clang with a NOT RUN marker;
+          # this campaign requires the full native-body gate before linking.
+          command -v g++
+          # Ubuntu 24.04 clang alone omits the sanitizer archives when
+          # installed without recommends (run 46801150993).
+          if ! command -v clang++ >/dev/null || ! dpkg-query -W -f='${Status}' libclang-rt-18-dev 2>/dev/null | grep -qx 'install ok installed'; then
+            # Disposable CI container only; use its configured distribution repositories.
+            apt-get update
+            apt-get install -y --no-install-recommends clang libclang-rt-18-dev
+          fi
+          command -v clang++
+          g++ --version
+          clang++ --version
+          # Exercise the actual required sanitizer link/run, not just compiler discovery.
+          smoke=$(mktemp -d)
+          trap 'rm -rf "$smoke"' EXIT
+          printf '%s\n' 'int main() { return 0; }' | clang++ -x c++ - -std=c++17 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -o "$smoke/sanitizer-probe"
+          "$smoke/sanitizer-probe"
+          echo 'Clang ASan/UBSan preflight PASS'
+          window="$root/candidate/platform/dac-dma-p27/evidence/cooperative-runtime"
+          test "$(git hash-object "$window/run_window.py")" = ce2a7aff70fc30a9347c8058af678b78109f2d41
+          test "$(git hash-object "$window/staged_window.inc")" = 4fd2da4bc55eca966e7cf33d32e02107a6de887f
+          work="$root/p27-cumulative-work"
+          sdk="$IDF_PATH"
+          # Unchanged cumulative runner: checks SDK/config/consumer provenance and
+          # mandatory inherited native gates. No SDK mutation during preparation.
+          bash "$p/qualify_target.sh" --prepare-only "$sdk" "$root/consumer" "$sup" "$work"
+          r="$work/receipts"
+          test -s "$r/full-body-native.log"
+          test ! -e "$r/native-pending.txt"
+          # QA089 receipt must explicitly admit this exact cumulative source for compile-only.
+          # Do not repeat the separate actual-window host replay.
+          python3 "$window/run_window.py" target-stage "$work/stage" "$work/window" | tee "$r/window-prepare.log"
+          cp "$work/window/window-manifest.json" "$r/window-manifest.json"
+          printf '%s\n' 'Independent compile-only admission for exact c2640e0c290a3411c6be1460f0cdfcbb6c6c2009: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/2#issuecomment-7367262621' > "$r/independent-host.txt"
+          p="$root/candidate/platform/dac-dma-p27"
+          # Remaining steps mirror the pinned prior compile-only runner, with
+          # project path changed to the composed window and extra retained symbol.
+          cat > "$work/link-window.sh" <<'LINK_WINDOW'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          sdk=$1; work=$2; r=$3; p=$4
+          export IDF_PATH="$sdk"
+          dac=components/esp_driver_dac
+          for item in dac_continuous.c dac_common.c linker.lf; do
+            cp "$work/stage/overlay/$dac/$item" "$sdk/$dac/$item"
+          done
+          test "$(git hash-object "$sdk/$dac/dac_continuous.c")" = c729391d052f8892e3e959cd92d93161ceaba71e
+          test "$(git hash-object "$sdk/$dac/dac_common.c")" = 567de7430375a5324039632e60bba152b479e3ae
+          test "$(git hash-object "$sdk/$dac/linker.lf")" = 6031cc7419d2b4a872fd1893f4f2c0bdae8c3b78
+          git -C "$sdk" diff -- "$dac/dac_continuous.c" "$dac/dac_common.c" "$dac/linker.lf" > "$r/sdk-overlay.diff"
+          # Preserve the frozen SDK assertion macro witness (silent/normal/disabled).
+          witness="$work/assert-witness"; mkdir "$witness"
+          cp "$sdk/components/newlib/platform_include/assert.h" "$witness/assert.h"
+          for silent in 0 1; do
+            printf '#define CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT %s\n' "$silent" > "$witness/sdkconfig.h"
+            gcc -std=c11 -Wall -Wextra -Werror -O2 -I "$witness" "$p/assert_contract.c" -o "$witness/test"
+            "$witness/test"; rc=0; "$witness/test" fail || rc=$?; test "$rc" = 86
+            printf 'mode=%s normal=0 failure=%s PASS\n' "$silent" "$rc" | tee -a "$r/assert-contract.txt"
+          done
+          if gcc -DNDEBUG -I "$witness" "$p/assert_contract.c" -o "$witness/disabled" 2>"$witness/negative.log"; then
+            echo 'FAIL: disabled assertions accepted' >&2; exit 1
+          fi
+          grep -F 'Assertions must not be disabled' "$witness/negative.log" >> "$r/assert-contract.txt"
+          set +u
+          . "$sdk/export.sh"
+          set -u
+          idf.py --version >> "$r/sdk.txt"
+          project="$work/window/project"; build="$work/build"
+          idf.py -C "$project" -B "$build" -D IDF_TARGET=esp32 build 2>&1 | tee "$r/build.log"
+          cp "$build/cyd_dma_p27.map" "$r/"; cp "$project/sdkconfig" "$r/"
+          sha256sum "$build/cyd_dma_p27.elf" > "$r/elf.sha256"
+          xtensa-esp32-elf-nm -S "$build/cyd_dma_p27.elf" > "$r/symbols.txt"
+          for symbol in app_main cyd_dma_cooperative_step cyd_dma_worker_start cyd_dma_worker_stop cyd_dma_shutdown_request cyd_dma_shutdown_poll cyd_dma_stage_block cyd_dma_stage_touch cyd_dma_stage_rows cyd_dma_stage_mute cyd_dma_stage_capture cyd_dma_stage_intent cyd_dma_stage_rearm cyd_dma_stage_lease_poll dac_continuous_new_channels dac_continuous_start_async_writing dac_continuous_write_asynchronously dac_continuous_disable __assert_func; do
+            grep -E "[[:space:]]$symbol$" "$r/symbols.txt"
+          done
+          xtensa-esp32-elf-objdump -d "$build/cyd_dma_p27.elf" > "$r/disassembly.txt"
+          idf.py -C "$project" -B "$build" -D IDF_TARGET=esp32 size | tee "$r/size.txt"
+          for option in DAC_DMA_AUTO_16BIT_ALIGN DAC_ISR_IRAM_SAFE DAC_CTRL_FUNC_IN_IRAM COMPILER_OPTIMIZATION_CHECKS_SILENT COMPILER_OPTIMIZATION_ASSERTIONS_SILENT; do
+            grep -Fx "CONFIG_${option}=y" "$r/sdkconfig"
+          done
+          grep -Fx 'CONFIG_COMPILER_OPTIMIZATION_ASSERTION_LEVEL=1' "$r/sdkconfig"
+          if grep -Fx 'CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y' "$r/sdkconfig"; then exit 1; fi
+          helper_rc=0
+          if test "$(grep -c -E '[[:space:]]s_dac_load_data_into_buf$' "$r/symbols.txt")" = 1 &&
+             grep -E '^400[89][[:xdigit:]]{4}[[:space:]]+[[:xdigit:]]+[[:space:]]+[tT][[:space:]]+s_dac_load_data_into_buf$' "$r/symbols.txt" | tee "$r/refill-helper-placement.txt"; then
+            echo 'PASS: linked refill helper in IRAM (placement only)' | tee -a "$r/refill-helper-placement.txt"
+          else
+            helper_rc=1; echo 'FAIL: missing, ambiguous or non-IRAM refill helper' | tee -a "$r/refill-helper-placement.txt"
+          fi
+          screen_rc=0
+          python3 "$p/audit_iram.py" "$r/disassembly.txt" | tee "$r/iram-audit.txt" || screen_rc=$?
+          # Evidence for independent inspection, not a cache or atomic correctness pass.
+          grep -E '(__atomic_|[[:space:]]s32c1i[[:space:]]|IdfBridge|ShutdownSupervisor)' "$r/disassembly.txt" > "$r/atomic-review.txt" || true
+          printf '%s\n' 'Inspect app_main, neutral stores, callback gate atomics and all unresolved cache edges; no target timing, electrical or execution evidence.' > "$r/review-required.txt"
+          (cd "$r" && find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          test "$helper_rc" = 0 && test "$screen_rc" = 0
+          # Publish ONLY receipts/, never work/stage, work/build, ELF or firmware.
+          LINK_WINDOW
+          bash -n "$work/link-window.sh"
+          bash "$work/link-window.sh" "$sdk" "$work" "$r" "$p"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p27-qa089-cumulative-cooperative-link-receipts-no-firmware
+          path: p27-cumulative-work/receipts/
+          if-no-files-found: warn
