@@ -34,7 +34,12 @@ public:
         }
     }
     void cancel(){panel.release();view.active=false;zone=Zone::mute;}
-    void service(uint32_t now){expire(now);panel.tick(now,[](const Request&){return false;});}
+    void service(uint32_t now){service(now,[](const Request&){return false;});}
+    template<class Send> void service(uint32_t now,Send&& send){expire(now);panel.tick(now,send);}
+    void remote(bool on){panel.remote(on);}
+    bool receive(const Reply& r,uint32_t now){return panel.receive(r,now);}
+    State state()const{return panel.state();}
+    uint32_t remote_spectra()const{return panel.remote_count;}
     void pcm(int16_t* out){panel.render(out,block);for(unsigned i=0;i<block;++i)view.wave[i]=out[i];}
     View snapshot()const{return view;}
     uint32_t spectra()const{return panel.local_count;}
