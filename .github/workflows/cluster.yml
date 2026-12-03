@@ -933,12 +933,7 @@ jobs:
           $entries = @(git ls-tree -r HEAD -- cluster platform/radio desktop/spectral-radio)
           if (@(Get-ChildItem -LiteralPath $src -File -Recurse -Force).Count -ne $entries.Count) { throw 'Final source count mismatch' }
           foreach ($line in $entries) {
-            if ($line -notmatch '^100(?:644|755) blob ([0-9a-f]{40})\t(.+)
-          path: |
-            spectral-radio-windows.zip
-            spectral-radio-windows.sha256
-          if-no-files-found: error
-) { throw "Invalid source entry: $line" }
+            if ($line -notmatch '^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$') { throw "Invalid source entry: $line" }
             $blob = $Matches[1]; $p = $Matches[2]
             if ((git hash-object --no-filters -- (Join-Path $src $p)) -ne $blob) { throw "Final source mismatch: $p" }
           }
