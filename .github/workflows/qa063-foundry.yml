@@ -1,0 +1,144 @@
+name: QA063 independent Renaissance foundry Windows admission
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['.github/workflows/qa063-foundry.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-foundry:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - instrument: morphogen
+            app: MORPHOGEN
+            artifact: 15440336609
+            inner: 4a3a3e6688bacc0031d3e13a8e261cf308b7c10ab620463d5f51a222d9fc7dcc
+          - instrument: glyph
+            app: GLYPH
+            artifact: 15440137233
+            inner: b1a239a0666caf4910d4e43c20b5fba0ab335c778bf931b729d99a69f0f6555e
+    env:
+      INSTRUMENT: ${{ matrix.instrument }}
+      APP: ${{ matrix.app }}
+      EXPECTED: ${{ matrix.inner }}
+      ARTIFACT: ${{ matrix.artifact }}
+      SOURCE_HEAD: 8910642fbe42907469be32d302ebf8e15844fee2
+      SOURCE_TREE: e585e42c71091b0d62353d510df1f5322d8ffac5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8910642fbe42907469be32d302ebf8e15844fee2
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ matrix.artifact }}
+          run-id: 46548676632
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: qa063-input
+          merge-multiple: true
+      - name: Verify frozen archive and full exact-source coverage
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -cne $env:SOURCE_HEAD -or (git rev-parse 'HEAD^{tree}') -cne $env:SOURCE_TREE) { throw 'Wrong source' }
+          function Hash($p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() }
+          New-Item -ItemType Directory qa063-evidence | Out-Null
+          'QA063 verification started' | Set-Content 'qa063-evidence/preflight.txt'
+          $zip = (Resolve-Path "qa063-input/$env:APP-Windows.zip").Path
+          if ((Hash $zip) -cne $env:EXPECTED) { throw 'Wrong inner archive' }
+          $pkg = Join-Path $PWD 'QA063 original package'
+          $rebuilt = Join-Path $PWD 'QA063 rebuilt package'
+          $evidence = Join-Path $PWD 'qa063-evidence'
+          foreach ($p in @($pkg,$rebuilt)) { if (Test-Path $p) { throw 'Non-fresh path' } }
+          New-Item -ItemType Directory "$rebuilt/source" | Out-Null
+          Expand-Archive -LiteralPath $zip -DestinationPath $pkg
+          $receipt = @(Get-Content "$pkg/SOURCE.txt")
+          if ($receipt.Count -ne 2 -or $receipt[0] -cne $env:SOURCE_HEAD -or $receipt[1] -cne $env:SOURCE_TREE) { throw 'Wrong receipt' }
+          $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($line in Get-Content "$pkg/SHA256SUMS.txt") {
+            if ($line -notmatch '^([a-f0-9]{64}) \*\./(.+)$') { throw 'Manifest syntax' }
+            $hash = $Matches[1]; $name = $Matches[2]
+            if ($name -match '(^/|:|\\|(^|/)\.\.?(/|$))' -or -not $seen.Add($name)) { throw 'Manifest path or duplicate' }
+            if ((Hash (Join-Path $pkg $name)) -cne $hash) { throw "Bad payload $name" }
+          }
+          $files = @(Get-ChildItem -LiteralPath $pkg -File -Recurse -Force | ForEach-Object { [IO.Path]::GetRelativePath($pkg,$_.FullName).Replace('\','/') } | Where-Object { $_ -cne 'SHA256SUMS.txt' })
+          if ($seen.Count -ne 35 -or $files.Count -ne 35 -or @($files | Where-Object { -not $seen.Contains($_) }).Count) { throw 'Incomplete manifest' }
+          $entries = @(git ls-tree -r HEAD -- "instruments/$env:INSTRUMENT")
+          if ($entries.Count -ne 11) { throw 'Wrong source count' }
+          $prefix = "instruments/$env:INSTRUMENT/"
+          foreach ($line in $entries) {
+            if ($line -notmatch '^100(?:644|755) blob ([0-9a-f]{40})\t(.+)$') { throw 'Bad tree row' }
+            $hash = $Matches[1]; $path = $Matches[2]
+            if (-not $path.StartsWith($prefix,[StringComparison]::Ordinal)) { throw 'Bad prefix' }
+            $rel = $path.Substring($prefix.Length)
+            $file = Join-Path "$pkg/source" $rel
+            if ((git hash-object --no-filters -- $file) -cne $hash) { throw "Bad blob $rel" }
+            $dest = Join-Path "$rebuilt/source" $rel
+            New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+            Copy-Item -LiteralPath $file -Destination $dest
+            if ((git hash-object --no-filters -- $dest) -cne $hash) { throw "Bad clean copy $rel" }
+          }
+          Copy-Item "$pkg/*.dll" $rebuilt
+          @($env:SOURCE_HEAD,$env:SOURCE_TREE,"artifact $env:ARTIFACT","inner $env:EXPECTED",'35 manifest payloads and 11 exact source blobs PASS') | Set-Content "$evidence/source.txt"
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 diffutils
+      - name: Independently compile extracted source and compare media
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          original="$PWD/QA063 original package"
+          rebuilt="$PWD/QA063 rebuilt package"
+          evidence="$PWD/qa063-evidence"
+          cd "$rebuilt/source"
+          flags=(-std=c++17 -O2 -ffp-contract=off -Wall -Wextra -Werror)
+          g++ "${flags[@]}" replay.cpp -o ../replay.exe -static
+          g++ "${flags[@]}" -pthread session_test.cpp -o ../session-test.exe -static
+          g++ "${flags[@]}" -pthread -I/ucrt64/include/SDL2 desktop.cpp -o "../$APP.exe" -lSDL2 -static-libgcc -static-libstdc++
+          g++ --version > "$evidence/compiler.txt"
+          cd "$rebuilt"
+          ./replay.exe --media media | tee "$evidence/rebuilt-replay.txt"
+          ./session-test.exe | tee "$evidence/rebuilt-session.txt"
+          diff -qr "$original/media" media
+          test "$(find media -type f | wc -l)" -eq 12
+          cp -r media "$evidence/rebuilt-media"
+      - name: Independent clean PATH Windows graphical and audio callback replay
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:SDL_VIDEODRIVER = 'windows'
+          $evidence = Join-Path $PWD 'qa063-evidence'
+          foreach ($folder in @('QA063 original package','QA063 rebuilt package')) {
+            Push-Location $folder
+            try {
+              & .\session-test.exe | Tee-Object -FilePath "$evidence/$folder-session.txt"
+              if ($LASTEXITCODE -ne 0) { throw "Session $folder" }
+              & .\replay.exe --media 'QA063 replay media' | Tee-Object -FilePath "$evidence/$folder-replay.txt"
+              if ($LASTEXITCODE -ne 0) { throw "Replay $folder" }
+              $files = @(Get-ChildItem 'QA063 replay media' -File)
+              if ($files.Count -ne 12) { throw 'Replay file count' }
+              foreach ($file in $files) {
+                if ((Get-FileHash -LiteralPath $file.FullName).Hash -cne (Get-FileHash -LiteralPath (Join-Path 'media' $file.Name)).Hash) { throw "Replay media mismatch $($file.Name)" }
+              }
+              $out = (& ".\$env:APP.exe" --smoke | Out-String)
+              if ($LASTEXITCODE -ne 0) { throw "Graphical exit $folder" }
+              $out | Set-Content "$evidence/$folder-graphical.txt"
+              Write-Host $out
+              if ($out -notmatch 'frames=(\d+) callbacks=(\d+) nonzero=(\d+) post_panic_nonzero=(\d+) active_hash=(\d+) quiet_hash=(\d+)') { throw 'Missing graphical metrics' }
+              if ([uint64]$Matches[1] -lt 8 -or [uint64]$Matches[2] -eq 0 -or [uint64]$Matches[3] -lt 100 -or [uint64]$Matches[4] -ne 0 -or [uint64]$Matches[5] -eq 0 -or [uint64]$Matches[6] -eq 0 -or $Matches[5] -eq $Matches[6]) { throw 'Graphical/audio acceptance failed' }
+            } finally { Pop-Location }
+          }
+          'Independent Windows extracted and rebuilt actual-core session, replay, exact media and SDL graphical/dummy-audio PASS; no physical claim' | Set-Content "$evidence/disposition.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa063-${{ matrix.instrument }}-windows-evidence
+          path: qa063-evidence/
+          if-no-files-found: error

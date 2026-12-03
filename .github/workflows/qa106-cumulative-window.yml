@@ -1,0 +1,95 @@
+name: QA106 independent cumulative cooperative window
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['.github/workflows/qa106-cumulative-window.yml']
+permissions:
+  contents: read
+jobs:
+  independent-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c2640e0c290a3411c6be1460f0cdfcbb6c6c2009
+          path: candidate
+          persist-credentials: false
+      - name: Execute exact cumulative staged TU and independent metric witness
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/qa106-evidence"
+          mkdir "$evidence"
+          cd candidate
+          test "$(git rev-parse HEAD)" = c2640e0c290a3411c6be1460f0cdfcbb6c6c2009
+          test "$(git rev-parse 'HEAD^{tree}')" = de3ae288cc2054bd888e3b907cbf58825cc6d6e0
+          git diff --exit-code
+          sub="$PWD/platform/dac-dma-p27/evidence/cooperative-runtime"
+          test "$(git hash-object --no-filters "$sub/run_window.py")" = ce2a7aff70fc30a9347c8058af678b78109f2d41
+          test "$(git hash-object --no-filters "$sub/staged_window.inc")" = 4fd2da4bc55eca966e7cf33d32e02107a6de887f
+          test "$(git hash-object --no-filters "$sub/staged_window_test.cpp")" = 179c8d11934d9a51453ecb3934054273431dfde6
+          git rev-parse HEAD 'HEAD^{tree}' > "$evidence/source-identity.txt"
+          git ls-tree -r HEAD platform/dac-dma-p27/evidence/cooperative-runtime >> "$evidence/source-identity.txt"
+          stage="$RUNNER_TEMP/qa106 stage"
+          python3 - "$sub" "$stage" "$evidence" <<'PY'
+          import pathlib, sys
+          sub, stage, evidence = map(pathlib.Path, sys.argv[1:])
+          sys.path.insert(0, str(sub))
+          import run_window
+          run_window.compose(sub/'qa-host-stage', stage)
+          for name,pin in run_window.MOCK.items():
+              run_window.require(sub/'qa-host-stage'/'mock'/name,pin)
+          prefix, marker, _ = (sub/'staged_window_test.cpp').read_text().partition('int main(int argc,char** argv){')
+          assert marker
+          (evidence/'metrics-witness.cpp').write_text(prefix + r'''
+          int main(){
+              app_main();assert(!callbacks.on_convert_done);
+              assert(cyd_dma_worker_start(permit));neutral_ring();auto started=arm();
+              IoModel io;Cooperative::Budget b{1000,1000,1500,1500,500};
+              StagedWindow w(io.binding(),b,2000,10000);
+              for(unsigned i=0;i<91;++i){
+                  io.x=120+int(i%40);io.y=90+int(i%20);
+                  assert(step(w,started).result==R::progress);
+              }
+              const auto saved=w.state().stats();
+              assert(saved.touch.calls==io.scans&&saved.touch.timed_calls==io.scans);
+              assert(saved.touch.total_us==200ull*io.scans&&saved.touch.maximum_us==200);
+              assert(saved.transfer.calls==io.transfers&&saved.transfer.timed_calls==io.transfers);
+              assert(saved.transfer.total_us==1076ull*io.transfers&&saved.transfer.maximum_us==1076);
+              assert(saved.frames==3&&nonneutral>0);
+              assert(saved.audio.calls>0&&saved.audio.total_us==0&&saved.audio.timed_calls==saved.audio.calls);
+              assert(saved.raster.calls==io.transfers&&saved.raster.total_us==0);
+              assert(saved.touch.minimum_admission_slack_us>0&&saved.transfer.minimum_admission_slack_us>0);
+              auto old=session.generation();
+              assert(cyd_dma_stage_intent(Input::invalid,0,isolate));neutral_ring();
+              assert(!cyd_dma_stage_rearm(old,permit));started=arm();io.expected_row=0;
+              assert(step(w,started).result==R::progress);
+              assert(w.state().previous_stats().transfer.total_us==saved.transfer.total_us);
+              assert(w.state().stats().transfer.calls==1&&w.state().stats().transfer.total_us==1076);
+              io.valid=false;advance(2000);auto outcome=step(w,started);
+              assert(outcome.result==R::cancelled&&!outcome.renew&&!touch.contact());
+              neutral_ring();assert(!cyd_dma_stage_block());
+              const auto ms=[]()->unsigned{return unsigned(now/1000);};
+              assert(cyd_dma_shutdown_request(ms()));assert(cyd_dma_worker_stop(isolate,ms));
+              assert(cyd_dma_shutdown_poll(ms())==unsigned(cyd_dma::ShutdownSupervisor::State::disabled_retained));
+              auto before=dma;eof();assert(before==dma);
+              std::cout<<"PASS independent integrated modeled-time metrics and generation reset; frames="<<saved.frames<<" transfers="<<saved.transfer.calls<<" touch="<<saved.touch.calls<<'\n';
+          }
+          ''')
+          PY
+          cp "$stage/window-manifest.json" "$evidence/"
+          for compiler in g++ clang++; do
+            "$compiler" --version | tee "$evidence/$compiler-version.txt"
+            timeout 240 python3 "$sub/run_window.py" host "$sub/qa-host-stage" "$sub/qa-host-stage/mock" "$compiler" 2>&1 | tee "$evidence/$compiler-host.log"
+            "$compiler" -std=c++17 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -DESP_PLATFORM -I"$stage/project/main" -I"$stage/project/main/consumer" -I"$sub/qa-host-stage/mock" "$evidence/metrics-witness.cpp" -o "$RUNNER_TEMP/qa106-witness"
+            timeout 30 "$RUNNER_TEMP/qa106-witness" 2>&1 | tee "$evidence/$compiler-metrics.log"
+          done
+          git diff --exit-code
+          (cd "$evidence"; sha256sum -- * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa106-cumulative-host-evidence
+          path: ${{ runner.temp }}/qa106-evidence
+          if-no-files-found: error

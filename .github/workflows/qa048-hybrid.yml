@@ -1,0 +1,34 @@
+name: QA048 independent HYBRID R1R4
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-r1r4:
+    if: github.event.pull_request.number == 15 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 92ced2861f1238770a8548a972fd31e9069221f7
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Independent extracted R1R4 replay and modeled exit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python qualification/replay048.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa048-hybrid-disposition
+          path: qa048-hybrid.json
+          if-no-files-found: error

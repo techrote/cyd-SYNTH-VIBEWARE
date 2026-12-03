@@ -1,0 +1,99 @@
+{
+  "wrapper_sha256": "7189b2c9abaf28a32c78450b184db66536baf0342d0a0af6415e7607c77f461c",
+  "bytes": 144088838,
+  "files": 600,
+  "scope": "Integration receipt 39140efdd; wrapper bytes not received by QA. Expected original digests independently read from Actions metadata on 2026-12-01.",
+  "originals": [
+    {
+      "instrument": "PHASESPACE",
+      "run": 46548676697,
+      "id": 15440476249,
+      "sha256": "c8bd45d5cf7f308d2777c8f2448f4abf70eec878d1f5279efcfdb6d911b413de",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2"
+    },
+    {
+      "instrument": "CHRONOGRID",
+      "run": 46548676634,
+      "id": 15441180419,
+      "sha256": "145aee95d6206f43b3219bc225a7f049e71b8de8915ced3f2464182f9e2de8ee",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2"
+    },
+    {
+      "instrument": "XENOBIO",
+      "run": 46548676845,
+      "id": 15439892921,
+      "sha256": "e967546a6877e33e7eb1fc47a32f4ea85f2102863078caaa958f0423ba4bd547",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2"
+    },
+    {
+      "instrument": "MEMBRANE",
+      "run": 46548676626,
+      "id": 15441240127,
+      "sha256": "5a0171fbcc588f9b8a7f00866425e73b2646505c3313e9c9921779f28c00b4f1",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2"
+    },
+    {
+      "instrument": "PHOSPHOR",
+      "run": 46548676598,
+      "id": 15440960576,
+      "sha256": "7d661af9b5f7e6372a963c71955aaaed6fa8855c8bc3ef77862e1deb97e5bdb9",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2"
+    },
+    {
+      "instrument": "MORPHOGEN",
+      "run": 46548676632,
+      "id": 15440336609,
+      "sha256": "e384536586a3c635fd10d97f4956fbbaf56557f318b9b91809af7e2723c89f32",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2"
+    },
+    {
+      "instrument": "GLYPH",
+      "run": 46548676632,
+      "id": 15440137233,
+      "sha256": "44d079acf6db3eb94af05ff0e32b03f907e257dd245bf4a1d7779eec16e9487e",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2"
+    },
+    {
+      "instrument": "Speech (four apps)",
+      "run": 46548676629,
+      "id": 15440411498,
+      "sha256": "09de1dc3d1615a385d25982ee733881a3b2f144e7bf943c34da958c7e7c8c8a9",
+      "source": "8910642fbe42907469be32d302ebf8e15844fee2"
+    },
+    {
+      "instrument": "ECOPHON",
+      "run": 46353534028,
+      "id": 15347088910,
+      "sha256": "f306dbf4ef83ba3eee6dd743e6d8aed3816d2bdc52132382e66f292271dfd88e",
+      "source": "bf4a9dff7e81e13be19a2a6a93e115fd6b2f2774"
+    },
+    {
+      "instrument": "GRIMOIRE",
+      "run": 46353534077,
+      "id": 15347476569,
+      "sha256": "e9671f87849acbb3d34a60973bee669b5927b241bf240d36190700c73e7ef4da",
+      "source": "bf4a9dff7e81e13be19a2a6a93e115fd6b2f2774"
+    },
+    {
+      "instrument": "XENOResonator",
+      "run": 46353534106,
+      "id": 15347108149,
+      "sha256": "16dc533fc9c74ed3379d79e3bb9f534eeb805a664fefd9572a7c5c0341c9e872",
+      "source": "bf4a9dff7e81e13be19a2a6a93e115fd6b2f2774"
+    },
+    {
+      "instrument": "CHRONOMORPH",
+      "run": 46353534081,
+      "id": 15347555478,
+      "sha256": "d50431a225ee40aa038e1a45abd4f96611df960eebc44c4b54ad594b6a340b30",
+      "source": "bf4a9dff7e81e13be19a2a6a93e115fd6b2f2774"
+    },
+    {
+      "instrument": "VECTORFIELD",
+      "run": 46429082845,
+      "id": 15383082983,
+      "sha256": "1be99798d0d3beb8f0f3abe58df5e678275abc6c1e9f290739e9e70dce5dd3a0",
+      "source": "688975bed21fc2fbfca3663d9d48540d600f5aa4"
+    }
+  ]
+}

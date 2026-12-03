@@ -1,0 +1,218 @@
+name: QA069R PHOSPHOR independent Windows correction
+on:
+  push:
+    branches: [qa/owner-audition-001]
+    paths: ['.github/workflows/qa069-changed-windows.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  independent-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: phosphor
+            run: 46548676598
+            artifact: 15440960576
+            zip: 'PHOSPHOR Windows.zip'
+            inner: f36bdc3ddf6ed0bdb9ce5d71ccda2bb8c36264c534f80c8d471788e3a59c362e
+            count: 64
+            media: 24
+    env:
+      APP: ${{ matrix.app }}
+      INNER: ${{ matrix.inner }}
+      ARCHIVE: ${{ matrix.zip }}
+      COUNT: ${{ matrix.count }}
+      MEDIA_COUNT: ${{ matrix.media }}
+      SOURCE_HEAD: 8910642fbe42907469be32d302ebf8e15844fee2
+      SOURCE_TREE: e585e42c71091b0d62353d510df1f5322d8ffac5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 8910642fbe42907469be32d302ebf8e15844fee2
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ matrix.artifact }}
+          run-id: ${{ matrix.run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: qa069-input
+          merge-multiple: true
+      - name: Exact archive, manifest and clean source identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Hash($p) { (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLowerInvariant() }
+          if ((git rev-parse HEAD) -cne $env:SOURCE_HEAD -or (git rev-parse 'HEAD^{tree}') -cne $env:SOURCE_TREE) { throw 'Checkout mismatch' }
+          $evidence = New-Item -ItemType Directory 'qa069-evidence'
+          'QA069 started' | Set-Content "$evidence/preflight.txt"
+          $zip = (Resolve-Path (Join-Path 'qa069-input' $env:ARCHIVE)).Path
+          if ((Hash $zip) -cne $env:INNER) { throw 'Wrong pinned inner zip' }
+          $pkg = Join-Path $PWD 'QA069 original package'
+          $clean = Join-Path $PWD 'QA069 clean source'
+          $rebuilt = Join-Path $PWD 'QA069 rebuilt package'
+          foreach ($p in @($pkg,$clean,$rebuilt)) { if (Test-Path $p) { throw 'Non-fresh path' } }
+          New-Item -ItemType Directory $clean,$rebuilt | Out-Null
+          Expand-Archive -LiteralPath $zip -DestinationPath $pkg
+          if ($env:APP -eq 'xenobio') {
+            $receipt = @((Get-Content "$pkg/source-commit.txt" -Raw).Trim(),(Get-Content "$pkg/source-tree.txt" -Raw).Trim())
+            $manifest = 'manifest.sha256'
+            $pattern = '^([0-9a-fA-F]{64}) (.+)$'
+            $native = @('CMakeLists.txt','core.hpp','labeled.hpp','replay.cpp','runtime.hpp','runtime_test.cpp','target_input.hpp','target_input_test.cpp','windows.cpp','renaissance_test.cpp')
+            $sourceRoot = "$pkg/source"
+          } else {
+            $receipt = @(Get-Content "$pkg/SOURCE.txt")
+            $manifest = 'SHA256SUMS.txt'
+            $pattern = '^([0-9a-fA-F]{64}) [ *]\./(.+)$'
+            $sourceRoot = $pkg
+            if ($env:APP -eq 'membrane') {
+              $native = @('core.hpp','numeric_table.hpp','replay.cpp','board.hpp','board_test.cpp','desktop.cpp','target/main.cpp','platformio.ini','renaissance_test.cpp')
+            } else {
+              $native = @('audio_owner.hpp','audio_owner_test.cpp','board_session.hpp','board_test.cpp','core.hpp','desktop.cpp','desktop_session.hpp','desktop_test.cpp','panel_work.hpp','platformio.ini','replay.cpp','renaissance_test.cpp','split.hpp','split_test.cpp','target/main.cpp')
+            }
+          }
+          if ($receipt.Count -ne 2 -or $receipt[0] -cne $env:SOURCE_HEAD -or $receipt[1] -cne $env:SOURCE_TREE) { throw 'Wrong source receipt' }
+          $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+          foreach ($line in Get-Content "$pkg/$manifest") {
+            if ($line -notmatch $pattern) { throw "Malformed manifest $line" }
+            $hash = $Matches[1].ToLowerInvariant(); $name = $Matches[2]
+            if ($name -match '(^/|:|\\|(^|/)\.\.?(/|$))' -or -not $seen.Add($name)) { throw "Unsafe or duplicate path $name" }
+            if ((Hash (Join-Path $pkg $name)) -cne $hash) { throw "Payload mismatch $name" }
+          }
+          $actual = @(Get-ChildItem -LiteralPath $pkg -File -Recurse -Force | ForEach-Object { [IO.Path]::GetRelativePath($pkg,$_.FullName).Replace('\','/') } | Where-Object { $_ -cne $manifest })
+          if ($seen.Count -ne [int]$env:COUNT -or $actual.Count -ne [int]$env:COUNT -or @($actual | Where-Object { -not $seen.Contains($_) }).Count) { throw 'Manifest coverage mismatch' }
+          foreach ($name in $native) {
+            $rel = "instruments/$env:APP/$name"
+            $expected = git rev-parse "HEAD:$rel"
+            $inputFile = Join-Path $sourceRoot $name
+            if ((git hash-object --no-filters -- $inputFile) -cne $expected) { throw "Source mismatch $rel" }
+            $dest = Join-Path $clean $name
+            New-Item -ItemType Directory -Force (Split-Path -Parent $dest) | Out-Null
+            Copy-Item -LiteralPath $inputFile -Destination $dest
+            if ((git hash-object --no-filters -- $dest) -cne $expected) { throw "Clean source mismatch $rel" }
+          }
+          if ($env:APP -eq 'phosphor') {
+            $pin = @('b7ad6410eca359603195634059cb2e9b2cabc4ec','0cc9887b6325cf79b414d5ef026c4c20946bfbf8','platform/dac-lifecycle/clock_sink.hpp')
+            $p14 = @(Get-Content "$pkg/P14-SOURCE.txt")
+            if (($p14 -join '|') -cne ($pin -join '|') -or (git hash-object --no-filters -- "$pkg/clock_sink.hpp") -cne $pin[1]) { throw 'P14 header mismatch' }
+            Copy-Item "$pkg/clock_sink.hpp" $clean
+            if ((git hash-object --no-filters -- "$clean/clock_sink.hpp") -cne $pin[1]) { throw 'Clean P14 mismatch' }
+          }
+          if ($env:APP -ne 'xenobio') { Copy-Item "$pkg/*.dll" $rebuilt }
+          @($env:SOURCE_HEAD,$env:SOURCE_TREE,$env:INNER,"$($seen.Count) manifest entries; $($native.Count) instrument source blobs") | Set-Content "$evidence/source.txt"
+      - name: Independent MSVC rebuild of XENOBIO
+        if: matrix.app == 'xenobio'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake -S 'QA069 clean source' -B 'QA069 rebuilt' -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw 'Configure failed' }
+          cmake --build 'QA069 rebuilt' --config Release
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          Copy-Item 'QA069 rebuilt/Release/*.exe' 'QA069 rebuilt package'
+      - uses: msys2/setup-msys2@v2
+        if: matrix.app != 'xenobio'
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2
+      - name: Independent MinGW rebuild of extracted SDL source
+        if: matrix.app != 'xenobio'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          dst="$PWD/QA069 rebuilt package"
+          g++ --version > qa069-evidence/compiler.txt
+          pacman -Q mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 >> qa069-evidence/compiler.txt
+          cd 'QA069 clean source'
+          flags=(-std=c++17 -O2 -Wall -Wextra -Werror)
+          if [[ "$APP" == membrane ]]; then flags+=(-ffp-contract=off); fi
+          g++ "${flags[@]}" replay.cpp -o "$dst/replay.exe" -static
+          g++ "${flags[@]}" renaissance_test.cpp -o "$dst/renaissance-test.exe" -static
+          g++ "${flags[@]}" board_test.cpp -o "$dst/board-test.exe" -static
+          g++ "${flags[@]}" -I/ucrt64/include/SDL2 desktop.cpp -o "$dst/${APP^^}.exe" -lSDL2 -static-libgcc -static-libstdc++
+          if [[ "$APP" == phosphor ]]; then
+            g++ "${flags[@]}" -pthread split_test.cpp -o "$dst/split-test.exe" -static
+            g++ "${flags[@]}" desktop_test.cpp -o "$dst/desktop-test.exe" -static
+            g++ "${flags[@]}" audio_owner_test.cpp -o "$dst/audio-owner-test.exe" -static
+          fi
+      - name: Original and rebuilt clean-PATH graphical and replay gates
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:SDL_VIDEODRIVER = 'windows'
+          $evidence = (Resolve-Path qa069-evidence).Path
+          function RunChecked($exe,$argsList,$log) {
+            $params = @{FilePath=$exe; NoNewWindow=$true; PassThru=$true; RedirectStandardOutput="$log.stdout"; RedirectStandardError="$log.stderr"}
+            if ($argsList.Count -gt 0) { $params.ArgumentList = $argsList }
+            $p = Start-Process @params
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "Timeout $exe" }
+            if ($p.ExitCode -ne 0) { throw "Exit $($p.ExitCode): $exe" }
+            if ((Get-Item "$log.stderr").Length -ne 0) { throw "Unexpected stderr $exe" }
+            Write-Host "PASS $exe $argsList"
+            Get-Content "$log.stdout" | Write-Host
+          }
+          function CompareMedia($left,$right) {
+            $a = @(Get-ChildItem -LiteralPath $left -File -Recurse)
+            $b = @(Get-ChildItem -LiteralPath $right -File -Recurse)
+            if ($a.Count -eq 0 -or $a.Count -ne $b.Count) { throw "Media inventory mismatch $left / $right" }
+            foreach ($f in $a) {
+              $rel = [IO.Path]::GetRelativePath($left,$f.FullName)
+              if ((Get-FileHash -LiteralPath $f.FullName).Hash -cne (Get-FileHash -LiteralPath (Join-Path $right $rel)).Hash) { throw "Media mismatch $rel" }
+            }
+            Write-Host "PASS $($a.Count) byte-identical media $left / $right"
+            return $a.Count
+          }
+          foreach ($kind in @('original','rebuilt')) {
+            Push-Location "QA069 $kind package"
+            try {
+              New-Item -ItemType Directory 'qa069-media' | Out-Null
+              if ($env:APP -eq 'xenobio') {
+                RunChecked '.\Xenobio.exe' @('--smoke') "$evidence/$kind-graphical"
+                RunChecked '.\xenobio_replay.exe' @('qa069-media') "$evidence/$kind-replay"
+                RunChecked '.\xenobio_runtime_test.exe' @('qa069-media/runtime.ppm') "$evidence/$kind-runtime"
+                RunChecked '.\xenobio_renaissance_test.exe' @() "$evidence/$kind-renaissance"
+              } else {
+                New-Item -ItemType Directory 'qa069-renaissance' | Out-Null
+                RunChecked '.\replay.exe' @('qa069-media') "$evidence/$kind-replay"
+                RunChecked '.\renaissance-test.exe' @('qa069-renaissance') "$evidence/$kind-renaissance"
+                RunChecked '.\board-test.exe' @() "$evidence/$kind-board"
+                if ($env:APP -eq 'membrane') {
+                  $modes = @('--smoke','--prepare-smoke','--rub-smoke')
+                } else {
+                  foreach ($test in @('split','desktop','audio-owner')) {
+                    RunChecked ".\$test-test.exe" @() "$evidence/$kind-$test"
+                  }
+                  $modes = @('--smoke','--cavity-smoke')
+                }
+                foreach ($mode in $modes) {
+                  RunChecked ".\$($env:APP.ToUpperInvariant()).exe" @($mode) "$evidence/$kind$mode"
+                  $log = Get-Content "$evidence/$kind$mode.stdout" -Raw
+                  if ($env:APP -eq 'membrane') {
+                    if ($log -notmatch 'frames=(\d+) nonzero_pcm=(\d+) post_panic_nonzero=(\d+) active_hash=(\d+) quiet_hash=(\d+)' -or [uint64]$Matches[1] -lt 2 -or [uint64]$Matches[2] -lt 100 -or [uint64]$Matches[3] -ne 0 -or [uint64]$Matches[4] -eq 0 -or [uint64]$Matches[5] -eq 0 -or $Matches[4] -eq $Matches[5]) { throw 'MEMBRANE graphical metrics failed' }
+                  } else {
+                    if ($log -notmatch 'audible=(\d+) changed=1 readback=1 released=1 quiet=1 drag_panic=1 cavity=([01]) cavity_valid=1' -or [uint64]$Matches[1] -le 40000 -or [int]$Matches[2] -ne [int]($mode -eq '--cavity-smoke')) { throw 'PHOSPHOR graphical metrics failed' }
+                  }
+                }
+              }
+            } finally { Pop-Location }
+          }
+          $a = (Resolve-Path 'QA069 original package').Path
+          $b = (Resolve-Path 'QA069 rebuilt package').Path
+          foreach ($p in @($a,$b)) {
+            $count = CompareMedia "$a/media" "$p/qa069-media"
+            if ($env:APP -ne 'xenobio') { $count += CompareMedia "$a/renaissance-media" "$p/qa069-renaissance" }
+            if ($count -ne [int]$env:MEDIA_COUNT) { throw "Unexpected media total $count" }
+          }
+          Copy-Item "$b/qa069-media" "$evidence/rebuilt-media" -Recurse
+          if ($env:APP -ne 'xenobio') { Copy-Item "$b/qa069-renaissance" "$evidence/rebuilt-renaissance" -Recurse }
+          'PASS independent Windows original/rebuilt, graphical smoke and exact offline media; real endpoint and physical NOT RUN' | Set-Content "$evidence/disposition.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa069-${{ matrix.app }}-windows-evidence
+          path: qa069-evidence/
+          if-no-files-found: error
