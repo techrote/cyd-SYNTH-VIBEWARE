@@ -1,6 +1,7 @@
 #include "radio_surface.hpp"
 #include <cassert>
 #include <cstdio>
+#include <cstddef>
 #include <algorithm>
 using namespace morph;
 using namespace morph::performance::cyd;
@@ -55,7 +56,7 @@ static void replay(uint32_t base){
 }
 static void parity(){
     RadioSurface local(71),remote(71); radio::Node node(71); remote.enable(true);
-    unsigned tx=0,tx_bytes=0,rx_bytes=0;uint32_t local_pub=0,remote_pub=0;
+    unsigned tx=0;std::size_t tx_bytes=0,rx_bytes=0;uint32_t local_pub=0,remote_pub=0;
     for(uint32_t now=1000;now<50000;now+=100){
         if(now%1000==0&&now>=10000){local.surface.contact(true,80,90,now);remote.surface.contact(true,80,90,now);}
         local.service(now,[](const auto&){assert(false);return false;});
@@ -70,6 +71,6 @@ static void parity(){
     assert(heard&&tx==before);
     std::array<uint16_t,Surface::width*Surface::strip> a{},b{};
     for(unsigned top=0;top<Surface::height;top+=Surface::strip){assert(Surface::raster(local.surface.snapshot(),top,Surface::strip,a.data()));assert(Surface::raster(remote.surface.snapshot(),top,Surface::strip,b.data()));assert(a==b);}
-    std::printf("settled identical controls: 12800 PCM samples + 76800 RGB565 pixels exact, no audio-path send; modeled first publication local=%u us remote=%u us; handshake+job application bytes tx=%u rx=%u\n",local_pub-10000,remote_pub-10000,tx_bytes,rx_bytes);
+    std::printf("settled identical controls: 12800 PCM samples + 76800 RGB565 pixels exact, no audio-path send; modeled first publication local=%u us remote=%u us; handshake+job application bytes tx=%zu rx=%zu\n",local_pub-10000,remote_pub-10000,tx_bytes,rx_bytes);
 }
 int main(){replay(1000);replay(0xffff0000u);parity();}
