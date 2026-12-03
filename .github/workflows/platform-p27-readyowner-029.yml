@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           path: transport
           persist-credentials: false
       - name: Prepare independently admitted exact stages and link both inert profiles
@@ -55,14 +55,16 @@ jobs:
           test "$(git hash-object "$p/qualify_target.sh")" = 511d7b4276cd1f24eba524b8359bff07c939688f
           test "$(git hash-object "$p/run_stage.py")" = 24a8e7db0e614225e3ce90567c267c96d9a645e1
           test "$(git -C "$root/transport" rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git -C "$root/transport" rev-parse HEAD^)" = 42ee0c5551c20c8a5b3a69cddaa12b32650ef76f
-          test "$(git -C "$root/transport" rev-parse 'HEAD^1^{tree}')" = 1be2b70f50410e338c09138387071d2e51ff9889
-          expected_changes=$(printf '%s\n' '.github/workflows/platform-p27-readyowner-029.yml' 'platform/dac-dma-p27/evidence/integration-028-readyowner/receipt-verifier.py' 'platform/dac-dma-p27/evidence/integration-028-readyowner/test_abi_receipt.py')
+          test "$(git -C "$root/transport" rev-parse HEAD^)" = 7a49c17fc5df3ea29b5c2af3528fabaf6059dd75
+          test "$(git -C "$root/transport" rev-parse 'HEAD^1^{tree}')" = f7c2a01779f64656f6ff246ca80a67f505f1c934
+          expected_changes=$(printf '%s\n' '.github/workflows/platform-p27-readyowner-029.yml' 'platform/dac-dma-p27/evidence/integration-028-readyowner/collect-layout.sh')
           test "$(git -C "$root/transport" diff --name-only HEAD^ HEAD)" = "$expected_changes"
           stage="$root/transport/platform/dac-dma-p27/evidence/integration-028-readyowner"
           test "$(git hash-object "$stage/stage.py")" = 871f27e9bbb6de7c66a2bff73a9641830f2ab06f
           test "$(git hash-object "$stage/receipt-verifier.py")" = 8bc00b46214274c26194bf95d4fbd1639873eafc
           test "$(git hash-object "$stage/test_abi_receipt.py")" = 07338a14595281464a9e0376f82687ad5a65be9d
+          test "$(git hash-object "$stage/collect-layout.sh")" = 02a6e28eec6819fcc5c6e2b4af6f39f911521c25
+          bash -n "$stage/collect-layout.sh"
           # The reviewed shell permits missing Clang with a NOT RUN marker;
           # this campaign requires the full native-body gate before linking.
           command -v g++
@@ -93,7 +95,7 @@ jobs:
           r="$work/receipts"
           test -s "$r/full-body-native.log"
           test ! -e "$r/native-pending.txt"
-          git -C "$root/transport" show "HEAD^:platform/dac-dma-p27/evidence/integration-028-readyowner/receipt-verifier.py" > "$smoke/prior.py"
+          git -C "$root/transport" show "HEAD^^:platform/dac-dma-p27/evidence/integration-028-readyowner/receipt-verifier.py" > "$smoke/prior.py"
           test "$(git hash-object "$smoke/prior.py")" = 4e1f052b86bacd4c50d8bee1d9b42599303fd2ec
           python3 "$stage/test_abi_receipt.py" "$stage/receipt-verifier.py" "$smoke/prior.py" | tee "$r/abi-verifier-native.log"
           # Preserve QA122 independent original archive/stage admission; don't repeat restoration.
@@ -137,7 +139,7 @@ jobs:
           . "$sdk/export.sh"
           set -u
           idf.py --version >> "$r/sdk.txt"
-          stage=$5; receipts="$r"
+          stage=$5; receipts="$r"; diagnostic_rc=0
           for rows in 4 8; do
           r="$receipts/rows$rows"; mkdir "$r"
           project="$work/readyowner/rows$rows"; build="$work/build-$rows"
@@ -145,6 +147,8 @@ jobs:
           cp "$build/cyd_dma_p27.map" "$r/"; cp "$project/sdkconfig" "$r/"
           sha256sum "$build/cyd_dma_p27.elf" > "$r/elf.sha256"
           xtensa-esp32-elf-nm -S "$build/cyd_dma_p27.elf" > "$r/symbols.txt"
+          # Capture exact type/size/section/load operands and bounded object bytes before strict verification.
+          bash "$stage/collect-layout.sh" "$build/cyd_dma_p27.elf" "$r" xtensa-esp32-elf- > "$r/layout-collector.log" 2>&1 || diagnostic_rc=$?
           for symbol in app_main cyd_dma_cooperative_step cyd_dma_cooperative_metrics cyd_dma_cooperative_abi_sizes cyd_dma_ready_step cyd_dma_ready_mute cyd_dma_ready_arm cyd_dma_ready_metrics cyd_dma_ready_profile cyd_dma_worker_start cyd_dma_worker_stop cyd_dma_shutdown_request cyd_dma_shutdown_poll cyd_dma_stage_block cyd_dma_stage_touch cyd_dma_stage_rows cyd_dma_stage_mute cyd_dma_stage_capture cyd_dma_stage_intent cyd_dma_stage_rearm cyd_dma_stage_lease_poll dac_continuous_new_channels dac_continuous_start_async_writing dac_continuous_write_asynchronously dac_continuous_disable __assert_func; do
             grep -E "[[:space:]]$symbol$" "$r/symbols.txt"
           done
@@ -171,12 +175,18 @@ jobs:
           test "$screen_rc" = 0
           done
           r="$receipts"
-          python3 "$stage/receipt-verifier.py" "$work/build-4/cyd_dma_p27.elf" "$work/build-8/cyd_dma_p27.elf" | tee "$r/readyowner-profile.json"
-          test -s "$r/readyowner-profile.json"
+          pair_rc=0
+          python3 "$stage/receipt-verifier.py" "$work/build-4/cyd_dma_p27.elf" "$work/build-8/cyd_dma_p27.elf" 2>"$r/paired-verifier.stderr" | tee "$r/readyowner-profile.json" || pair_rc=$?
+          cat "$r/paired-verifier.stderr" >&2
+          # A diagnostic capture is not acceptance; retain the failed gate and its receipt.
+          printf 'collector_rc=%s\npaired_verifier_rc=%s\n' "$diagnostic_rc" "$pair_rc" > "$r/paired-status.txt"
           # No binaries may be included in the receipt tree.
           test -z "$(find "$r" -type f \( -iname '*.elf' -o -iname '*.bin' -o -iname '*.hex' \) -print)"
           (cd "$r" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           test -s "$r/SHA256SUMS"
+          test "$diagnostic_rc" = 0
+          test "$pair_rc" = 0
+          test -s "$r/readyowner-profile.json"
           # Publish ONLY receipts/, never work/stage, work/build, ELF or firmware.
           LINK_WINDOW
           bash -n "$work/link-window.sh"
@@ -184,6 +194,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: p27-readyowner-030-dual-profile-receipts-no-firmware
+          name: p27-readyowner-031-dual-profile-layout-receipts-no-firmware
           path: p27-cumulative-work/receipts/
           if-no-files-found: warn
