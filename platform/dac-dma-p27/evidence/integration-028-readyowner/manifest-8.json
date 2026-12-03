@@ -1,0 +1,35 @@
+{
+  "base": "c2640e0c290a3411c6be1460f0cdfcbb6c6c2009",
+  "files": {
+    "CMakeLists.txt": "9b1519c5e7988378027c46130329673819777d9d",
+    "main/CMakeLists.txt": "cdef721f76c93162c2525d8e0eae8531576bf2a7",
+    "main/consumer/core.hpp": "795adf3691a93badda0371e4c4f7b07d64b5ef7f",
+    "main/consumer/panel.hpp": "0c36fdd78f9c857e3c0d02e782d099dc42f6bc78",
+    "main/consumer/strip.hpp": "504f71f4948ad62c320e171ee5952f560224bb0a",
+    "main/consumer/touch.hpp": "b4cecd86d4691b0a9fe8c785e011b5033e0cf001",
+    "main/cooperative.hpp": "4c64bd8fc1d9b3b44c544571d582e06099db623f",
+    "main/dma_session.hpp": "fa1390dfa5193eba576d7c285acc27d25d129b6a",
+    "main/fresh_intent.hpp": "d695f23c6f1e39e37ecc048fe8cf3856c7432157",
+    "main/idf_bridge.hpp": "2f805df8281f6a43ae8886017a7c2019b4c3baf3",
+    "main/lease_monitor.hpp": "73156fc80f7a0c27c4781e8efa8ed15f514ff796",
+    "main/main.cpp": "bb76e59c87d07ad7dec4b429fbce859a5885713f",
+    "main/metrics_snapshot.inc": "61284c0b694dedf9e092c5a41890ebca92811c35",
+    "main/ready_owner.inc": "473809dc34a728a226c9ad6f54aafafbe03ecfa4",
+    "main/ready_owner_link.inc": "86cbfd0f5c000c4eba82bfd0eae4eab1d3e14abd",
+    "main/running_window.hpp": "f4834b8dbc17c03ba15934cb691bbb4374e7bcc2",
+    "main/shutdown_supervisor.hpp": "b986dc3195d52e3b952187a0685b9eaf08a3ce53",
+    "main/staged_window.inc": "618903717c8a23756dca4d0570664bcca19c0a82",
+    "sdkconfig.defaults": "be25168231f4a792145cce3a71949ddfa9069b41"
+  },
+  "required_new_symbols": [
+    "cyd_dma_cooperative_step",
+    "cyd_dma_cooperative_metrics",
+    "cyd_dma_cooperative_abi_sizes",
+    "cyd_dma_ready_step",
+    "cyd_dma_ready_mute",
+    "cyd_dma_ready_arm",
+    "cyd_dma_ready_metrics",
+    "cyd_dma_ready_profile"
+  ],
+  "rows": 8
+}
