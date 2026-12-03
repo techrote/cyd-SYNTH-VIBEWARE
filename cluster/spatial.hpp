@@ -85,6 +85,10 @@ inline uint16_t color(uint8_t v){
 // Local rendering, no remote RGB565 framebuffer or allocation.
 inline void row(const Pixels& p,std::size_t y,uint16_t* out){
     if(y>=240||!out)return;
-    for(std::size_t x=0;x<320;++x)out[x]=color(p[(y/10)*width+x/10]);
+    const auto* src=p.data()+(y/10)*width;
+    for(std::size_t x=0;x<width;++x){
+        const uint16_t rgb=color(src[x]);
+        for(unsigned dx=0;dx<10;++dx)out[x*10+dx]=rgb;
+    }
 }
 } // namespace cluster::spatial
