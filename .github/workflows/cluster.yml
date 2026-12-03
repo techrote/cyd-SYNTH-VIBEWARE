@@ -399,6 +399,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          $extracted = (Resolve-Path 'extracted cluster').Path
           $audioReceipt = (& './extracted cluster/cluster_desktop_waveout_test.exe' | Out-String)
           if ($LASTEXITCODE -ne 0) { throw 'Extracted R1R4 modeled driver regression failed' }
           Write-Host $audioReceipt
