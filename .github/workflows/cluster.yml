@@ -8,11 +8,12 @@ on:
 permissions:
   contents: read
 env:
-  CUMULATIVE_REBUILD: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
-  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
-  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
-  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
-  LOSS_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
+  SPECTRAL_CUMULATIVE: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  CUMULATIVE_REBUILD: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  LOSS_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
 jobs:
   native:
     strategy:
@@ -32,7 +33,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$LOSS_OVERLAY" = true ]; then
+          if [ "$SPECTRAL_CUMULATIVE" = true ]; then
+            test "$(git rev-parse HEAD^)" = 4bd1b0ff548913a2181d07d0a9c72a27c165d491
+            test "$(git rev-parse HEAD^^)" = f47df365c6fd88ea6ee3312d51882d5fd44ce9b8
+            test "$(git rev-parse HEAD^{tree})" != feb91eff615adbf6103a02338468b550afca547a
+            test "$(git rev-parse HEAD^:cluster)" = d20d6866bda40ec3b10fd424258e4ac24a0febd3
+            test "$(git rev-parse HEAD:cluster)" = d20d6866bda40ec3b10fd424258e4ac24a0febd3
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
+          elif [ "$LOSS_OVERLAY" = true ]; then
             loss_pin=HEAD
             if [ "$CUMULATIVE_REBUILD" = true ]; then
               loss_pin=28cb5f3645fc3ca0e4b70b4749342498a8938e90
@@ -122,6 +130,15 @@ jobs:
           set -euo pipefail
           ctest --test-dir build/cluster -C Release --show-only=json-v1 | python -c 'import json,sys,os; t=json.load(sys.stdin)["tests"]; names={x["name"] for x in t}; rejoin=os.environ["RECONNECT_OVERLAY"]=="true"; expected=27 if rejoin else 26; required={"cluster_reaction_producer","cluster_desktop_waveout"} | ({"cluster_link_rejoin"} if rejoin else set()); sys.exit(0 if len(t)==expected and len(names)==expected and required <= names else "Unexpected exact-head CTest registration")'
           ctest --test-dir build/cluster -C Release --output-on-failure -V --no-tests=error
+      - name: Cumulative spectral and checkpoint preflight
+        if: env.SPECTRAL_CUMULATIVE == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S cluster/spectral/morph/performance/cyd -B build/spectral-cumulative -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          cmake --build build/spectral-cumulative --config Release
+          ctest --test-dir build/spectral-cumulative -C Release --show-only=json-v1 | python -c 'import json,sys; t=json.load(sys.stdin)["tests"]; names={x["name"] for x in t}; sys.exit(0 if len(t)==4 and names=={"cyd_spectral_cumulative_preflight","cluster_reaction_local_resume","cluster_checkpoint_reject","cluster_spatial_row"} else "Unexpected cumulative spectral CTest registration")'
+          ctest --test-dir build/spectral-cumulative -C Release --output-on-failure -V --no-tests=error
       - run: python cluster/checkpoint_capture_test.py
       - if: runner.os == 'Linux'
         shell: bash
@@ -154,6 +171,7 @@ jobs:
           New-Item -ItemType Directory -Path $pkg | Out-Null
           Copy-Item build/cluster/Release/cluster_desktop_waveout_test.exe $pkg
           'R1R4 cumulative CANDIDATE ONLY: integrated independent review pending; driver-fault teardown modeled; actual sound-device cancellation not measured. Interactive exit status 2=no endpoint, 3=audio operation failure, 4=cleanup refusal; smoke does not open audio. Physical, merge, release, flash HOLD.' | Set-Content -Encoding ascii "$pkg/DELIVERY-HOLD.txt"
+          if ($env:SPECTRAL_CUMULATIVE -eq 'true') { Add-Content -Encoding ascii "$pkg/DELIVERY-HOLD.txt" 'Spectral Surface source-only preflight; no interactive spectral Windows executable or physical target qualification. Existing ReactionField and cluster Windows consumers only.' }
           '${{ github.sha }}' | Set-Content -Encoding ascii "$pkg/harness-commit.txt"
           Copy-Item build/cluster/Release/cluster_native.exe $pkg
           Copy-Item build/cluster/Release/cluster_udp.exe $pkg
@@ -261,7 +279,7 @@ jobs:
           Expand-Archive -LiteralPath "$extracted/native-source.zip" -DestinationPath $sourceRoot
           Expand-Archive -LiteralPath "$extracted/p14-source.zip" -DestinationPath "$sourceRoot/p14"
           $treeEntries = @(git ls-tree -r HEAD -- cluster)
-          $expectedTreeCount = if ($env:REACTION_OVERLAY -eq 'true') { 101 } elseif ($env:RECONNECT_OVERLAY -eq 'true') { 100 } elseif ($env:INTEGRATION_OVERLAY -eq 'true') { 99 } else { 77 }
+          $expectedTreeCount = if ($env:SPECTRAL_CUMULATIVE -eq 'true') { 115 } elseif ($env:REACTION_OVERLAY -eq 'true') { 101 } elseif ($env:RECONNECT_OVERLAY -eq 'true') { 100 } elseif ($env:INTEGRATION_OVERLAY -eq 'true') { 99 } else { 77 }
           if ($LASTEXITCODE -ne 0 -or $treeEntries.Count -ne $expectedTreeCount) { throw 'Unexpected cluster source inventory' }
           $sourceFiles = @(Get-ChildItem -LiteralPath "$sourceRoot/cluster" -File -Recurse -Force)
           if ($sourceFiles.Count -ne $treeEntries.Count) { throw 'Extracted source inventory mismatch' }
@@ -297,6 +315,22 @@ jobs:
           ctest --test-dir "$buildRoot" -C Release -R $replayPattern --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { throw 'Rebuilt source contract/audio smoke failed' }
           @($env:PR_HEAD_SHA,"$expectedTreeCount raw cluster blobs; exact P14 header; clean extracted build exact $($actualRebuilt.Count) EXEs (23 consumer); selected CTests PASS: $replayPattern") | Set-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt'
+          if ($env:SPECTRAL_CUMULATIVE -eq 'true') {
+            $spectralBuild = Join-Path $env:RUNNER_TEMP 'cluster fresh extracted spectral build'
+            if (Test-Path $spectralBuild) { throw 'Clean spectral rebuild path already exists' }
+            cmake -S "$sourceRoot/cluster/spectral/morph/performance/cyd" -B "$spectralBuild" -DCMAKE_BUILD_TYPE=Release -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+            if ($LASTEXITCODE -ne 0) { throw 'Extracted spectral configure failed' }
+            cmake --build "$spectralBuild" --config Release
+            if ($LASTEXITCODE -ne 0) { throw 'Extracted spectral build failed' }
+            $spectralJson = ctest --test-dir "$spectralBuild" -C Release --show-only=json-v1
+            if ($LASTEXITCODE -ne 0) { throw 'Extracted spectral inventory failed' }
+            $spectralNames = @(($spectralJson | Out-String | ConvertFrom-Json).tests | ForEach-Object { $_.name })
+            $expectedSpectral = @('cyd_spectral_cumulative_preflight','cluster_reaction_local_resume','cluster_checkpoint_reject','cluster_spatial_row')
+            if ($spectralNames.Count -ne 4 -or @(Compare-Object -ReferenceObject $expectedSpectral -DifferenceObject $spectralNames -CaseSensitive).Count -ne 0) { throw 'Extracted spectral test inventory mismatch' }
+            ctest --test-dir "$spectralBuild" -C Release --output-on-failure -V --no-tests=error
+            if ($LASTEXITCODE -ne 0) { throw 'Extracted spectral cumulative replay failed' }
+            Add-Content -Encoding ascii 'cluster-extracted-source-rebuild.txt' 'Four exact cumulative spectral/local-resume/checkpoint/raster CTests PASS from extracted source'
+          }
           $audioReceipt = (& './extracted cluster/cluster_desktop_waveout_test.exe' | Out-String)
           if ($LASTEXITCODE -ne 0) { throw 'Extracted R1R4 modeled driver regression failed' }
           Write-Host $audioReceipt
@@ -433,7 +467,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$LOSS_OVERLAY" = true ]; then
+          if [ "$SPECTRAL_CUMULATIVE" = true ]; then
+            test "$(git rev-parse HEAD^)" = 4bd1b0ff548913a2181d07d0a9c72a27c165d491
+            test "$(git rev-parse HEAD^^)" = f47df365c6fd88ea6ee3312d51882d5fd44ce9b8
+            test "$(git rev-parse HEAD^{tree})" != feb91eff615adbf6103a02338468b550afca547a
+            test "$(git rev-parse HEAD^:cluster)" = d20d6866bda40ec3b10fd424258e4ac24a0febd3
+            test "$(git rev-parse HEAD:cluster)" = d20d6866bda40ec3b10fd424258e4ac24a0febd3
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
+          elif [ "$LOSS_OVERLAY" = true ]; then
             loss_pin=HEAD
             if [ "$CUMULATIVE_REBUILD" = true ]; then
               loss_pin=28cb5f3645fc3ca0e4b70b4749342498a8938e90

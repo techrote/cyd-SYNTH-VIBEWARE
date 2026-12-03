@@ -8,11 +8,12 @@ on:
 permissions:
   contents: read
 env:
-  CUMULATIVE_REBUILD: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
-  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
-  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
-  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
-  LOSS_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) }}
+  SPECTRAL_CUMULATIVE: ${{ ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  CUMULATIVE_REBUILD: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  INTEGRATION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  RECONNECT_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  REACTION_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
+  LOSS_OVERLAY: ${{ github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006' || (github.event_name == 'workflow_dispatch' && (github.ref_name == 'integration/hybrid-renaissance-006' || github.ref_name == 'main')) || ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) }}
 jobs:
   target:
     runs-on: ubuntu-latest
@@ -20,7 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         # #44 only: the sole changed firmware translation unit is multi_main.cpp; other profiles retain predecessor evidence, not new PASS.
-        profile: ${{ fromJSON((github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006') && '["cyd-reaction-checkpoint","cyd-reaction-checkpoint-digital"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' && '["cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' && '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' && '["cyd-multi","cyd-multi-field","cyd-multi-field-bench"]' || '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker","cyd-ble-field","s3-ble-client","c3-ble-client","cyd-spatial","s3-spatial-worker","c3-spatial-worker","cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]') }}
+        profile: ${{ fromJSON(((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'integration/spectral-qualification-012') || (github.event_name == 'workflow_dispatch' && github.ref_name == 'integration/spectral-qualification-012')) && '["cyd-spatial","s3-spatial-worker","c3-spatial-worker","cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital","cyd-morph-surface-bench"]' || (github.event.pull_request.head.ref == 'integration/hybrid-renaissance-005' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-006') && '["cyd-reaction-checkpoint","cyd-reaction-checkpoint-digital"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-004' && '["cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-003' && '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker"]' || github.event.pull_request.head.ref == 'integration/hybrid-renaissance-002' && '["cyd-multi","cyd-multi-field","cyd-multi-field-bench"]' || '["cyd-coordinator","s3-worker","c3-worker","cyd-worker","cyd-field","cyd-dual","cyd-multi","cyd-multi-field","cyd-multi-field-bench","cyd-lan","s3-lan-worker","c3-lan-worker","cyd-ble-field","s3-ble-client","c3-ble-client","cyd-spatial","s3-spatial-worker","c3-spatial-worker","cyd-reaction","s3-reaction-worker","c3-reaction-worker","cyd-reaction-checkpoint","s3-reaction-checkpoint","c3-reaction-checkpoint","cyd-reaction-checkpoint-digital"]') }}
+    env:
+      TARGET_PROJECT: ${{ matrix.profile == 'cyd-morph-surface-bench' && 'cluster/spectral/morph/performance/cyd/target' || 'cluster/firmware' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +37,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-          if [ "$LOSS_OVERLAY" = true ]; then
+          if [ "$SPECTRAL_CUMULATIVE" = true ]; then
+            test "$(git rev-parse HEAD^)" = 4bd1b0ff548913a2181d07d0a9c72a27c165d491
+            test "$(git rev-parse HEAD^^)" = f47df365c6fd88ea6ee3312d51882d5fd44ce9b8
+            test "$(git rev-parse HEAD^{tree})" != feb91eff615adbf6103a02338468b550afca547a
+            test "$(git rev-parse HEAD^:cluster)" = d20d6866bda40ec3b10fd424258e4ac24a0febd3
+            test "$(git rev-parse HEAD:cluster)" = d20d6866bda40ec3b10fd424258e4ac24a0febd3
+            test "$(git diff --name-only HEAD^ HEAD)" = "$(printf '%s\n' .github/workflows/cluster-target.yml .github/workflows/cluster.yml)"
+          elif [ "$LOSS_OVERLAY" = true ]; then
             loss_pin=HEAD
             if [ "$CUMULATIVE_REBUILD" = true ]; then
               loss_pin=28cb5f3645fc3ca0e4b70b4749342498a8938e90
@@ -110,18 +120,18 @@ jobs:
           set -euo pipefail
           mkdir cluster-target-output
           pio --version | tee cluster-target-output/toolchain.txt
-          pio run -d cluster/firmware -e ${{ matrix.profile }} 2>&1 | tee cluster-target-output/build.log
+          pio run -d "$TARGET_PROJECT" -e ${{ matrix.profile }} 2>&1 | tee cluster-target-output/build.log
       - name: Record build evidence (no flash)
         shell: bash
         run: |
           set -euo pipefail
           profile='${{ matrix.profile }}'
-          src="cluster/firmware/.pio/build/$profile"
+          src="$TARGET_PROJECT/.pio/build/$profile"
           test -d cluster-target-output
           git rev-parse HEAD > cluster-target-output/source-commit.txt
           git rev-parse HEAD:cluster > cluster-target-output/source-cluster-tree.txt
           git rev-parse HEAD^{tree} > cluster-target-output/source-tree.txt
-          pio pkg list -d cluster/firmware -e "$profile" > cluster-target-output/packages.txt
+          pio pkg list -d "$TARGET_PROJECT" -e "$profile" > cluster-target-output/packages.txt
           for artifact in firmware.elf firmware.bin firmware.map; do test -s "$src/$artifact"; done
           cp "$src/firmware.map" cluster-target-output/
           if [ "$INTEGRATION_OVERLAY" != true ]; then
@@ -129,13 +139,17 @@ jobs:
           fi
           wc -c "$src/firmware.elf" "$src/firmware.bin" "$src/firmware.map" > cluster-target-output/sizes.txt
           printf '%s\n' "$profile" > cluster-target-output/profile.txt
+          printf '%s\n' "$TARGET_PROJECT" > cluster-target-output/project.txt
+          if [ "$SPECTRAL_CUMULATIVE" = true ]; then
+            printf '%s\n' "Compile/link receipts only; no flashable payload; physical and promotion HOLD" > cluster-target-output/DELIVERY-HOLD.txt
+          fi
           if [ "$profile" = cyd-reaction-checkpoint-digital ]; then
             git -C digital-platform-contract rev-parse HEAD > cluster-target-output/clock-contract-commit.txt
             git hash-object cluster/firmware/include/clock_sink.hpp > cluster-target-output/clock-contract-blob.txt
           fi
-          if [ -d "cluster/firmware/.pio/libdeps/$profile" ]; then
+          if [ -d "$TARGET_PROJECT/.pio/libdeps/$profile" ]; then
             mkdir -p cluster-target-output/dependency-notices
-            cd "cluster/firmware/.pio/libdeps/$profile"
+            cd "$TARGET_PROJECT/.pio/libdeps/$profile"
             find . -type f \( -iname 'license*' -o -iname 'copying*' -o -iname 'notice*' \) -exec cp --parents '{}' "$GITHUB_WORKSPACE/cluster-target-output/dependency-notices/" \;
             cd "$GITHUB_WORKSPACE"
           fi
