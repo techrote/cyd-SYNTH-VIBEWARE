@@ -23,7 +23,11 @@ struct Job {
     // Exactly 8 generation slices of 32 samples, followed by 16 slices of 4 bins.
     bool step(){if(cursor>=24)return true;
         if(cursor<8){for(unsigned n=cursor*32;n<(cursor+1)*32;++n){int32_t sum=0;for(unsigned i=0;i<4;++i){const auto* v=q.data()+20+i*4;const unsigned phase=q[16+i];const int32_t shift=sinq(unsigned(v[1])*n+phase)*v[2]/16384;sum+=sinq(unsigned(v[0])*n+phase+unsigned(shift))*v[3];}samples[n]=int16_t(sum/1020);}}
-        else{for(unsigned k=(cursor-8)*4+1;k<=(cursor-7)*4;++k){int64_t re=0,im=0;for(unsigned n=0;n<N;++n){re+=int32_t(samples[n])*sinq(k*n+64);im+=int32_t(samples[n])*sinq(k*n);}re/=16384;im/=16384;const auto m=root(uint64_t(re*re+im*im))*2/N;put16(result.data()+H+2*(k-1),uint16_t(m>32767?32767:m));}}
+        else{for(unsigned k=(cursor-8)*4+1;k<=(cursor-7)*4;++k){int64_t re=0,im=0;// sin/cos(k*(n+128)) equal (-1)^k times the first-half coefficient.
+            // Pair samples before multiplication; |pair| <= 32768 for generated samples,
+            // <= 65536 even for arbitrary int16_t input. Products fit int32_t.
+            const int32_t sign=(k&1u)?-1:1;
+            for(unsigned n=0;n<N/2;++n){const int32_t pair=int32_t(samples[n])+sign*int32_t(samples[n+N/2]);re+=pair*sinq(k*n+64);im+=pair*sinq(k*n);}re/=16384;im/=16384;const auto m=root(uint64_t(re*re+im*im))*2/N;put16(result.data()+H+2*(k-1),uint16_t(m>32767?32767:m));}}
         return ++cursor==24;
     }
 };
