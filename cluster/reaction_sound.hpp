@@ -10,14 +10,19 @@ using Image=std::array<uint8_t,768>;
 // Modes are four harmonic palettes; zero word always means release.
 inline uint32_t controls(const Image& image,unsigned mode,bool enabled){
     if(!enabled)return 0;
-    std::array<unsigned,4> sums{},peaks{};
-    for(unsigned y=0;y<24;++y)for(unsigned x=0;x<32;++x){
-        const unsigned i=(y/12)*2+x/16,v=image[y*32+x];
-        sums[i]+=v;if(v>peaks[i])peaks[i]=v;
-    }
     uint32_t word=uint32_t(mode&3u)<<24;
+    // Traverse contiguous 16-pixel spans, keeping one region's reductions
+    // in scalars instead of selecting and updating four bins for each cell.
     for(unsigned i=0;i<4;++i){
-        const unsigned level=(sums[i]/192+peaks[i])/8;
+        unsigned sum=0,peak=0;
+        const unsigned start=(i/2)*12*32+(i%2)*16;
+        for(unsigned y=0;y<12;++y){
+            const auto* p=image.data()+start+y*32;
+            for(unsigned x=0;x<16;++x){
+                const unsigned v=p[x];sum+=v;if(v>peak)peak=v;
+            }
+        }
+        const unsigned level=(sum/192+peak)/8;
         word|=uint32_t(level)<<(6*i);
     }
     return word;
