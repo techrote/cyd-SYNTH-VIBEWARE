@@ -1,0 +1,50 @@
+--- a/cadence_test.cpp
++++ b/cadence_test.cpp
+@@ -25,7 +25,7 @@
+     WindowIo binding(){return {this,clock,scan,send,external,isolate};}
+ };
+ int main(int argc,char**argv){
+-    assert(argc==4);unsigned period=unsigned(std::stoul(argv[1]));unsigned extra=unsigned(std::stoul(argv[2]));output=argv[3];
++    assert(argc==4||argc==5);const bool sweep=argc==5;unsigned period=unsigned(std::stoul(argv[1]));unsigned extra=unsigned(std::stoul(argv[2]));output=argv[3];
+     app_main();assert(cyd_dma_worker_start(permit));CadenceIo io;
+ #ifdef CADENCE_CANDIDATE
+     ReadyOwner owner(io.binding(),{1000,1000,1500,1500,500},2000,10000,false,period);
+@@ -33,23 +33,30 @@
+     assert(period==0);ReadyOwner owner(io.binding(),{1000,1000,1500,1500,500},2000,10000);
+ #endif
+     owner.enable_shared_isolated_display();capture_audio=true;using Q=ReadyOwner::Result;
+-    auto tick=[&](bool down){io.down=down;auto t=now;auto o=owner.step();if(t==now)advance(100);return o;};
++    auto tick=[&](bool down){io.down=down;auto t=now;bool renew=false; auto o=ReadyOwner::Outcome{Q(cyd_dma_ready_step(&owner,&renew)),renew};if(t==now)advance(100);return o;};
+     auto drain=[&](){for(unsigned i=0;i<2000&&!session.primed();++i){assert(tick(true).result==Q::waiting);advance(100);assert(!cyd_dma_stage_lease_poll(unsigned(now/1000),false,true));}assert(session.primed()&&!session.queued()&&!armed);};
+-    auto arm=[&](){assert(tick(false).result==Q::waiting);assert(tick(true).result==Q::prepared);assert(owner.arm(permit));armed=true;io.prior_touch=0;};
++    auto arm=[&](){assert(tick(false).result==Q::waiting);assert(tick(true).result==Q::prepared);assert(cyd_dma_ready_arm(&owner,permit));armed=true;io.prior_touch=0;};
+     drain();const auto idle_begin=now;while(now-idle_begin<1000000)assert(tick(true).result==Q::waiting);
+-    assert(!owner.arm(permit));const auto idle_frames=io.idle_frames;const auto idle_transfers=io.idle_transfers;const auto idle_starts=io.idle_starts;
++    assert(!cyd_dma_ready_arm(&owner,permit));const auto idle_frames=io.idle_frames;const auto idle_transfers=io.idle_transfers;const auto idle_starts=io.idle_starts;
+     arm();io.extra=extra;const auto first=audible.size();const auto start=now;bool fault=false;
+-    while(now-start<1000000){auto r=tick(true);if(r.result==Q::fault){fault=true;break;}assert(r.result==Q::running);}
++    unsigned seen_moves=0, segment=0; uint64_t changed_at=start;
++    const int xs[]={120,44,271,78,244}; const int ys[]={100,60,176,140,85};
++    while(now-start<1000000){
++        if(sweep){const auto next=unsigned((now-start)/200000);if(next!=segment){segment=next;changed_at=now;io.x=xs[segment];io.y=ys[segment];}}
++        auto r=tick(true);if(r.result==Q::fault){fault=true;break;}assert(r.result==Q::running);
++        if(sweep && now-changed_at>15000){auto p=engine.snapshot();auto expected=grimoire::touch_point(io.x,io.y);assert(p.manual&&p.xy.x==expected.x&&p.xy.y==expected.y);seen_moves|=1u<<segment;}
++    }
++    if(sweep&&!fault)assert(seen_moves==31);
+     const bool expect_fault=1076*Cooperative::rows/8+extra>1500;assert(fault==expect_fault);
+-    MetricsSnapshot m{};owner.read_running_metrics(m);assert(m.current.transfer.calls==io.running_transfers);
++    MetricsSnapshot m{};assert(cyd_dma_ready_metrics(&owner,&m,sizeof(m)));assert(m.current.transfer.calls==io.running_transfers);
+     if(fault){assert(session.failed()&&!armed&&m.terminal&&m.current.transfer.overruns==1);}
+     else {
+         assert(!session.failed()&&armed&&io.running_frames>0&&m.current.transfer.overruns==0&&io.max_touch_gap<10000);
+         assert(audible.size()-first>=23040);assert(std::count_if(audible.begin()+first,audible.begin()+first+23040,[](auto v){return v!=128;})>1000);
+         save_bytes(output,audible.data()+first,23040);
+         if(period){auto check=[&](const auto& starts){for(size_t i=1;i<starts.size();++i)assert(starts[i]-starts[i-1]>=period);};check(idle_starts);check(io.running_starts);assert(io.running_starts.size()<=1000000/period+1);}
+-        assert(owner.mute().result==Q::cancelled&&!armed);drain();assert(tick(true).result==Q::waiting&&!owner.arm(permit));arm();const auto starts=io.running_starts.size();
+-        assert(tick(true).result==Q::running);assert(io.running_starts.size()==starts+1);assert(owner.mute().result==Q::cancelled&&!armed);
++        assert(Q(cyd_dma_ready_mute(&owner))==Q::cancelled&&!armed);drain();assert(tick(true).result==Q::waiting&&!cyd_dma_ready_arm(&owner,permit));arm();const auto starts=io.running_starts.size();
++        assert(tick(true).result==Q::running);assert(io.running_starts.size()==starts+1);assert(Q(cyd_dma_ready_mute(&owner))==Q::cancelled&&!armed);
+     }
+-    std::cout<<"rows="<<Cooperative::rows<<" period_us="<<period<<" extra_us="<<extra<<" idle_frames="<<idle_frames<<" idle_transfers="<<idle_transfers<<" running_frames="<<m.current.frames<<" running_transfers="<<m.current.transfer.calls<<" max_touch_gap_us="<<io.max_touch_gap<<" result="<<(fault?"contained_overrun":"pass")<<'\n';
++    std::cout<<"rows="<<Cooperative::rows<<" period_us="<<period<<" extra_us="<<extra<<" idle_frames="<<idle_frames<<" idle_transfers="<<idle_transfers<<" running_frames="<<m.current.frames<<" running_transfers="<<m.current.transfer.calls<<" max_touch_gap_us="<<io.max_touch_gap<<" sweep_mask="<<seen_moves<<" result="<<(fault?"contained_overrun":"pass")<<'\n';
+ }
