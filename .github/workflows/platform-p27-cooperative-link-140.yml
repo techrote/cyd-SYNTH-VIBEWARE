@@ -1,0 +1,230 @@
+# QA122-admitted exact ReadyOwner stage; QA123 verifier-only correction, inert compile/link only.
+# Ordinary real-clock failure and unresolved cache edges remain HOLD.
+name: PLATFORM140 finite cooperative ReadyOwner dual-profile compile-only qualification
+on:
+  pull_request:
+    branches: [integration/readyowner-link-029]
+    paths:
+      - '.github/workflows/platform-p27-cooperative-link-140.yml'
+permissions:
+  contents: read
+jobs:
+  sdk-link:
+    if: github.head_ref == 'platform/readyowner-cooperative-link-140' && github.event.pull_request.base.sha == '756315b7c50b136218c8865f8cb8c17823d3cff3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    container: espressif/idf:v5.4.2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: c2640e0c290a3411c6be1460f0cdfcbb6c6c2009
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 68e0d8606dd20099e1e4d3fef950182ae60f1b9d
+          path: consumer
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a6126b1b387f8093444b0a86b42d02e61d9e3fd
+          path: qa054
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 6
+          path: transport
+          persist-credentials: false
+      - name: Prepare independently admitted exact stages and link both inert profiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE"
+          p="$root/candidate/platform/dac-dma-p27/evidence/cumulative-link"
+          sup="$root/qa054/platform/dac-dma-p27/evidence/shutdown-supervisor-witness/shutdown_supervisor.hpp"
+          for dir in "$IDF_PATH" "$root/candidate" "$root/consumer" "$root/qa054" "$root/transport"; do
+            git config --global --add safe.directory "$dir"
+          done
+          test "$(git -C "$root/candidate" rev-parse HEAD)" = c2640e0c290a3411c6be1460f0cdfcbb6c6c2009
+          test "$(git -C "$root/candidate" rev-parse 'HEAD^{tree}')" = de3ae288cc2054bd888e3b907cbf58825cc6d6e0
+          test "$(git -C "$root/consumer" rev-parse HEAD)" = 68e0d8606dd20099e1e4d3fef950182ae60f1b9d
+          test "$(git -C "$root/qa054" rev-parse HEAD)" = 2a6126b1b387f8093444b0a86b42d02e61d9e3fd
+          test "$(git -C "$IDF_PATH" rev-parse HEAD)" = f5c3654a1c2d2a01f7f67def7a0dc48e691f63c0
+          test "$(git hash-object "$sup")" = b986dc3195d52e3b952187a0685b9eaf08a3ce53
+          test "$(git hash-object "$p/qualify_target.sh")" = 511d7b4276cd1f24eba524b8359bff07c939688f
+          test "$(git hash-object "$p/run_stage.py")" = 24a8e7db0e614225e3ce90567c267c96d9a645e1
+          test "$(git -C "$root/transport" rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
+          test "$(git -C "$root/transport" rev-parse HEAD^)" = 70258f057d9ebf63ce30e862d4bb1043f5729e4b
+          test "$(git -C "$root/transport" rev-parse 'HEAD^1^{tree}')" = 5d458b7b6e1b5da15fe41a2e89c695d93eee79c0
+          expected_changes=$(printf '%s\n' '.github/workflows/platform-p27-cooperative-link-140.yml' 'platform/dac-dma-p27/evidence/integration-033-platform127/stage-finite.py')
+          test "$(git -C "$root/transport" diff --name-only HEAD^ HEAD)" = "$expected_changes"
+          stage="$root/transport/platform/dac-dma-p27/evidence/integration-028-readyowner"
+          test "$(git hash-object "$stage/stage.py")" = 871f27e9bbb6de7c66a2bff73a9641830f2ab06f
+          test "$(git hash-object "$stage/receipt-verifier.py")" = 8bc00b46214274c26194bf95d4fbd1639873eafc
+          test "$(git hash-object "$stage/test_abi_receipt.py")" = 07338a14595281464a9e0376f82687ad5a65be9d
+          test "$(git hash-object "$stage/collect-layout.sh")" = 02a6e28eec6819fcc5c6e2b4af6f39f911521c25
+          bash -n "$stage/collect-layout.sh"
+          # The reviewed shell permits missing Clang with a NOT RUN marker;
+          # this campaign requires the full native-body gate before linking.
+          command -v g++
+          # Ubuntu 24.04 clang alone omits the sanitizer archives when
+          # installed without recommends (run 46801150993).
+          if ! command -v clang++ >/dev/null || ! dpkg-query -W -f='${Status}' libclang-rt-18-dev 2>/dev/null | grep -qx 'install ok installed'; then
+            # Disposable CI container only; use its configured distribution repositories.
+            apt-get update
+            apt-get install -y --no-install-recommends clang libclang-rt-18-dev
+          fi
+          command -v clang++
+          g++ --version
+          clang++ --version
+          # Exercise the actual required sanitizer link/run, not just compiler discovery.
+          smoke=$(mktemp -d)
+          trap 'rm -rf "$smoke"' EXIT
+          printf '%s\n' 'int main() { return 0; }' | clang++ -x c++ - -std=c++17 -O1 -g -Wall -Wextra -Werror -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -no-pie -o "$smoke/sanitizer-probe"
+          "$smoke/sanitizer-probe"
+          echo 'Clang ASan/UBSan preflight PASS'
+          window="$root/candidate/platform/dac-dma-p27/evidence/cooperative-runtime"
+          test "$(git hash-object "$window/run_window.py")" = ce2a7aff70fc30a9347c8058af678b78109f2d41
+          test "$(git hash-object "$window/staged_window.inc")" = 4fd2da4bc55eca966e7cf33d32e02107a6de887f
+          work="$root/p27-cumulative-work"
+          sdk="$IDF_PATH"
+          # Unchanged cumulative runner: checks SDK/config/consumer provenance and
+          # mandatory inherited native gates. No SDK mutation during preparation.
+          bash "$p/qualify_target.sh" --prepare-only "$sdk" "$root/consumer" "$sup" "$work"
+          r="$work/receipts"
+          test -s "$r/full-body-native.log"
+          test ! -e "$r/native-pending.txt"
+          git -C "$root/transport" show "756315b7c50b136218c8865f8cb8c17823d3cff3^^^:platform/dac-dma-p27/evidence/integration-028-readyowner/receipt-verifier.py" > "$smoke/prior.py"
+          test "$(git hash-object "$smoke/prior.py")" = 4e1f052b86bacd4c50d8bee1d9b42599303fd2ec
+          python3 "$stage/test_abi_receipt.py" "$stage/receipt-verifier.py" "$smoke/prior.py" | tee "$r/abi-verifier-native.log"
+          # Preserve QA122 independent original archive/stage admission; don't repeat restoration.
+          python3 "$stage/stage.py" "$stage" "$work/readyowner" | tee "$r/readyowner-prepare.log"
+          donor="$root/transport/platform/dac-dma-p27/evidence/integration-033-platform127"
+          test "$(git hash-object "$donor/stage-finite.py")" = f5a6d8142baca120e49a3cc47689c4b11b1aea90
+          python3 "$donor/stage-finite.py" "$donor" "$work/readyowner" | tee "$r/finite-stage.log"
+          cp "$work/readyowner/transport-receipt.json" "$r/original-transport-receipt.json"
+          cp "$work/readyowner/rows4/manifest.json" "$r/manifest-4.json"
+          cp "$work/readyowner/rows8/manifest.json" "$r/manifest-8.json"
+          printf '%s\n' 'Independent exact archive/stage admission QA122: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7390686699' > "$r/independent-host.txt"
+          printf '%s\n' 'Prior mapping-only verifier QA120: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7387289685; QA123 exact-TU defect: https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7392088028; correction independently accepted QA126; finite successor source independently admitted QA127 https://github.com/techrote/cyd-SYNTH-VIBEWARE/issues/7#issuecomment-7397382144' >> "$r/independent-host.txt"
+          git -C "$root/transport" rev-parse HEAD 'HEAD^{tree}' > "$r/transport-head.txt"
+          p="$root/candidate/platform/dac-dma-p27"
+          # Remaining steps mirror the pinned prior compile-only runner, with
+          # project path changed to the composed window and extra retained symbol.
+          cat > "$work/link-window.sh" <<'LINK_WINDOW'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          sdk=$1; work=$2; r=$3; p=$4
+          export IDF_PATH="$sdk"
+          dac=components/esp_driver_dac
+          for item in dac_continuous.c dac_common.c linker.lf; do
+            cp "$work/stage/overlay/$dac/$item" "$sdk/$dac/$item"
+          done
+          test "$(git hash-object "$sdk/$dac/dac_continuous.c")" = c729391d052f8892e3e959cd92d93161ceaba71e
+          test "$(git hash-object "$sdk/$dac/dac_common.c")" = 567de7430375a5324039632e60bba152b479e3ae
+          test "$(git hash-object "$sdk/$dac/linker.lf")" = 6031cc7419d2b4a872fd1893f4f2c0bdae8c3b78
+          git -C "$sdk" diff -- "$dac/dac_continuous.c" "$dac/dac_common.c" "$dac/linker.lf" > "$r/sdk-overlay.diff"
+          # Preserve the frozen SDK assertion macro witness (silent/normal/disabled).
+          witness="$work/assert-witness"; mkdir "$witness"
+          cp "$sdk/components/newlib/platform_include/assert.h" "$witness/assert.h"
+          for silent in 0 1; do
+            printf '#define CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT %s\n' "$silent" > "$witness/sdkconfig.h"
+            gcc -std=c11 -Wall -Wextra -Werror -O2 -I "$witness" "$p/assert_contract.c" -o "$witness/test"
+            "$witness/test"; rc=0; "$witness/test" fail || rc=$?; test "$rc" = 86
+            printf 'mode=%s normal=0 failure=%s PASS\n' "$silent" "$rc" | tee -a "$r/assert-contract.txt"
+          done
+          if gcc -DNDEBUG -I "$witness" "$p/assert_contract.c" -o "$witness/disabled" 2>"$witness/negative.log"; then
+            echo 'FAIL: disabled assertions accepted' >&2; exit 1
+          fi
+          grep -F 'Assertions must not be disabled' "$witness/negative.log" >> "$r/assert-contract.txt"
+          set +u
+          . "$sdk/export.sh"
+          set -u
+          idf.py --version >> "$r/sdk.txt"
+          xtensa-esp32-elf-ld --version >> "$r/sdk.txt"
+          # Explicitly express the pinned flash-only DROM (R) contract;
+          # preserve the original non-flash branch, contents and alignment.
+          ldscript="$sdk/components/esp_system/ld/esp32/sections.ld.in"
+          test "$(git hash-object "$ldscript")" = 066994b743ec08ece5173a7dbdbe691a0d761bef
+          test "$(git hash-object "$sdk/components/esp_system/ld/esp32/memory.ld.in")" = e0b2517ff874e7a8428e55ba5d7476b8239e62e6
+          test "$(grep -Fxc '  .flash.rodata : ALIGN(0x10)' "$ldscript")" = 1
+          sed -i 's/^  \.flash\.rodata : ALIGN(0x10)$/#ifdef CONFIG_APP_BUILD_USE_FLASH_SECTIONS\n  .flash.rodata (READONLY) : ALIGN(0x10)\n#else\n  .flash.rodata : ALIGN(0x10)\n#endif/' "$ldscript"
+          test "$(grep -Fxc '  .flash.rodata (READONLY) : ALIGN(0x10)' "$ldscript")" = 1
+          git -C "$sdk" diff -- components/esp_system/ld/esp32/sections.ld.in > "$r/flash-rodata-linker.diff"
+          test -s "$r/flash-rodata-linker.diff"
+          stage=$5; receipts="$r"; diagnostic_rc=0; placement_rc=0
+          for rows in 4 8; do
+          r="$receipts/rows$rows"; mkdir "$r"
+          project="$work/readyowner/rows$rows"; build="$work/build-$rows"
+          idf.py -C "$project" -B "$build" -D IDF_TARGET=esp32 build 2>&1 | tee "$r/build.log"
+          cp "$build/cyd_dma_p27.map" "$r/"; cp "$project/sdkconfig" "$r/"
+          sha256sum "$build/cyd_dma_p27.elf" > "$r/elf.sha256"
+          xtensa-esp32-elf-nm -S "$build/cyd_dma_p27.elf" > "$r/symbols.txt"
+          # Successor addresses may move; retain DROM range, size, R class and strict ELF mapping.
+          if grep -Fx 'CONFIG_APP_BUILD_USE_FLASH_SECTIONS=y' "$r/sdkconfig" &&
+             grep -E '^3f[4567][[:xdigit:]]{5}[[:space:]]+0*28[[:space:]]+[Rr][[:space:]]+cyd_dma_ready_profile$' "$r/symbols.txt" &&
+             grep -E '^3f[4567][[:xdigit:]]{5}[[:space:]]+0*24[[:space:]]+[Rr][[:space:]]+cyd_dma_cooperative_abi_sizes$' "$r/symbols.txt"; then
+            echo 'PASS: successor DROM range/sizes with R classification' > "$r/drom-placement.txt"
+          else
+            placement_rc=1; echo 'FAIL: flash config or DROM location/size/class changed' > "$r/drom-placement.txt"
+          fi
+          # Capture exact type/size/section/load operands and bounded object bytes before strict verification.
+          bash "$stage/collect-layout.sh" "$build/cyd_dma_p27.elf" "$r" xtensa-esp32-elf- > "$r/layout-collector.log" 2>&1 || diagnostic_rc=$?
+          for symbol in app_main cyd_dma_cooperative_step cyd_dma_cooperative_metrics cyd_dma_cooperative_abi_sizes cyd_dma_ready_step cyd_dma_ready_mute cyd_dma_ready_arm cyd_dma_ready_metrics cyd_dma_ready_profile cyd_dma_worker_start cyd_dma_worker_stop cyd_dma_shutdown_request cyd_dma_shutdown_poll cyd_dma_stage_block cyd_dma_stage_touch cyd_dma_stage_rows cyd_dma_stage_mute cyd_dma_stage_capture cyd_dma_stage_intent cyd_dma_stage_rearm cyd_dma_stage_lease_poll dac_continuous_new_channels dac_continuous_start_async_writing dac_continuous_write_asynchronously dac_continuous_disable __assert_func; do
+            grep -E "[[:space:]]$symbol$" "$r/symbols.txt"
+          done
+          xtensa-esp32-elf-objdump -d "$build/cyd_dma_p27.elf" > "$r/disassembly.txt"
+          idf.py -C "$project" -B "$build" -D IDF_TARGET=esp32 size | tee "$r/size.txt"
+          for option in DAC_DMA_AUTO_16BIT_ALIGN DAC_ISR_IRAM_SAFE DAC_CTRL_FUNC_IN_IRAM COMPILER_OPTIMIZATION_CHECKS_SILENT COMPILER_OPTIMIZATION_ASSERTIONS_SILENT; do
+            grep -Fx "CONFIG_${option}=y" "$r/sdkconfig"
+          done
+          grep -Fx 'CONFIG_COMPILER_OPTIMIZATION_ASSERTION_LEVEL=1' "$r/sdkconfig"
+          if grep -Fx 'CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE=y' "$r/sdkconfig"; then exit 1; fi
+          helper_rc=0
+          if test "$(grep -c -E '[[:space:]]s_dac_load_data_into_buf$' "$r/symbols.txt")" = 1 &&
+             grep -E '^400[89][[:xdigit:]]{4}[[:space:]]+[[:xdigit:]]+[[:space:]]+[tT][[:space:]]+s_dac_load_data_into_buf$' "$r/symbols.txt" | tee "$r/refill-helper-placement.txt"; then
+            echo 'PASS: linked refill helper in IRAM (placement only)' | tee -a "$r/refill-helper-placement.txt"
+          else
+            helper_rc=1; echo 'FAIL: missing, ambiguous or non-IRAM refill helper' | tee -a "$r/refill-helper-placement.txt"
+          fi
+          screen_rc=0
+          python3 "$p/audit_iram.py" "$r/disassembly.txt" | tee "$r/iram-audit.txt" || screen_rc=$?
+          # Evidence for independent inspection, not a cache or atomic correctness pass.
+          grep -E '(__atomic_|[[:space:]]s32c1i[[:space:]]|IdfBridge|ShutdownSupervisor)' "$r/disassembly.txt" > "$r/atomic-review.txt" || true
+          printf '%s\n' 'Inspect app_main, neutral stores, callback gate atomics and all unresolved cache edges; no target timing, electrical or execution evidence.' > "$r/review-required.txt"
+          test "$helper_rc" = 0
+          test "$screen_rc" = 0
+          done
+          r="$receipts"
+          pair_rc=0
+          python3 "$stage/receipt-verifier.py" "$work/build-4/cyd_dma_p27.elf" "$work/build-8/cyd_dma_p27.elf" 2>"$r/paired-verifier.stderr" | tee "$r/readyowner-profile.json" || pair_rc=$?
+          cat "$r/paired-verifier.stderr" >&2
+          # Preserve unaffected ABI words, measure changed nested owner/window sizes.
+          resource_rc=0
+          if test "$pair_rc" = 0; then
+            python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); old={"four":(3424,3320),"eight":(5984,5880)}; p="version rows width height scratch owner_alignment raster metrics pointer_bytes".split(); a="version metric stats staged_alignment metrics_snapshot metrics_alignment pointer_bytes".split(); ok=all({x:d[k]["profile"][x] for x in p}==dict(zip(p,[1,n,320,240,n*640,8,5244,648,4])) and {x:d[k]["cooperative_abi"][x] for x in a}==dict(zip(a,[1,72,312,8,648,8,4])) for k,n in [("four",4),("eight",8)]); delta={k:{"owner":d[k]["profile"]["owner"]-o,"staged":d[k]["cooperative_abi"]["staged_window"]-s,"running":d[k]["cooperative_abi"]["running_window"]-736} for k,(o,s) in old.items()}; ok=ok and d["owner_bytes_saved"]==2560 and d["scratch_bytes_saved"]==2560 and delta["four"]==delta["eight"]; print(json.dumps({"unchanged_fields_and_profile_deltas_match":ok,"measured_delta_bytes":delta},sort_keys=True)); sys.exit(0 if ok else 1)' "$r/readyowner-profile.json" > "$r/resource-continuity.txt" 2>&1 || resource_rc=$?
+          else
+            resource_rc=1; echo 'NOT RUN: strict verifier failed' > "$r/resource-continuity.txt"
+          fi
+          # A diagnostic capture is not acceptance; retain the failed gate and its receipt.
+          printf 'collector_rc=%s\npaired_verifier_rc=%s\nplacement_rc=%s\nresource_rc=%s\n' "$diagnostic_rc" "$pair_rc" "$placement_rc" "$resource_rc" > "$r/paired-status.txt"
+          # No binaries may be included in the receipt tree.
+          test -z "$(find "$r" -type f \( -iname '*.elf' -o -iname '*.bin' -o -iname '*.hex' \) -print)"
+          (cd "$r" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          test -s "$r/SHA256SUMS"
+          test "$diagnostic_rc" = 0
+          test "$pair_rc" = 0
+          test "$placement_rc" = 0
+          test "$resource_rc" = 0
+          test -s "$r/readyowner-profile.json"
+          # Publish ONLY receipts/, never work/stage, work/build, ELF or firmware.
+          LINK_WINDOW
+          bash -n "$work/link-window.sh"
+          bash "$work/link-window.sh" "$sdk" "$work" "$r" "$p" "$stage"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: p27-cooperative-140-dual-profile-drom-receipts-no-firmware
+          path: p27-cumulative-work/receipts/
+          if-no-files-found: warn

@@ -1,0 +1,44 @@
+{
+  "base": "c2640e0c290a3411c6be1460f0cdfcbb6c6c2009",
+  "donor": "PLATFORM123-126 / independent batch admission pending",
+  "files": {
+    "CMakeLists.txt": "9b1519c5e7988378027c46130329673819777d9d",
+    "main/CMakeLists.txt": "43d021b024ae0e1f4787fb09c978945aadd1ec66",
+    "main/consumer/core.hpp": "795adf3691a93badda0371e4c4f7b07d64b5ef7f",
+    "main/consumer/panel.hpp": "0c36fdd78f9c857e3c0d02e782d099dc42f6bc78",
+    "main/consumer/strip.hpp": "504f71f4948ad62c320e171ee5952f560224bb0a",
+    "main/consumer/touch.hpp": "b4cecd86d4691b0a9fe8c785e011b5033e0cf001",
+    "main/cooperative.hpp": "7b82d23364efbdd6c3fc8e9d0f01fef481b22dd8",
+    "main/dma_session.hpp": "fa1390dfa5193eba576d7c285acc27d25d129b6a",
+    "main/fresh_intent.hpp": "d695f23c6f1e39e37ecc048fe8cf3856c7432157",
+    "main/idf_bridge.hpp": "2f805df8281f6a43ae8886017a7c2019b4c3baf3",
+    "main/lease_monitor.hpp": "73156fc80f7a0c27c4781e8efa8ed15f514ff796",
+    "main/main.cpp": "bb76e59c87d07ad7dec4b429fbce859a5885713f",
+    "main/metrics_snapshot.inc": "61284c0b694dedf9e092c5a41890ebca92811c35",
+    "main/ready_owner.inc": "3fb47a156d727454b3e1527bced26761b24107e4",
+    "main/ready_owner_link.inc": "86cbfd0f5c000c4eba82bfd0eae4eab1d3e14abd",
+    "main/running_window.hpp": "fd74512ac0b6fb4bbf9e91c10a2cdb26f23d72ca",
+    "main/shutdown_supervisor.hpp": "b986dc3195d52e3b952187a0685b9eaf08a3ce53",
+    "main/staged_window.inc": "bb53deb5e76fe39dd3b490018fadbefa04ebb501",
+    "sdkconfig.defaults": "be25168231f4a792145cce3a71949ddfa9069b41"
+  },
+  "original_manifest": "ddd2dad416180d15431e82bc95df327f7c9bc807",
+  "patch_blobs": [
+    "3c61bbdb6fa961ba415f916f3246cfee625ee036",
+    "bc0e9dc98a5c6a8f20039d5537fdaaabe2b1a3cf",
+    "3456de139944c9f872da7f085c33da8f35d600b3",
+    "a674471f421aec6882076cad23ebfe9a9f17485d",
+    "490f4640be17a399ffe7998ca2b9a88bee3fe291"
+  ],
+  "required_new_symbols": [
+    "cyd_dma_cooperative_step",
+    "cyd_dma_cooperative_metrics",
+    "cyd_dma_cooperative_abi_sizes",
+    "cyd_dma_ready_step",
+    "cyd_dma_ready_mute",
+    "cyd_dma_ready_arm",
+    "cyd_dma_ready_metrics",
+    "cyd_dma_ready_profile"
+  ],
+  "rows": 4
+}
