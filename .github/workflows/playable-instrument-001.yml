@@ -1,0 +1,84 @@
+name: PLAYABLE-001 native instrument qualification
+on:
+  push:
+    branches: [integration/playable-instrument-convergence-001]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify donor blobs
+        run: |
+          tail -n +2 applications/playable-001/DONORS.txt | while read -r sha path; do
+            test "$(git hash-object "$path")" = "$sha" || exit 1
+          done
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0
+      - run: cmake -S applications/playable-001 -B build-playable -DCMAKE_BUILD_TYPE=Release && cmake --build build-playable --parallel 2
+      - run: ctest --test-dir build-playable --output-on-failure
+      - run: python applications/playable-001/qualify.py build-playable/libplayable.so media
+      - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playable-linux-media-HOLD
+          path: media/
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify donor blobs
+        shell: bash
+        run: |
+          tail -n +2 applications/playable-001/DONORS.txt | while read -r sha path; do
+            test "$(git hash-object "$path")" = "$sha" || exit 1
+          done
+      - run: cmake -S applications/playable-001 -B build-playable -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+      - run: cmake --build build-playable --config Release --parallel 2
+      - run: ctest --test-dir build-playable -C Release --output-on-failure
+      - run: python applications/playable-001/qualify.py build-playable/Release/playable.dll media
+      - uses: actions/download-artifact@v4
+        with:
+          name: spectral-radio-windows
+          run-id: 47118419130
+          github-token: ${{ github.token }}
+          path: donor-artifact
+      - name: Package and verify extracted evaluator (HOLD)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $zip='donor-artifact/spectral-radio-windows.zip'
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'F923A23E73482A100B6F4F7A3637BB7752872DFB77CAA04F30E318F4316DF94A') { throw 'donor archive mismatch' }
+          Expand-Archive $zip donor-runtime
+          New-Item -ItemType Directory package | Out-Null
+          Copy-Item donor-runtime/runtime,donor-runtime/notices -Destination package -Recurse
+          Copy-Item donor-runtime/SDL2.dll -Destination package
+          Copy-Item build-playable/Release/playable.dll -Destination package
+          Copy-Item applications/playable-001/player.py,applications/playable-001/README.md,applications/playable-001/DONORS.txt,'applications/playable-001/Start VIBEWARE.cmd' -Destination package
+          Copy-Item media -Destination package -Recurse
+          git rev-parse HEAD | Set-Content package/source-commit.txt
+          git rev-parse 'HEAD^{tree}' | Set-Content package/source-tree.txt
+          git archive --format=zip --output=package/native-source.zip HEAD applications/playable-001 instruments/phasespace/core.hpp instruments/chronogrid/core.hpp instruments/membrane/core.hpp instruments/membrane/numeric_table.hpp instruments/xenobio/core.hpp desktop/spectral-radio/bridge.cpp platform/radio/radio_surface_binding.hpp cluster/spectral/morph
+          $entries=Get-ChildItem package -File -Recurse | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.FullName.Substring((Resolve-Path package).Path.Length+1).Replace('\','/'))" }
+          $entries | Set-Content package/files.sha256
+          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-Playable-Windows-HOLD.zip'
+          Expand-Archive 'VIBEWARE-Playable-Windows-HOLD.zip' 'extracted owner evaluator'
+          Push-Location 'extracted owner evaluator'
+          try {
+            Get-Content files.sha256 | ForEach-Object {
+              $parts=$_ -split '  ',2
+              if ((Get-FileHash -LiteralPath $parts[1] -Algorithm SHA256).Hash.ToLower() -ne $parts[0]) { throw "File mismatch: $($parts[1])" }
+            }
+            & .\runtime\python.exe -I -B -S player.py --smoke
+            if ($LASTEXITCODE -ne 0) { throw 'extracted evaluator failed' }
+          } finally { Pop-Location }
+          (Get-FileHash 'VIBEWARE-Playable-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-Playable-Windows-HOLD.sha256'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playable-windows-owner-HOLD
+          path: |
+            VIBEWARE-Playable-Windows-HOLD.zip
+            VIBEWARE-Playable-Windows-HOLD.sha256
