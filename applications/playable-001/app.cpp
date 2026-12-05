@@ -78,9 +78,12 @@ struct App {
   case 4:app_contact(spectral,unsigned(down),px,py);break;
   default:poly.contact(down,px,py,kind==1);break;}
  }
- void render(int16_t* out){
-  for(unsigned i=0;i<count;++i){dispatch(events[i].kind,events[i].x,events[i].y);}
+ void commit_controls(){
+  for(unsigned i=0;i<count;++i)dispatch(events[i].kind,events[i].x,events[i].y);
   count=0;
+ }
+ void render(int16_t* out){
+  commit_controls();
   std::array<int16_t,block> mono{};
   switch(id){case 0:ps.tick(uint32_t(samples*1000/24000));ps.heartbeat();pe.render(ps.c.pack(),mono.data(),block,&pp);pt.drain(pp);break;
   case 1:++gs.c.seq;ge.render(gs.c,mono.data(),block,&gt);break;
@@ -125,6 +128,7 @@ API void vi_mode(void* p,unsigned m){static_cast<App*>(p)->set_mode(m);}
 API unsigned vi_preset(void* p,unsigned n){return unsigned(static_cast<App*>(p)->set_preset(n));}
 API void vi_block(void* p,int16_t* pcm){static_cast<App*>(p)->render(pcm);}
 API void vi_frame(void* p,uint16_t* rgb){static_cast<App*>(p)->frame(rgb);}
+API void vi_commit_controls(void* p){static_cast<App*>(p)->commit_controls();}
 API void vi_save(void* p,uint32_t* a){static_cast<App*>(p)->save(a);}
 API unsigned vi_load(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->load(a));}
 API void vi_stats(void* p,uint32_t* a){auto& v=*static_cast<App*>(p);a[0]=v.id;a[1]=v.preset();a[2]=v.peak;a[3]=v.generation;a[4]=v.mode;a[5]=v.overflows;a[6]=uint32_t(v.samples);app_stats(v.spectral,a+7);}

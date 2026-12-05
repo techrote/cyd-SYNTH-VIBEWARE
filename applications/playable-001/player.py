@@ -40,7 +40,7 @@ class Core:
         for name, ret, args in [('contact', None, (U,I,I)), ('cancel',None,()), ('select',None,(U,)),
                                 ('mode',None,(U,)), ('preset',U,(U,)), ('block',None,(C.POINTER(C.c_int16),)),
                                 ('frame',None,(C.POINTER(C.c_uint16),)), ('stats',None,(C.POINTER(U),)),
-                                ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
+                                ('commit_controls',None,()), ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
                                 ('mix_toggle',None,()), ('mix_get',None,(C.POINTER(U),)),
                                 ('mix_set',U,(C.POINTER(U),)),
                                 ('poly_key',None,(U,U)), ('poly_get',None,(C.POINTER(U),)),
@@ -81,7 +81,11 @@ class Core:
         return valid_poly(values) and bool(self.poly_set((U*5)(*values)))
 
     def document(self):
-        return {'version': 4, 'core': self.snapshot(), 'mix': self.mix()[:4], 'poly': self.poly()[:3]+self.poly()[7:9]}
+        # Save is an ordering boundary: apply accepted queued touch controls
+        # without advancing DSP/sample time before serializing state.
+        self.commit_controls()
+        poly=self.poly()
+        return {'version': 4, 'core': self.snapshot(), 'mix': self.mix()[:4], 'poly': poly[:3]+poly[7:9]}
 
     def restore_document(self, doc):
         poly = [0,0,55,0,120]

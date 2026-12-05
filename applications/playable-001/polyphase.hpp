@@ -78,7 +78,7 @@ public:
  void release_touch(){if(hold)latched|=touch_notes;touch_notes=0;root=notes;}
  void play(unsigned n){if(n>=notes||n==root)return;const auto before=desired();if(hold)latched|=touch_notes;root=n;touch_notes=chord(n,settings.chord);refresh(before);}
  void panic(){
-  suppressed|=keys;touch_notes=latched=0;root=notes;hold=false;reset_arp();
+  suppressed|=keys;touch_notes=latched=0;root=notes;hold=false;bottom=0;reset_arp();
   for(auto& v:voices)if(v.note<notes){v.gate=false;int16_t sample=0;v.engine.render(control(v,true).pack(),&sample,1);v.note=notes;v.tail=0;}
  }
  void render(int16_t* pcm){
@@ -105,6 +105,13 @@ public:
  }
  void contact(bool down,unsigned x,unsigned y,bool first){
   if(!down){bottom=0;release_touch();return;}
+  // A performance-strip contact owns ARP or RATE until release. Crossing
+  // vertically into TONE/notes must never retarget that held touch. RATE
+  // updates only while the pointer remains in its strip; outside freezes.
+  if(bottom){
+   if(bottom==2&&y>=204){Settings next=settings;next.bpm=60u+unsigned(x-150)*180u/169u;set(next);}
+   return;
+  }
   if(first&&y<32){settings.patch=std::min(5u,x*6u/320u);return;}
   if(first&&y<64&&y>=32){unsigned k=x/64;if(k<4)settings.chord=k;else sustain_toggle();return;}
   if(y>=64&&y<96&&(first||root==notes)){settings.tone=x*100u/319u;return;}

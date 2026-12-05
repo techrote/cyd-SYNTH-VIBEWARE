@@ -30,6 +30,7 @@ jobs:
       - run: python applications/playable-001/arpeggio_qualify.py build-playable/libplayable.so media/arpeggio
       - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke
       - run: python applications/playable-001/close_test.py build-playable/libplayable.so
+      - run: python applications/playable-001/control_order_test.py build-playable/libplayable.so
       - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke --latency safe --stall-ms 20
       - uses: actions/upload-artifact@v4
         with:
@@ -66,7 +67,7 @@ jobs:
           Copy-Item donor-runtime/runtime,donor-runtime/notices -Destination package -Recurse
           Copy-Item donor-runtime/SDL2.dll -Destination package
           Copy-Item build-playable/Release/playable.dll -Destination package
-          Copy-Item applications/playable-001/player.py,applications/playable-001/close_test.py,applications/playable-001/README.md,applications/playable-001/DONORS.txt,'applications/playable-001/Start VIBEWARE.cmd' -Destination package
+          Copy-Item applications/playable-001/player.py,applications/playable-001/close_test.py,applications/playable-001/control_order_test.py,applications/playable-001/README.md,applications/playable-001/DONORS.txt,'applications/playable-001/Start VIBEWARE.cmd' -Destination package
           Copy-Item media -Destination package -Recurse
           git rev-parse HEAD | Set-Content package/source-commit.txt
           git rev-parse 'HEAD^{tree}' | Set-Content package/source-tree.txt
@@ -85,6 +86,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'extracted evaluator failed' }
             & .\runtime\python.exe -I -B -S close_test.py .\playable.dll
             if ($LASTEXITCODE -ne 0) { throw 'extracted close-only regression failed' }
+            & .\runtime\python.exe -I -B -S control_order_test.py .\playable.dll
+            if ($LASTEXITCODE -ne 0) { throw 'extracted control-order regression failed' }
             & .\runtime\python.exe -I -B -S player.py --smoke --latency safe --stall-ms 20
             if ($LASTEXITCODE -ne 0) { throw 'extracted safe-profile evaluator failed' }
           } finally { Pop-Location }
