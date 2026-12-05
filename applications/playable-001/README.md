@@ -1,6 +1,6 @@
 # VIBEWARE PLAYABLE-001 — native application / Draft HOLD
 
-This is a desktop-only convergence on published donor head 2caf7e1db461759be9ed99d0a8ef76f1ec23f184 (#62). It does not compose or activate the withheld PLATFORM cumulative runtime. Existing donor files are included/compiled unchanged, not forked; see DONORS.txt. No physical board, firmware, SDK or mainline changes.
+This is a desktop-only convergence on published donor head 2caf7e1db461759be9ed99d0a8ef76f1ec23f184 (#62). It does not compose or activate the withheld PLATFORM cumulative runtime. Existing donor files remain unchanged, not forked; see DONORS.txt. MEMBRANE has one authenticated build-local compatibility adaptation: its original bounded material-selector expression is explicitly converted to unsigned to satisfy MSVC C4267 under /W4 /WX. CMake checks both the original and generated SHA256; no DSP arithmetic or table change. No physical board, firmware, SDK or mainline changes.
 
 ## Play
 

@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG // This stress executable always evaluates its assertions.
+#endif
 #include <array>
 #include <cassert>
 #include <cstdint>

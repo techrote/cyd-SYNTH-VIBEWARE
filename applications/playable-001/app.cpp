@@ -1,7 +1,7 @@
 // Isolated desktop application; no target activation or shared-runtime edits.
 #include "instruments/phasespace/core.hpp"
 #include "instruments/chronogrid/core.hpp"
-#include "instruments/membrane/core.hpp"
+#include "membrane_compat.hpp" // exact donor with one authenticated explicit conversion
 #include "instruments/xenobio/core.hpp"
 #include <array>
 #include <atomic>
