@@ -10,9 +10,11 @@ import os
 from pathlib import Path
 import struct
 import sys
+import threading
 import time
 import wave
 
+LATENCY = {'low': 3, 'balanced': 6, 'safe': 10}
 P, U, I, S = C.c_void_p, C.c_uint32, C.c_int, C.c_char_p
 NAMES = ('PHASESPACE', 'CHRONOGRID', 'MEMBRANE', 'XENOBIO', 'SPECTRAL')
 GUIDES = ('Hold XY; bottom patch, quantize, morph, loop', 'Paint steps; bottom play, restart, tempo',
@@ -36,7 +38,9 @@ class Core:
         for name, ret, args in [('contact', None, (U,I,I)), ('cancel',None,()), ('select',None,(U,)),
                                 ('mode',None,(U,)), ('preset',U,(U,)), ('block',None,(C.POINTER(C.c_int16),)),
                                 ('frame',None,(C.POINTER(C.c_uint16),)), ('stats',None,(C.POINTER(U),)),
-                                ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),))]:
+                                ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
+                                ('mix_toggle',None,()), ('mix_get',None,(C.POINTER(U),)),
+                                ('mix_set',U,(C.POINTER(U),))]:
             f = bind(lib, 'vi_'+name, ret, P, *args)
             setattr(self, name, lambda *a, fn=f: fn(self.ptr,*a))
 
@@ -59,13 +63,38 @@ class Core:
         return bool(self.load((U*32)(*values)))
 
 
+    def mix(self):
+        a = (U*5)(); self.mix_get(a); return list(a)
+
+    def set_mix(self, values):
+        if not valid_mix(values): return False
+        return bool(self.mix_set((U*4)(*values)))
+
+    def document(self):
+        return {'version': 2, 'core': self.snapshot(), 'mix': self.mix()[:4]}
+
+    def restore_document(self, doc):
+        if isinstance(doc, list):
+            values, settings = doc, [100,0,35,35]
+        elif isinstance(doc, dict) and set(doc)=={'version','core','mix'} and type(doc['version']) is int and doc['version']==2:
+            values, settings = doc['core'], doc['mix']
+        else: return False
+        if not valid_mix(settings) or not self.restore(values): return False
+        return self.set_mix(settings)
+
+
+def valid_mix(values):
+    return (isinstance(values,list) and len(values)==4 and
+            all(type(v) is int and 0<=v<=limit for v,limit in zip(values,(100,3,100,60))))
+
+
 class AudioSpec(C.Structure):
     _fields_ = [('freq',I),('format',C.c_uint16),('channels',C.c_uint8),('silence',C.c_uint8),
                 ('samples',C.c_uint16),('padding',C.c_uint16),('size',U),('callback',P),('userdata',P)]
 
 
 class Player:
-    def __init__(self, core, preset_file, capture_file):
+    def __init__(self, core, preset_file, capture_file, latency="balanced"):
         self.c = core
         self.preset_file, self.capture_file = Path(preset_file), Path(capture_file)
         lib = C.CDLL(os.environ.get('SDL2_LIBRARY') or (str(Path(__file__).resolve().parent/'SDL2.dll') if os.name=='nt' else C.util.find_library('SDL2-2.0')))
@@ -79,7 +108,10 @@ class Player:
         self.queue=f('QueueAudio',I,U,P,U); self.queued=f('GetQueuedAudioSize',U,U)
         self.update=f('UpdateTexture',I,P,P,P,I); self.copy=f('RenderCopy',I,P,P,P,P); self.present=f('RenderPresent',None,P)
         self.generation=core.status()[3]; self.frames=self.blocks=self.empty=self.highwater=0
-        self.held=False; self.recording=None; self.notice=''; self.focus=True
+        self.target=LATENCY[latency]*512; self.latency=latency
+        self.resets=0; self.expected_empty=True; self.slot=0; self.next_title=0
+        self.frame_max_ms=0.0
+        self.held=False; self.recording=None; self.writer=None; self.capture_result=''; self.notice=''; self.focus=True
         self.require(f('Init',I,U)(0x30)==0)
         try:
             self.win=f('CreateWindow',P,S,I,I,I,I,U)(b'CYD VIBEWARE',0x2fff0000,0x2fff0000,640,480,0); self.require(self.win)
@@ -96,23 +128,44 @@ class Player:
         if not ok: raise RuntimeError((self.error() or b'SDL error').decode(errors='replace'))
 
     def close(self):
+        # Retire audio before any disk join or final capture serialization.
         try:
-            self.finish_capture()
-        finally:
             if self.device: self.clear(self.device); self.close_audio(self.device); self.device=0
             if self.texture: self.destroy_texture(self.texture); self.texture=None
             if self.renderer: self.destroy_renderer(self.renderer); self.renderer=None
             if self.win: self.destroy_window(self.win); self.win=None
             self.quit()
+        finally:
+            self.finish_capture()
+            if self.writer: self.writer.join(); self.writer=None
+
+    def poll_capture(self):
+        if self.writer and not self.writer.is_alive():
+            self.writer.join(); self.writer=None; self.notice=self.capture_result
 
     def finish_capture(self):
-        if self.recording is not None:
-            with wave.open(str(self.capture_file),'wb') as w:
-                w.setparams((2,2,24000,0,'NONE','not compressed')); w.writeframes(self.recording)
-            self.recording=None; self.notice='WAV saved'
+        if self.recording is None: return
+        # One bounded detached buffer; the writer never accesses native/SDL state.
+        data=self.recording; self.recording=None
+        path=self.capture_file; tmp=path.with_suffix(path.suffix+'.tmp')
+        def write():
+            try:
+                with wave.open(str(tmp),'wb') as w:
+                    w.setparams((2,2,24000,0,'NONE','not compressed')); w.writeframes(data)
+                os.replace(tmp,path); self.capture_result='WAV saved'
+            except (OSError,wave.Error) as e: self.capture_result=f'WAV save failed: {e}'
+        self.notice='Saving WAV'; self.writer=threading.Thread(target=write,name='vibeware-wav-writer')
+        self.writer.start()
+
+    def clear_audio(self):
+        self.clear(self.device); self.resets+=1; self.expected_empty=True
 
     def panic(self):
-        self.c.cancel(); self.held=False; self.clear(self.device)
+        self.c.cancel(); self.held=False; self.clear_audio(); self.generation=self.c.status()[3]
+
+    def slot_path(self):
+        if self.slot==0: return self.preset_file
+        return self.preset_file.with_name(f'{self.preset_file.stem}-{self.slot+1}{self.preset_file.suffix}')
 
     def contact(self, down, x, y):
         self.c.contact(int(down),x//2,y//2)
@@ -123,49 +176,67 @@ class Player:
         if 30<=code<=34: c.select(code-30)
         elif code==41 or code==16: self.panic()
         elif code==19: c.preset((info[1]+1)%6)
+        elif code==27: c.mix_toggle()
+        elif 58<=code<=61: self.slot=code-58; self.notice=f'Preset slot {self.slot+1}'
+        elif code==62:
+            modes=tuple(LATENCY); self.latency=modes[(modes.index(self.latency)+1)%len(modes)]; self.target=LATENCY[self.latency]*512; self.notice=f'Latency {self.latency}'
+        elif code in (9,45,46,47,48):
+            settings=c.mix()[:4]
+            if code==9: settings[1]=(settings[1]+1)%4
+            elif code in (45,46): settings[0]=max(0,min(100,settings[0]+(5 if code==46 else -5)))
+            else: settings[2]=max(0,min(100,settings[2]+(5 if code==48 else -5)))
+            c.set_mix(settings)
         elif code==21: c.mode(0 if info[4] else 1)
         elif code==5: c.mode(1 if info[4]==2 else 2)
         elif code==22:
-            tmp=self.preset_file.with_suffix('.tmp')
+            path=self.slot_path(); tmp=path.with_suffix(path.suffix+'.tmp')
             try:
-                tmp.write_text(json.dumps(c.snapshot()),encoding='utf-8'); os.replace(tmp,self.preset_file); self.notice='Preset saved'
+                tmp.write_text(json.dumps(c.document()),encoding='utf-8'); os.replace(tmp,path); self.notice=f'Preset {self.slot+1} saved'
             except OSError as e: self.notice=str(e)
         elif code==15:
             try:
-                if self.preset_file.stat().st_size>4096: raise ValueError('oversized preset')
-                self.notice='Preset loaded' if c.restore(json.loads(self.preset_file.read_text(encoding='utf-8'))) else 'Invalid preset refused'
+                path=self.slot_path()
+                if path.stat().st_size>4096: raise ValueError('oversized preset')
+                self.notice=f'Preset {self.slot+1} loaded' if c.restore_document(json.loads(path.read_text(encoding='utf-8'))) else 'Invalid preset refused'
             except (OSError,ValueError) as e: self.notice=str(e)
         elif code==14:
-            if self.recording is None: self.recording=bytearray(); self.notice='Recording digital mix'
-            else: self.finish_capture()
+            if self.recording is not None: self.finish_capture()
+            elif self.writer: self.notice='WAV writer busy'
+            else: self.recording=bytearray(); self.notice='Recording digital mix'
 
     def fill(self):
         c=self.c; g=c.status()[3]
         if g!=self.generation:
-            self.clear(self.device); self.generation=g
+            self.clear_audio(); self.generation=g
         n=self.queued(self.device)
-        if self.blocks and not n: self.empty+=1
-        for _ in range(4):
-            if n>=1536: break
+        if self.blocks and not n and not self.expected_empty: self.empty+=1
+        self.expected_empty=False
+        for _ in range(12):
+            if n>=self.target: break
             c.block(c.pcm)
             self.require(self.queue(self.device,c.pcm,512)==0)
             if self.recording is not None:
-                # At most two minutes of the digital mix; disk I/O only on stop.
+                # At most two minutes of the digital mix; disk I/O off the producer.
                 self.recording.extend(bytes(c.pcm))
                 if len(self.recording)>=24000*4*120: self.finish_capture()
             n=self.queued(self.device); self.blocks+=1; self.highwater=max(self.highwater,n)
 
     def render(self):
-        c=self.c; c.frame(c.rgb)
+        start=time.monotonic(); c=self.c; c.frame(c.rgb)
         self.require(self.update(self.texture,None,c.rgb,640)==0)
         self.require(self.copy(self.renderer,self.texture,None,None)==0); self.present(self.renderer)
-        self.frames+=1; info=c.status(); mode=('LOCAL','MODELED AUX','MODELED BLACKOUT')[info[4]]
-        self.title(self.win, f'{NAMES[info[0]]} | {GUIDES[info[0]]} | preset {info[1]+1} peak {info[2]} | {mode} | S/L save/load K record P patch M panic Q quit | {self.notice}'.encode())
+        self.frames+=1
+        self.frame_max_ms=max(self.frame_max_ms,(time.monotonic()-start)*1000)
+        if start>=self.next_title:
+            info=c.status(); mode=('LOCAL','MODELED AUX','MODELED BLACKOUT')[info[4]]; mix=c.mix()
+            self.title(self.win, f'{NAMES[info[0]]} | {GUIDES[info[0]]} | {mode} | {("DRY","WIDE","ECHO","SPACE")[mix[1]]} VOL {mix[0]} | X MIX F FX F1-F4 slot {self.slot+1} F5 {self.latency} S/L K record M panic | {self.notice}'.encode())
+            self.next_title=start+.20
 
-    def run(self, smoke=False):
+    def run(self, smoke=False, stall_ms=0):
         event=(C.c_uint64*8)(); start=time.monotonic(); next_frame=start; stage=-1
         while True:
-            for _ in range(64):
+            self.poll_capture()
+            for _ in range(16):
                 if not self.poll(event): break
                 raw=bytes(event); kind=struct.unpack_from('=I',raw)[0]
                 if kind==0x100: return
@@ -196,20 +267,24 @@ class Player:
                 if not down: self.contact(False,0,0)
                 elif self.held: self.contact(True,x.value,y.value)
             self.fill()
-            if now>=next_frame: self.render(); next_frame=now+1/30
+            if now>=next_frame:
+                self.render()
+                if smoke and stall_ms: time.sleep(stall_ms/1000)
+                self.fill(); next_frame=now+1/30
             time.sleep(.001)
         self.fill()
-        print(f'SDL dummy: {self.blocks} stereo blocks, {self.frames} frames, queue highwater {self.highwater} bytes, empty observations {self.empty}')
-        assert self.frames>45 and self.blocks>400 and self.highwater<=2048
+        print(f'SDL dummy: {self.blocks} stereo blocks, {self.frames} frames, queue highwater {self.highwater} bytes, unplanned empty observations {self.empty}, intentional resets {self.resets}, max frame {self.frame_max_ms:.3f} ms, latency {self.latency}, injected stall {stall_ms} ms')
+        assert self.frames>45 and self.blocks>400 and self.highwater<=self.target+512
 
 
 def main():
     p=argparse.ArgumentParser(); p.add_argument('--library',default=str(Path(__file__).resolve().parent/('playable.dll' if os.name=='nt' else 'libplayable.so')))
-    p.add_argument('--preset',default='vibeware-preset.json'); p.add_argument('--capture',default='vibeware-capture.wav'); p.add_argument('--smoke',action='store_true'); a=p.parse_args()
+    p.add_argument('--preset',default='vibeware-preset.json'); p.add_argument('--capture',default='vibeware-capture.wav'); p.add_argument('--smoke',action='store_true'); p.add_argument('--latency',choices=LATENCY,default='balanced'); p.add_argument('--stall-ms',type=int,default=0); a=p.parse_args()
+    if a.stall_ms and (not a.smoke or not 0<=a.stall_ms<=40): p.error('--stall-ms requires --smoke and 0..40 ms')
     if a.smoke: os.environ['SDL_VIDEODRIVER']='dummy'; os.environ['SDL_AUDIODRIVER']='dummy'
     c=Core(a.library); player=None
     try:
-        player=Player(c,a.preset,a.capture); player.run(a.smoke)
+        player=Player(c,a.preset,a.capture,a.latency); player.run(a.smoke,a.stall_ms)
     finally:
         try:
             if player: player.close()

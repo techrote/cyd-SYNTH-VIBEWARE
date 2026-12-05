@@ -1,7 +1,7 @@
-name: PLAYABLE-001 native instrument qualification
+name: PLAYABLE-002 performance qualification
 on:
   push:
-    branches: [integration/playable-instrument-convergence-001]
+    branches: [integration/playable-performance-002]
 permissions:
   contents: read
   actions: read
@@ -25,10 +25,12 @@ jobs:
       - run: cmake -S applications/playable-001 -B build-playable -DCMAKE_BUILD_TYPE=Release && cmake --build build-playable --parallel 2
       - run: ctest --test-dir build-playable --output-on-failure
       - run: python applications/playable-001/qualify.py build-playable/libplayable.so media
+      - run: python applications/playable-001/performance_qualify.py build-playable/libplayable.so media/performance
       - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke
+      - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke --latency safe --stall-ms 20
       - uses: actions/upload-artifact@v4
         with:
-          name: playable-linux-media-HOLD
+          name: playable-performance-002-linux-media-HOLD
           path: media/
   windows:
     runs-on: windows-latest
@@ -41,6 +43,7 @@ jobs:
       - run: cmake --build build-playable --config Release --parallel 2
       - run: ctest --test-dir build-playable -C Release --output-on-failure
       - run: python applications/playable-001/qualify.py build-playable/Release/playable.dll media
+      - run: python applications/playable-001/performance_qualify.py build-playable/Release/playable.dll media/performance
       - uses: actions/download-artifact@v4
         with:
           name: spectral-radio-windows
@@ -65,8 +68,8 @@ jobs:
           git archive --format=zip --output=package/native-source.zip HEAD applications/playable-001 instruments/phasespace/core.hpp instruments/chronogrid/core.hpp instruments/membrane/core.hpp instruments/membrane/numeric_table.hpp instruments/xenobio/core.hpp desktop/spectral-radio/bridge.cpp platform/radio/radio_surface_binding.hpp cluster/spectral/morph
           $entries=Get-ChildItem package -File -Recurse | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.FullName.Substring((Resolve-Path package).Path.Length+1).Replace('\','/'))" }
           $entries | Set-Content package/files.sha256
-          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-Playable-Windows-HOLD.zip'
-          Expand-Archive 'VIBEWARE-Playable-Windows-HOLD.zip' 'extracted owner evaluator'
+          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-Performance-002-Windows-HOLD.zip'
+          Expand-Archive 'VIBEWARE-Performance-002-Windows-HOLD.zip' 'extracted owner evaluator'
           Push-Location 'extracted owner evaluator'
           try {
             Get-Content files.sha256 | ForEach-Object {
@@ -75,11 +78,13 @@ jobs:
             }
             & .\runtime\python.exe -I -B -S player.py --smoke
             if ($LASTEXITCODE -ne 0) { throw 'extracted evaluator failed' }
+            & .\runtime\python.exe -I -B -S player.py --smoke --latency safe --stall-ms 20
+            if ($LASTEXITCODE -ne 0) { throw 'extracted safe-profile evaluator failed' }
           } finally { Pop-Location }
-          (Get-FileHash 'VIBEWARE-Playable-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-Playable-Windows-HOLD.sha256'
+          (Get-FileHash 'VIBEWARE-Performance-002-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-Performance-002-Windows-HOLD.sha256'
       - uses: actions/upload-artifact@v4
         with:
-          name: playable-windows-owner-HOLD
+          name: playable-performance-002-windows-HOLD
           path: |
-            VIBEWARE-Playable-Windows-HOLD.zip
-            VIBEWARE-Playable-Windows-HOLD.sha256
+            VIBEWARE-Performance-002-Windows-HOLD.zip
+            VIBEWARE-Performance-002-Windows-HOLD.sha256

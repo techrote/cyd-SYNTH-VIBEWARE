@@ -1,0 +1,51 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+#include "performance.hpp"
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+extern "C" void* vi_new();
+extern "C" void vi_delete(void*);
+extern "C" void vi_select(void*,unsigned);
+extern "C" void vi_contact(void*,unsigned,int,int);
+extern "C" void vi_cancel(void*);
+extern "C" void vi_block(void*,int16_t*);
+extern "C" void vi_frame(void*,uint16_t*);
+extern "C" void vi_mix_toggle(void*);
+extern "C" void vi_mix_get(void*,uint32_t*);
+extern "C" unsigned vi_mix_set(void*,const uint32_t*);
+int main(){
+ performance::Mix m;int16_t out[2]{};
+ for(int x=-32768;x<=32767;++x){m.process(int16_t(x),out);assert(out[0]==x&&out[1]==x);}
+ assert(!m.set({101,0,0,0})&&!m.set({100,4,0,0})&&!m.set({100,0,101,0})&&!m.set({100,0,0,61}));
+ assert(m.set({0,0,35,35}));int prior=12000;
+ for(unsigned i=0;i<260;++i){m.process(12000,out);assert(out[0]<=prior&&prior-out[0]<=48&&out[0]==out[1]);prior=out[0];}assert(!prior);
+ for(unsigned mode=1;mode<=3;++mode){
+  assert(m.set({100,mode,80,60}));m.reset();
+  for(unsigned i=0;i<8192;++i)m.process(0,out);
+  unsigned differences=0;bool delayed=false;
+  for(unsigned i=0;i<30000;++i){m.process(i==0?12000:0,out);differences+=unsigned(out[0]!=out[1]);if(i>0&&(out[0]||out[1]))delayed=true;}
+  assert(differences&&delayed);m.reset();for(unsigned i=0;i<8192;++i){m.process(0,out);assert(!out[0]&&!out[1]);}
+ }
+ auto* a=vi_new();assert(a);std::array<int16_t,256> pcm{};std::array<uint16_t,76800> rgb{};
+ uint32_t settings[5]{};vi_mix_get(a,settings);assert(settings[0]==100&&settings[1]==0&&!settings[4]);
+ vi_contact(a,1,260,10);vi_contact(a,0,0,0);vi_mix_get(a,settings);assert(settings[4]);
+ vi_contact(a,1,176,68);vi_contact(a,0,0,0);vi_mix_get(a,settings);assert(settings[1]==2);
+ vi_contact(a,1,14,110);vi_contact(a,1,306,165);vi_contact(a,0,0,0);vi_mix_get(a,settings);assert(settings[0]==100&&settings[2]==35);
+ vi_contact(a,1,160,155);vi_contact(a,0,0,0);vi_mix_get(a,settings);assert(settings[2]==50);
+ vi_frame(a,rgb.data());assert(rgb[100*320+10]!=rgb[65*320+170]);
+ vi_mix_toggle(a);vi_mix_get(a,settings);assert(!settings[4]);
+ for(unsigned id=0;id<5;++id)for(unsigned mode=1;mode<=3;++mode){
+  vi_select(a,id);vi_contact(a,0,0,0);uint32_t s[]={100,mode,60,45};assert(vi_mix_set(a,s));
+  if(id==1)vi_contact(a,1,20,225);else vi_contact(a,1,110,100);
+  vi_block(a,pcm.data());if(id==1)vi_contact(a,0,0,0);
+  unsigned nonzero=0,different=0;for(unsigned k=0;k<375;++k){if(id!=1&&k%8==0)vi_contact(a,1,110+int(k%40),100);vi_block(a,pcm.data());for(unsigned i=0;i<256;i+=2){nonzero+=unsigned(pcm[i]||pcm[i+1]);different+=unsigned(pcm[i]!=pcm[i+1]);}}
+  assert(nonzero>100&&different>100);
+  vi_cancel(a);vi_contact(a,1,130,100);for(unsigned k=0;k<80;++k){vi_block(a,pcm.data());for(auto v:pcm)assert(!v);}
+  vi_contact(a,0,0,0);vi_block(a,pcm.data());for(auto v:pcm)assert(!v);
+ }
+ vi_delete(a);std::puts("65536 dry PCM values exact; gain slew, invalid settings, stereo impulse tails/reset; 15 actual engine/effect pairs, touchscreen drag lane and stale-contact panic PASS");
+}
