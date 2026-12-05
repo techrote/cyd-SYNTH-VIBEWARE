@@ -42,7 +42,7 @@ class Core:
                                 ('frame',None,(C.POINTER(C.c_uint16),)), ('stats',None,(C.POINTER(U),)),
                                 ('commit_controls',None,()), ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
                                 ('mix_toggle',None,()), ('mix_get',None,(C.POINTER(U),)),
-                                ('mix_set',U,(C.POINTER(U),)),
+                                ('mix_set',U,(C.POINTER(U),)), ('ui_poll',U,()), ('ui_slot',U,(U,)),
                                 ('poly_key',None,(U,U)), ('poly_get',None,(C.POINTER(U),)),
                                 ('poly_set',U,(C.POINTER(U),))]:
             f = bind(lib, 'vi_'+name, ret, P, *args)
@@ -200,9 +200,29 @@ class Player:
         if self.slot==0: return self.preset_file
         return self.preset_file.with_name(f'{self.preset_file.stem}-{self.slot+1}{self.preset_file.suffix}')
 
+    def save_slot(self):
+        path=self.slot_path(); tmp=path.with_suffix(path.suffix+'.tmp')
+        try:
+            tmp.write_text(json.dumps(self.c.document()),encoding='utf-8'); os.replace(tmp,path); self.notice=f'Preset {self.slot+1} saved'
+        except OSError as e: self.notice=str(e)
+
+    def load_slot(self):
+        try:
+            path=self.slot_path()
+            if path.stat().st_size>4096: raise ValueError('oversized preset')
+            self.notice=f'Preset {self.slot+1} loaded' if self.c.restore_document(json.loads(path.read_text(encoding='utf-8'))) else 'Invalid preset refused'
+        except (OSError,ValueError) as e: self.notice=str(e)
+
+    def consume_ui(self):
+        event=self.c.ui_poll(); self.slot=event&3
+        action=event>>8
+        if action==1: self.save_slot()
+        elif action==2: self.load_slot()
+
     def contact(self, down, x, y):
         self.c.contact(int(down),x//2,y//2)
         self.held=down
+        self.consume_ui()
 
     def key(self, code):
         c=self.c; info=c.status()
@@ -210,7 +230,8 @@ class Player:
         elif code==41 or code==16: self.panic()
         elif code==19: c.preset((info[1]+1)%6)
         elif code==27: c.mix_toggle()
-        elif 58<=code<=61: self.slot=code-58; self.notice=f'Preset slot {self.slot+1}'
+        elif 58<=code<=61:
+            self.slot=code-58; self.c.ui_slot(self.slot); self.notice=f'Preset slot {self.slot+1}'
         elif code==62:
             modes=tuple(LATENCY); self.latency=modes[(modes.index(self.latency)+1)%len(modes)]; self.target=LATENCY[self.latency]*512; self.notice=f'Latency {self.latency}'
         elif code in (9,45,46,47,48):
@@ -225,17 +246,8 @@ class Player:
             poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]; settings[4]=max(60,min(240,settings[4]+(-5 if code==54 else 5))); c.set_poly(settings)
         elif code==21: c.mode(0 if info[4] else 1)
         elif code==5: c.mode(1 if info[4]==2 else 2)
-        elif code==22:
-            path=self.slot_path(); tmp=path.with_suffix(path.suffix+'.tmp')
-            try:
-                tmp.write_text(json.dumps(c.document()),encoding='utf-8'); os.replace(tmp,path); self.notice=f'Preset {self.slot+1} saved'
-            except OSError as e: self.notice=str(e)
-        elif code==15:
-            try:
-                path=self.slot_path()
-                if path.stat().st_size>4096: raise ValueError('oversized preset')
-                self.notice=f'Preset {self.slot+1} loaded' if c.restore_document(json.loads(path.read_text(encoding='utf-8'))) else 'Invalid preset refused'
-            except (OSError,ValueError) as e: self.notice=str(e)
+        elif code==22: self.save_slot()
+        elif code==15: self.load_slot()
         elif code==14:
             if self.recording is not None: self.finish_capture()
             elif self.writer: self.notice='WAV writer busy'

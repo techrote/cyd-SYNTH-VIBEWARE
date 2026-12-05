@@ -57,7 +57,7 @@ inline void bar(uint16_t* row,unsigned y,unsigned top,const char* title,unsigned
  if(y>=top+12&&y<top+30){unsigned end=14+292*n/maximum;for(unsigned x=14;x<306;++x)row[x]=x<end?ink:0x2945;
  if(end>=14&&end<306)row[end]=0xffff;}
 }
-inline void deck(uint16_t* row,unsigned y,const Settings& s,unsigned peak,bool muted){
+inline void deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot){
  std::fill_n(row,320,uint16_t(0x0862));
  label(row,y,14,33,"PERFORMANCE MIX",0xffff,2);
  static constexpr const char* names[]={"DRY","WIDE","ECHO","SPACE"};
@@ -65,8 +65,11 @@ inline void deck(uint16_t* row,unsigned y,const Settings& s,unsigned peak,bool m
  bar(row,y,94,"MASTER LEVEL",s.volume,100,0x67df);
  bar(row,y,139,"EFFECT MIX",s.wet,100,0xb61f);
  bar(row,y,184,"FEEDBACK",s.feedback,60,0xf986);
- label(row,y,14,222,muted?"PANIC  REARM WITH NEW TOUCH":"OUTPUT",muted?0xf986:0xce59);
- if(!muted&&y>=221&&y<231){unsigned end=64+242*std::min(peak,32768u)/32768;std::fill(row+64,row+306,uint16_t(0x2945));std::fill(row+64,row+end,uint16_t(0x8de0));}
+ if(y>=218){
+  if(y<240)std::fill_n(row,320,uint16_t(0x1082));
+  for(unsigned i=0;i<4;++i){unsigned a=i*40;std::fill(row+a+1,row+a+39,uint16_t(i==slot?0x3aab:0x18c5));const char n[]={char('1'+i),0};label(row,y,a+17,225,n,i==slot?0xffff:0xce59);}
+  std::fill(row+161,row+239,uint16_t(0x2945));std::fill(row+241,row+319,uint16_t(0x2945));label(row,y,183,225,"SAVE",0xffff);label(row,y,263,225,"LOAD",0xffff);
+ }
 }
 inline unsigned lane(int y){return y>=55&&y<83?1u:y>=94&&y<128?2u:y>=139&&y<173?3u:y>=184&&y<218?4u:0u;}
 inline void touch(Settings& s,unsigned control,int x,bool first){

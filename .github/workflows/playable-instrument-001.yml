@@ -1,7 +1,7 @@
-name: PLAYABLE-004 arpeggiator qualification
+name: PLAYABLE-005 touchscreen preset qualification
 on:
   push:
-    branches: [integration/playable-polyphase-performance-004]
+    branches: [integration/playable-touch-presets-005]
 permissions:
   contents: read
   actions: read
@@ -31,10 +31,11 @@ jobs:
       - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke
       - run: python applications/playable-001/close_test.py build-playable/libplayable.so
       - run: python applications/playable-001/control_order_test.py build-playable/libplayable.so
+      - run: python applications/playable-001/touch_preset_test.py build-playable/libplayable.so
       - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke --latency safe --stall-ms 20
       - uses: actions/upload-artifact@v4
         with:
-          name: playable-arpeggiator-004-linux-media-HOLD
+          name: playable-touch-presets-005-linux-media-HOLD
           path: media/
   windows:
     runs-on: windows-latest
@@ -67,15 +68,15 @@ jobs:
           Copy-Item donor-runtime/runtime,donor-runtime/notices -Destination package -Recurse
           Copy-Item donor-runtime/SDL2.dll -Destination package
           Copy-Item build-playable/Release/playable.dll -Destination package
-          Copy-Item applications/playable-001/player.py,applications/playable-001/close_test.py,applications/playable-001/control_order_test.py,applications/playable-001/README.md,applications/playable-001/DONORS.txt,'applications/playable-001/Start VIBEWARE.cmd' -Destination package
+          Copy-Item applications/playable-001/player.py,applications/playable-001/close_test.py,applications/playable-001/control_order_test.py,applications/playable-001/touch_preset_test.py,applications/playable-001/README.md,applications/playable-001/DONORS.txt,'applications/playable-001/Start VIBEWARE.cmd' -Destination package
           Copy-Item media -Destination package -Recurse
           git rev-parse HEAD | Set-Content package/source-commit.txt
           git rev-parse 'HEAD^{tree}' | Set-Content package/source-tree.txt
           git archive --format=zip --output=package/native-source.zip HEAD applications/playable-001 instruments/phasespace/core.hpp instruments/chronogrid/core.hpp instruments/membrane/core.hpp instruments/membrane/numeric_table.hpp instruments/xenobio/core.hpp desktop/spectral-radio/bridge.cpp platform/radio/radio_surface_binding.hpp cluster/spectral/morph
           $entries=Get-ChildItem package -File -Recurse | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.FullName.Substring((Resolve-Path package).Path.Length+1).Replace('\','/'))" }
           $entries | Set-Content package/files.sha256
-          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-Arpeggiator-004-Windows-HOLD.zip'
-          Expand-Archive 'VIBEWARE-Arpeggiator-004-Windows-HOLD.zip' 'extracted owner evaluator'
+          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-Touch-Presets-005-Windows-HOLD.zip'
+          Expand-Archive 'VIBEWARE-Touch-Presets-005-Windows-HOLD.zip' 'extracted owner evaluator'
           Push-Location 'extracted owner evaluator'
           try {
             Get-Content files.sha256 | ForEach-Object {
@@ -88,13 +89,15 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'extracted close-only regression failed' }
             & .\runtime\python.exe -I -B -S control_order_test.py .\playable.dll
             if ($LASTEXITCODE -ne 0) { throw 'extracted control-order regression failed' }
+            & .\runtime\python.exe -I -B -S touch_preset_test.py .\playable.dll
+            if ($LASTEXITCODE -ne 0) { throw 'extracted touch-preset regression failed' }
             & .\runtime\python.exe -I -B -S player.py --smoke --latency safe --stall-ms 20
             if ($LASTEXITCODE -ne 0) { throw 'extracted safe-profile evaluator failed' }
           } finally { Pop-Location }
-          (Get-FileHash 'VIBEWARE-Arpeggiator-004-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-Arpeggiator-004-Windows-HOLD.sha256'
+          (Get-FileHash 'VIBEWARE-Touch-Presets-005-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-Touch-Presets-005-Windows-HOLD.sha256'
       - uses: actions/upload-artifact@v4
         with:
-          name: playable-arpeggiator-004-windows-HOLD
+          name: playable-touch-presets-005-windows-HOLD
           path: |
-            VIBEWARE-Arpeggiator-004-Windows-HOLD.zip
-            VIBEWARE-Arpeggiator-004-Windows-HOLD.sha256
+            VIBEWARE-Touch-Presets-005-Windows-HOLD.zip
+            VIBEWARE-Touch-Presets-005-Windows-HOLD.sha256
