@@ -5,6 +5,14 @@ on:
 permissions:
   contents: read
   actions: read
+# Process-local Git policy, including the checkout action's Git subprocesses.
+# A Windows CRLF checkout changes manifest paths and source bytes.
+env:
+  GIT_CONFIG_COUNT: '2'
+  GIT_CONFIG_KEY_0: core.autocrlf
+  GIT_CONFIG_VALUE_0: 'false'
+  GIT_CONFIG_KEY_1: core.eol
+  GIT_CONFIG_VALUE_1: lf
 jobs:
   linux:
     runs-on: ubuntu-latest
@@ -12,10 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify donor blobs
-        run: |
-          tail -n +2 applications/playable-001/DONORS.txt | while read -r sha path; do
-            test "$(git hash-object "$path")" = "$sha" || exit 1
-          done
+        run: python applications/playable-001/verify_donors.py
       - run: sudo apt-get update && sudo apt-get install -y libsdl2-2.0-0
       - run: cmake -S applications/playable-001 -B build-playable -DCMAKE_BUILD_TYPE=Release && cmake --build build-playable --parallel 2
       - run: ctest --test-dir build-playable --output-on-failure
@@ -31,11 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify donor blobs
-        shell: bash
-        run: |
-          tail -n +2 applications/playable-001/DONORS.txt | while read -r sha path; do
-            test "$(git hash-object "$path")" = "$sha" || exit 1
-          done
+        run: python applications/playable-001/verify_donors.py
       - run: cmake -S applications/playable-001 -B build-playable -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
       - run: cmake --build build-playable --config Release --parallel 2
       - run: ctest --test-dir build-playable -C Release --output-on-failure
