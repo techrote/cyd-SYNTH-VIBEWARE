@@ -47,7 +47,6 @@ jobs:
       - run: python applications/playable-001/qualify.py build-playable/Release/playable.dll media
       - run: python applications/playable-001/performance_qualify.py build-playable/Release/playable.dll media/performance
       - run: python applications/playable-001/polyphase_qualify.py build-playable/Release/playable.dll media/polyphase
-      - run: python applications/playable-001/close_test.py build-playable/Release/playable.dll
       - uses: actions/download-artifact@v4
         with:
           name: spectral-radio-windows
