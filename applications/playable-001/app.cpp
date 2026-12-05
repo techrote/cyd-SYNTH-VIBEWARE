@@ -39,7 +39,7 @@ struct App {
  std::array<Event,32> events{};unsigned count=0,id=0,mode=0,overflows=0;
  uint64_t samples=0;bool physical=false,blocked=false,body=false;
  unsigned x=160,y=100;unsigned peak=0;unsigned generation=0;
- polyphase::Instrument poly;performance::Mix mix;bool mix_page=false,muted=false;unsigned mix_lane=0;
+ polyphase::Instrument poly;performance::Mix mix;bool mix_page=false,muted=false;unsigned mix_lane=0,preset_slot=0,ui_command=0;
  App(){me.touch(true,false,0,0);bio.reset(0);bio.stop();}
  ~App(){if(spectral)app_delete(spectral);}
  void silence(){
@@ -62,7 +62,11 @@ struct App {
   if(blocked)return;
   if(first&&py<int(header)){if(px>=280)panic();else if(px>=240)toggle_mix();else select(unsigned(px)/40);blocked=true;return;}
   if(py<int(header)){panic();return;}
-  if(mix_page){if(first)mix_lane=performance::lane(py);performance::touch(mix.settings,mix_lane,px,first);return;}
+  if(mix_page){
+   if(first&&py>=218){mix_lane=0;if(px<160)preset_slot=std::min(3u,unsigned(px)/40u);else ui_command=px<240?1u:2u;return;}
+   if(first)mix_lane=performance::lane(py);
+   performance::touch(mix.settings,mix_lane,px,first);return;
+  }
   if(first){body=true;muted=false;}
   if(!body)return;
   x=unsigned(px);y=unsigned(py-int(header))*height/(height-header);
@@ -101,7 +105,7 @@ struct App {
    for(unsigned n=0;n<8;++n){const unsigned start=n*40,tile=40;const bool selected=n==6?mix_page:n==id&&!mix_page;
     std::fill(row+start,row+start+tile,uint16_t(n==7?0x7800:selected?(sy>=23?(n<6?colors[n]:uint16_t(0x67df)):uint16_t(0x3186)):uint16_t(0x1082)));row[start]=0x0841;
     performance::label(row,sy,start+(tile-6u*unsigned(std::strlen(labels[n])))/2,6,labels[n],selected?0xffff:0xc618,1,2);}}
-  if(mix_page){for(unsigned sy=header;sy<height;++sy)performance::deck(out+sy*width,sy,mix.settings,peak,muted);return;}
+  if(mix_page){for(unsigned sy=header;sy<height;++sy)performance::deck(out+sy*width,sy,mix.settings,preset_slot);return;}
   for(unsigned sy=header;sy<height;++sy){unsigned yy=(sy-header)*height/(height-header);auto* row=out+sy*width;
    switch(id){case 0:pt.row(ps.c,yy,row);break;case 1:gridseq::row(gs.c,gt.load(),yy,row);break;case 2:mp.row(int(yy),row);break;case 3:bio.render(int(yy),row);break;case 4:std::copy_n(scratch.data()+yy*width,width,row);break;default:poly.row(yy,row);break;}}
  }
@@ -133,6 +137,7 @@ API void vi_save(void* p,uint32_t* a){static_cast<App*>(p)->save(a);}
 API unsigned vi_load(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->load(a));}
 API void vi_stats(void* p,uint32_t* a){auto& v=*static_cast<App*>(p);a[0]=v.id;a[1]=v.preset();a[2]=v.peak;a[3]=v.generation;a[4]=v.mode;a[5]=v.overflows;a[6]=uint32_t(v.samples);app_stats(v.spectral,a+7);}
 API void vi_mix_toggle(void* p){static_cast<App*>(p)->toggle_mix();}
+API unsigned vi_ui_poll(void* p){auto& a=*static_cast<App*>(p);const unsigned v=(a.ui_command<<8)|a.preset_slot;a.ui_command=0;return v;}
 API void vi_mix_get(void* p,uint32_t* a){const auto& v=*static_cast<App*>(p);const auto& s=v.mix.settings;a[0]=s.volume;a[1]=s.mode;a[2]=s.wet;a[3]=s.feedback;a[4]=unsigned(v.mix_page);}
 API unsigned vi_mix_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->mix.set({a[0],a[1],a[2],a[3]}));}
 API void vi_poly_key(void* p,unsigned note,unsigned down){auto& a=*static_cast<App*>(p);if(a.poly.key(note,down!=0,a.id==5))a.muted=false;}

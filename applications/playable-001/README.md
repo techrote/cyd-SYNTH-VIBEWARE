@@ -58,3 +58,10 @@ Preset document version 4 stores `patch/chord/tone/arp/bpm`. Version 3 Polyphase
 ### PLAYABLE-004 corrective ownership and save ordering
 
 Performance-strip touch ownership now persists until release/panic/selection. A contact begun on ARP ignores vertical moves into TONE; a RATE contact updates BPM only while it remains in the lower strip and freezes when it leaves. Fresh TONE and note contacts are unchanged. Preset serialization is now an explicit control-ordering boundary: the native `vi_commit_controls` call drains only the existing bounded accepted touch-event queue before state is read, without rendering audio or advancing the DSP sample clock. This closes same-input-pump save races while preserving block-boundary DSP application for ordinary performance.
+
+
+## PLAYABLE TOUCH PRESETS 005
+
+The MIX page now exposes the four existing preset slots directly on the 320×240 surface. The bottom strip contains **1 / 2 / 3 / 4 / SAVE / LOAD** with the active slot highlighted. Slot selection is native application state. SAVE and LOAD are bounded one-shot UI commands emitted by the native surface and consumed by the desktop owner loop; target integrations can bind the same commands to an approved persistence backend later. Keyboard F1–F4 and S/L remain equivalent. The native layer never performs file I/O.
+
+SAVE uses the existing explicit control-ordering boundary before serialization, so immediately preceding accepted touch controls are included without rendering an audio block or advancing sample time. LOAD retains existing validation, starts from a safe silent lifecycle, and never restores sounding voices, effect history or arpeggiator phase. Holding a preset-strip touch cannot drift into the mixer sliders because the native MIX-page lane is cleared on initial strip contact.
