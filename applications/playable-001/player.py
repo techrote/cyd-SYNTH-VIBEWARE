@@ -18,7 +18,7 @@ LATENCY = {'low': 3, 'balanced': 6, 'safe': 10}
 P, U, I, S = C.c_void_p, C.c_uint32, C.c_int, C.c_char_p
 NAMES = ('PHASESPACE', 'CHRONOGRID', 'MEMBRANE', 'XENOBIO', 'SPECTRAL', 'POLYPHASE')
 GUIDES = ('Hold XY; bottom patch, quantize, morph, loop', 'Paint steps; bottom play, restart, tempo',
-          'Strike/rub; top material; edges stretch/pin', 'Feed/attract/disturb; top scene', 'XY pad; right pitch/level; R auxiliary B blackout', 'A-L / Q-O note pads; CTRL shortcuts')
+          'Strike/rub; top material; edges stretch/pin', 'Feed/attract/disturb; top scene', 'XY pad; right pitch/level; R auxiliary B blackout', 'A-L / Q-O notes; bottom ARP/RATE; CTRL shortcuts')
 # SDL scancodes in the same order as the native donor scale.
 NOTE_KEYS = {code: note for note, code in enumerate((4,22,7,9,10,11,13,14,15,20,26,8,21,23,28,24,12,18))}
 
@@ -40,7 +40,7 @@ class Core:
         for name, ret, args in [('contact', None, (U,I,I)), ('cancel',None,()), ('select',None,(U,)),
                                 ('mode',None,(U,)), ('preset',U,(U,)), ('block',None,(C.POINTER(C.c_int16),)),
                                 ('frame',None,(C.POINTER(C.c_uint16),)), ('stats',None,(C.POINTER(U),)),
-                                ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
+                                ('commit_controls',None,()), ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
                                 ('mix_toggle',None,()), ('mix_get',None,(C.POINTER(U),)),
                                 ('mix_set',U,(C.POINTER(U),)),
                                 ('poly_key',None,(U,U)), ('poly_get',None,(C.POINTER(U),)),
@@ -75,22 +75,28 @@ class Core:
         return bool(self.mix_set((U*4)(*values)))
 
     def poly(self):
-        a = (U*7)(); self.poly_get(a); return list(a)
+        a = (U*9)(); self.poly_get(a); return list(a)
 
     def set_poly(self, values):
-        return valid_poly(values) and bool(self.poly_set((U*3)(*values)))
+        return valid_poly(values) and bool(self.poly_set((U*5)(*values)))
 
     def document(self):
-        return {'version': 3, 'core': self.snapshot(), 'mix': self.mix()[:4], 'poly': self.poly()[:3]}
+        # Save is an ordering boundary: apply accepted queued touch controls
+        # without advancing DSP/sample time before serializing state.
+        self.commit_controls()
+        poly=self.poly()
+        return {'version': 4, 'core': self.snapshot(), 'mix': self.mix()[:4], 'poly': poly[:3]+poly[7:9]}
 
     def restore_document(self, doc):
-        poly = [0,0,55]
+        poly = [0,0,55,0,120]
         if isinstance(doc, list):
             values, settings = doc, [100,0,35,35]
         elif isinstance(doc, dict) and type(doc.get('version')) is int:
             if doc['version']==2 and set(doc)=={'version','core','mix'}:
                 values, settings = doc['core'], doc['mix']
             elif doc['version']==3 and set(doc)=={'version','core','mix','poly'}:
+                values, settings, old_poly = doc['core'], doc['mix'], doc['poly']; poly=old_poly+[0,120] if valid_poly_v3(old_poly) else old_poly
+            elif doc['version']==4 and set(doc)=={'version','core','mix','poly'}:
                 values, settings, poly = doc['core'], doc['mix'], doc['poly']
             else: return False
         else: return False
@@ -98,9 +104,14 @@ class Core:
         return self.set_mix(settings) and self.set_poly(poly)
 
 
-def valid_poly(values):
+def valid_poly_v3(values):
     return (isinstance(values,list) and len(values)==3 and
             all(type(v) is int and 0<=v<=limit for v,limit in zip(values,(5,3,100))))
+
+
+def valid_poly(values):
+    return (isinstance(values,list) and len(values)==5 and valid_poly_v3(values[:3]) and
+            type(values[3]) is int and 0<=values[3]<=3 and type(values[4]) is int and 60<=values[4]<=240)
 
 
 def valid_mix(values):
@@ -208,6 +219,10 @@ class Player:
             elif code in (45,46): settings[0]=max(0,min(100,settings[0]+(5 if code==46 else -5)))
             else: settings[2]=max(0,min(100,settings[2]+(5 if code==48 else -5)))
             c.set_mix(settings)
+        elif info[0]==5 and code==4:
+            poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]; settings[3]=(settings[3]+1)%4; c.set_poly(settings)
+        elif info[0]==5 and code in (54,55):
+            poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]; settings[4]=max(60,min(240,settings[4]+(-5 if code==54 else 5))); c.set_poly(settings)
         elif code==21: c.mode(0 if info[4] else 1)
         elif code==5: c.mode(1 if info[4]==2 else 2)
         elif code==22:
@@ -252,7 +267,7 @@ class Player:
         if start>=self.next_title:
             info=c.status(); mode=('LOCAL','MODELED AUX','MODELED BLACKOUT')[info[4]]; mix=c.mix()
             prefix='CTRL+' if info[0]==5 else ''
-            self.title(self.win, f'{NAMES[info[0]]} | {GUIDES[info[0]]} | {mode} | {("DRY","WIDE","ECHO","SPACE")[mix[1]]} VOL {mix[0]} | X MIX {prefix}F FX F1-F4 slot {self.slot+1} F5 {self.latency} {prefix}S/L {prefix}K record ESC panic | {self.notice}'.encode())
+            self.title(self.win, f'{NAMES[info[0]]} | {GUIDES[info[0]]} | {mode} | {("DRY","WIDE","ECHO","SPACE")[mix[1]]} VOL {mix[0]} | X MIX {prefix}F FX F1-F4 slot {self.slot+1} F5 {self.latency} {prefix}S/L {prefix}K record CTRL+A arp CTRL+,/. bpm ESC panic | {self.notice}'.encode())
             self.next_title=start+.20
 
     def run(self, smoke=False, stall_ms=0):

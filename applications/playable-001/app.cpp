@@ -66,7 +66,7 @@ struct App {
   if(first){body=true;muted=false;}
   if(!body)return;
   x=unsigned(px);y=unsigned(py-int(header))*height/(height-header);
-  const bool emergency=(id==0&&y>=208&&x>=288)||(id==1&&y>=200&&x>=256)||(id==2&&y>=220)||(id==3&&y>=220&&x>=280)||(id==4&&y>=208)||(id==5&&y>=220&&x>=250);
+  const bool emergency=(id==0&&y>=208&&x>=288)||(id==1&&y>=200&&x>=256)||(id==2&&y>=220)||(id==3&&y>=220&&x>=280)||(id==4&&y>=208);
   if(emergency){panic();return;}
   enqueue(first?1u:2u,x,y);
  }
@@ -78,9 +78,12 @@ struct App {
   case 4:app_contact(spectral,unsigned(down),px,py);break;
   default:poly.contact(down,px,py,kind==1);break;}
  }
- void render(int16_t* out){
-  for(unsigned i=0;i<count;++i){dispatch(events[i].kind,events[i].x,events[i].y);}
+ void commit_controls(){
+  for(unsigned i=0;i<count;++i)dispatch(events[i].kind,events[i].x,events[i].y);
   count=0;
+ }
+ void render(int16_t* out){
+  commit_controls();
   std::array<int16_t,block> mono{};
   switch(id){case 0:ps.tick(uint32_t(samples*1000/24000));ps.heartbeat();pe.render(ps.c.pack(),mono.data(),block,&pp);pt.drain(pp);break;
   case 1:++gs.c.seq;ge.render(gs.c,mono.data(),block,&gt);break;
@@ -125,6 +128,7 @@ API void vi_mode(void* p,unsigned m){static_cast<App*>(p)->set_mode(m);}
 API unsigned vi_preset(void* p,unsigned n){return unsigned(static_cast<App*>(p)->set_preset(n));}
 API void vi_block(void* p,int16_t* pcm){static_cast<App*>(p)->render(pcm);}
 API void vi_frame(void* p,uint16_t* rgb){static_cast<App*>(p)->frame(rgb);}
+API void vi_commit_controls(void* p){static_cast<App*>(p)->commit_controls();}
 API void vi_save(void* p,uint32_t* a){static_cast<App*>(p)->save(a);}
 API unsigned vi_load(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->load(a));}
 API void vi_stats(void* p,uint32_t* a){auto& v=*static_cast<App*>(p);a[0]=v.id;a[1]=v.preset();a[2]=v.peak;a[3]=v.generation;a[4]=v.mode;a[5]=v.overflows;a[6]=uint32_t(v.samples);app_stats(v.spectral,a+7);}
@@ -132,5 +136,5 @@ API void vi_mix_toggle(void* p){static_cast<App*>(p)->toggle_mix();}
 API void vi_mix_get(void* p,uint32_t* a){const auto& v=*static_cast<App*>(p);const auto& s=v.mix.settings;a[0]=s.volume;a[1]=s.mode;a[2]=s.wet;a[3]=s.feedback;a[4]=unsigned(v.mix_page);}
 API unsigned vi_mix_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->mix.set({a[0],a[1],a[2],a[3]}));}
 API void vi_poly_key(void* p,unsigned note,unsigned down){auto& a=*static_cast<App*>(p);if(a.poly.key(note,down!=0,a.id==5))a.muted=false;}
-API void vi_poly_get(void* p,uint32_t* a){const auto& v=static_cast<App*>(p)->poly;const auto& s=v.settings;a[0]=s.patch;a[1]=s.chord;a[2]=s.tone;a[3]=v.gates();a[4]=v.requested();a[5]=v.active_count();a[6]=unsigned(v.sustain());}
-API unsigned vi_poly_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->poly.set({a[0],a[1],a[2]}));}
+API void vi_poly_get(void* p,uint32_t* a){const auto& v=static_cast<App*>(p)->poly;const auto& s=v.settings;a[0]=s.patch;a[1]=s.chord;a[2]=s.tone;a[3]=v.gates();a[4]=v.requested();a[5]=v.active_count();a[6]=unsigned(v.sustain());a[7]=s.arp;a[8]=s.bpm;}
+API unsigned vi_poly_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->poly.set({a[0],a[1],a[2],a[3],a[4]}));}
