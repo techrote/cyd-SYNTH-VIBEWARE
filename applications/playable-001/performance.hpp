@@ -1,0 +1,79 @@
+#pragma once
+#include <algorithm>
+#include <array>
+#include <cstdint>
+namespace performance {
+struct Settings {
+ unsigned volume=100, mode=0, wet=35, feedback=35;
+ bool valid() const {return volume<=100&&mode<=3&&wet<=100&&feedback<=60;}
+};
+class Mix {
+ static constexpr unsigned size=8192, mask=size-1;
+ std::array<int16_t,size> left{},right{};
+ unsigned cursor=0, active=0;
+ int gain=32768, amount=0, regen=0;
+ static int target(unsigned percent){return int(percent*32768u/100u);}
+ static int approach(int from,int to,int step){return from+std::clamp(to-from,-step,step);}
+ static int16_t clip(int v){return int16_t(std::clamp(v,-32768,32767));}
+ static int scale(int v,int q){return (v*q)/32768;}
+ void clear(){left.fill(0);right.fill(0);cursor=0;}
+public:
+ Settings settings{};
+ bool set(Settings s){if(!s.valid())return false;settings=s;return true;}
+ void reset(){clear();active=settings.mode;amount=0;regen=0;}
+ void process(int16_t x,int16_t* out){
+  gain=approach(gain,target(settings.volume),128);
+  amount=approach(amount,active==settings.mode&&active?target(settings.wet):0,96);
+  if(active!=settings.mode&&!amount){clear();active=settings.mode;regen=0;}
+  if(!active){out[0]=out[1]=clip(scale(x,gain));return;}
+  regen=approach(regen,active==1?0:target(settings.feedback),96);
+  const unsigned dl=active==1?73u:active==2?2880u:1723u;
+  const unsigned dr=active==1?137u:active==2?4320u:2539u;
+  const int l=left[(cursor+size-dl)&mask],r=right[(cursor+size-dr)&mask];
+  left[cursor]=clip((int(x)*(32768-regen)+r*regen)/32768);right[cursor]=clip((int(x)*(32768-regen)+l*regen)/32768);
+  cursor=(cursor+1)&mask;
+  out[0]=clip(scale((int(x)*(32768-amount)+l*amount)/32768,gain));
+  out[1]=clip(scale((int(x)*(32768-amount)+r*amount)/32768,gain));
+ }
+};
+// Compact 5x7 glyphs, LSB at top. Rasterization is allocation-free.
+inline const uint8_t* glyph(char c){
+ static constexpr uint8_t blank[5]={};
+ static constexpr uint8_t alphabet[][5]={{0x7e,9,9,9,0x7e},{0x7f,0x49,0x49,0x49,0x36},{0x3e,0x41,0x41,0x41,0x22},{0x7f,0x41,0x41,0x22,0x1c},{0x7f,0x49,0x49,0x49,0x41},{0x7f,9,9,9,1},{0x3e,0x41,0x49,0x49,0x7a},{0x7f,8,8,8,0x7f},{0,0x41,0x7f,0x41,0},{0x20,0x40,0x41,0x3f,1},{0x7f,8,0x14,0x22,0x41},{0x7f,0x40,0x40,0x40,0x40},{0x7f,2,0x0c,2,0x7f},{0x7f,4,8,0x10,0x7f},{0x3e,0x41,0x41,0x41,0x3e},{0x7f,9,9,9,6},{0x3e,0x41,0x51,0x21,0x5e},{0x7f,9,0x19,0x29,0x46},{0x46,0x49,0x49,0x49,0x31},{1,1,0x7f,1,1},{0x3f,0x40,0x40,0x40,0x3f},{0x1f,0x20,0x40,0x20,0x1f},{0x7f,0x20,0x18,0x20,0x7f},{0x63,0x14,8,0x14,0x63},{3,4,0x78,4,3},{0x61,0x51,0x49,0x45,0x43}};
+ static constexpr uint8_t digits[][5]={{0x3e,0x51,0x49,0x45,0x3e},{0,0x42,0x7f,0x40,0},{0x42,0x61,0x51,0x49,0x46},{0x21,0x41,0x45,0x4b,0x31},{0x18,0x14,0x12,0x7f,0x10},{0x27,0x45,0x45,0x45,0x39},{0x3c,0x4a,0x49,0x49,0x30},{1,0x71,9,5,3},{0x36,0x49,0x49,0x49,0x36},{6,0x49,0x49,0x29,0x1e}};
+ return c>='A'&&c<='Z'?alphabet[unsigned(c-'A')]:c>='0'&&c<='9'?digits[unsigned(c-'0')]:blank;
+}
+inline void label(uint16_t* row,unsigned y,unsigned x,unsigned top,const char* s,uint16_t ink,unsigned scale=1,unsigned vertical=0){
+ if(!vertical)vertical=scale;
+ if(y<top||y>=top+7*vertical)return;
+ for(;*s&&x+5*scale<=320;++s,x+=6*scale){const auto* g=glyph(*s);for(unsigned k=0;k<5*scale;++k)if(g[k/scale]&(1u<<((y-top)/vertical)))row[x+k]=ink;}
+}
+inline void value(uint16_t* row,unsigned y,unsigned x,unsigned top,unsigned n,uint16_t ink){
+ const char s[]={char('0'+n/100),char('0'+n/10%10),char('0'+n%10),0};
+ label(row,y,x,top,s+(n<100?1:0)+(n<10?1:0),ink);
+}
+inline void bar(uint16_t* row,unsigned y,unsigned top,const char* title,unsigned n,unsigned maximum,uint16_t ink){
+ label(row,y,14,top,title,0xce59);value(row,y,282,top,n,0xffff);
+ if(y>=top+12&&y<top+30){unsigned end=14+292*n/maximum;for(unsigned x=14;x<306;++x)row[x]=x<end?ink:0x2945;
+ if(end>=14&&end<306)row[end]=0xffff;}
+}
+inline void deck(uint16_t* row,unsigned y,const Settings& s,unsigned peak,bool muted){
+ std::fill_n(row,320,uint16_t(0x0862));
+ label(row,y,14,33,"PERFORMANCE MIX",0xffff,2);
+ static constexpr const char* names[]={"DRY","WIDE","ECHO","SPACE"};
+ for(unsigned i=0;i<4;++i){unsigned x0=12+i*75; if(y>=55&&y<83)std::fill(row+x0,row+x0+71,uint16_t(i==s.mode?0x3aab:0x18c5));label(row,y,x0+8,64,names[i],i==s.mode?0xffff:0xce59);}
+ bar(row,y,94,"MASTER LEVEL",s.volume,100,0x67df);
+ bar(row,y,139,"EFFECT MIX",s.wet,100,0xb61f);
+ bar(row,y,184,"FEEDBACK",s.feedback,60,0xf986);
+ label(row,y,14,222,muted?"PANIC  REARM WITH NEW TOUCH":"OUTPUT",muted?0xf986:0xce59);
+ if(!muted&&y>=221&&y<231){unsigned end=64+242*std::min(peak,32768u)/32768;std::fill(row+64,row+306,uint16_t(0x2945));std::fill(row+64,row+end,uint16_t(0x8de0));}
+}
+inline unsigned lane(int y){return y>=55&&y<83?1u:y>=94&&y<128?2u:y>=139&&y<173?3u:y>=184&&y<218?4u:0u;}
+inline void touch(Settings& s,unsigned control,int x,bool first){
+ if(control==1&&first&&x>=12&&x<308&&unsigned(x-12)%75u<71u)s.mode=std::min(3u,unsigned(x-12)/75u);
+ const unsigned v=unsigned(std::clamp(x-14,0,292));
+ if(control==2)s.volume=v*100/292;
+ if(control==3)s.wet=v*100/292;
+ if(control==4)s.feedback=v*60/292;
+}
+}
