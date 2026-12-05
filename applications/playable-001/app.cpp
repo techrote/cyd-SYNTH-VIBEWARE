@@ -138,6 +138,7 @@ API unsigned vi_load(void* p,const uint32_t* a){return unsigned(static_cast<App*
 API void vi_stats(void* p,uint32_t* a){auto& v=*static_cast<App*>(p);a[0]=v.id;a[1]=v.preset();a[2]=v.peak;a[3]=v.generation;a[4]=v.mode;a[5]=v.overflows;a[6]=uint32_t(v.samples);app_stats(v.spectral,a+7);}
 API void vi_mix_toggle(void* p){static_cast<App*>(p)->toggle_mix();}
 API unsigned vi_ui_poll(void* p){auto& a=*static_cast<App*>(p);const unsigned v=(a.ui_command<<8)|a.preset_slot;a.ui_command=0;return v;}
+API unsigned vi_ui_slot(void* p,unsigned slot){if(slot>3)return 0;static_cast<App*>(p)->preset_slot=slot;return 1;}
 API void vi_mix_get(void* p,uint32_t* a){const auto& v=*static_cast<App*>(p);const auto& s=v.mix.settings;a[0]=s.volume;a[1]=s.mode;a[2]=s.wet;a[3]=s.feedback;a[4]=unsigned(v.mix_page);}
 API unsigned vi_mix_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->mix.set({a[0],a[1],a[2],a[3]}));}
 API void vi_poly_key(void* p,unsigned note,unsigned down){auto& a=*static_cast<App*>(p);if(a.poly.key(note,down!=0,a.id==5))a.muted=false;}

@@ -23,6 +23,7 @@ def main(library):
         root=Path(td); core=Core(library); player=None
         try:
             player=Player(core,root/'preset.json',root/'capture.wav')
+            player.key(61); assert player.slot==3 and (core.ui_poll()&3)==3  # F4 mirrors native highlight
             core.select(5);core.contact(0,0,0)
             assert core.set_poly([3,2,70,3,180]) and core.set_mix([80,2,55,40])
             # Open MIX from native top tab, then choose slot 3.

@@ -16,6 +16,7 @@ extern "C" void vi_block(void*,int16_t*);
 extern "C" void vi_frame(void*,uint16_t*);
 extern "C" void vi_mix_toggle(void*);
 extern "C" unsigned vi_ui_poll(void*);
+extern "C" unsigned vi_ui_slot(void*,unsigned);
 extern "C" void vi_mix_get(void*,uint32_t*);
 extern "C" unsigned vi_mix_set(void*,const uint32_t*);
 int main(){
@@ -39,6 +40,7 @@ int main(){
  vi_contact(a,1,160,155);vi_contact(a,0,0,0);vi_mix_get(a,settings);assert(settings[2]==50);
  vi_frame(a,rgb.data());assert(rgb[100*320+10]!=rgb[65*320+170]);
  // Native touchscreen preset strip: slots are stateful, save/load are one-shot commands.
+ assert(vi_ui_slot(a,3)&&!vi_ui_slot(a,4)&&(vi_ui_poll(a)&3u)==3u);
  vi_contact(a,1,95,230);assert((vi_ui_poll(a)&3u)==2u);vi_contact(a,0,0,0);
  vi_contact(a,1,190,230);assert((vi_ui_poll(a)>>8)==1u);vi_contact(a,0,0,0);assert((vi_ui_poll(a)>>8)==0u);
  vi_contact(a,1,280,230);assert((vi_ui_poll(a)>>8)==2u);vi_contact(a,0,0,0);

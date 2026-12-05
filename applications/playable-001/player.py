@@ -42,7 +42,7 @@ class Core:
                                 ('frame',None,(C.POINTER(C.c_uint16),)), ('stats',None,(C.POINTER(U),)),
                                 ('commit_controls',None,()), ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
                                 ('mix_toggle',None,()), ('mix_get',None,(C.POINTER(U),)),
-                                ('mix_set',U,(C.POINTER(U),)), ('ui_poll',U,()),
+                                ('mix_set',U,(C.POINTER(U),)), ('ui_poll',U,()), ('ui_slot',U,(U,)),
                                 ('poly_key',None,(U,U)), ('poly_get',None,(C.POINTER(U),)),
                                 ('poly_set',U,(C.POINTER(U),))]:
             f = bind(lib, 'vi_'+name, ret, P, *args)
@@ -230,7 +230,8 @@ class Player:
         elif code==41 or code==16: self.panic()
         elif code==19: c.preset((info[1]+1)%6)
         elif code==27: c.mix_toggle()
-        elif 58<=code<=61: self.slot=code-58; self.notice=f'Preset slot {self.slot+1}'
+        elif 58<=code<=61:
+            self.slot=code-58; self.c.ui_slot(self.slot); self.notice=f'Preset slot {self.slot+1}'
         elif code==62:
             modes=tuple(LATENCY); self.latency=modes[(modes.index(self.latency)+1)%len(modes)]; self.target=LATENCY[self.latency]*512; self.notice=f'Latency {self.latency}'
         elif code in (9,45,46,47,48):
