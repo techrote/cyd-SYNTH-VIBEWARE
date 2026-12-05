@@ -1,10 +1,15 @@
 """Focused SDL close-only lifecycle regression; uses actual Player event dispatch."""
 import ctypes as C
 import ctypes.util
+import importlib.util
 import os
 import tempfile
 from pathlib import Path
-from player import Core, Player
+
+HERE=Path(__file__).resolve().parent
+spec=importlib.util.spec_from_file_location('vibeware_player',HERE/'player.py')
+player_module=importlib.util.module_from_spec(spec);spec.loader.exec_module(player_module)
+Core,Player=player_module.Core,player_module.Player
 
 
 def main(library):
