@@ -4,6 +4,7 @@
 #include "membrane_compat.hpp" // exact donor with one authenticated explicit conversion
 #include "instruments/xenobio/core.hpp"
 #include "performance.hpp"
+#include "polyphase.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -26,8 +27,8 @@ extern "C" void app_frame(void*,uint16_t*);
 extern "C" void app_stats(void*,uint32_t*);
 namespace {
 constexpr unsigned header=26, width=320, height=240, block=128;
-constexpr unsigned names=5, words=32;
-constexpr uint16_t colors[]={0x67df,0xf986,0x07df,0x8de0,0xb61f};
+constexpr unsigned names=6, words=32;
+constexpr uint16_t colors[]={0x67df,0xf986,0x07df,0x8de0,0xb61f,0xff26};
 struct Event{unsigned kind,x,y;}; // 0=release, 1=press, 2=move
 struct App {
  phase::Surface ps;phase::Engine pe;phase::Points pp;phase::Trace pt;
@@ -38,12 +39,12 @@ struct App {
  std::array<Event,32> events{};unsigned count=0,id=0,mode=0,overflows=0;
  uint64_t samples=0;bool physical=false,blocked=false,body=false;
  unsigned x=160,y=100;unsigned peak=0;unsigned generation=0;
- performance::Mix mix;bool mix_page=false,muted=false;unsigned mix_lane=0;
+ polyphase::Instrument poly;performance::Mix mix;bool mix_page=false,muted=false;unsigned mix_lane=0;
  App(){me.touch(true,false,0,0);bio.reset(0);bio.stop();}
  ~App(){if(spectral)app_delete(spectral);}
  void silence(){
   ps.cancel();int16_t zero=0;pe.render(ps.c.pack(),&zero,1);
-  gs.cancel();ge.render(gs.c,&zero,1,&gt);me.panic();bio.stop();app_cancel(spectral);
+  gs.cancel();ge.render(gs.c,&zero,1,&gt);me.panic();bio.stop();app_cancel(spectral);poly.panic();
   count=0;body=false;blocked=physical;++generation;peak=0;mix.reset();
  }
  void select(unsigned n){if(n>=names)return;silence();id=n;mode=0;mix_page=false;muted=false;app_mode(spectral,0);if(id==3)bio.reset(bio.scene);if(!physical)dispatch(0,x,y);}
@@ -59,13 +60,13 @@ struct App {
   const bool first=!physical;physical=true;
   if(px<0||px>=int(width)||py<0||py>=int(height)){panic();return;}
   if(blocked)return;
-  if(first&&py<int(header)){if(px>=280)panic();else if(px>=240)toggle_mix();else select(unsigned(px)/48);blocked=true;return;}
+  if(first&&py<int(header)){if(px>=280)panic();else if(px>=240)toggle_mix();else select(unsigned(px)/40);blocked=true;return;}
   if(py<int(header)){panic();return;}
   if(mix_page){if(first)mix_lane=performance::lane(py);performance::touch(mix.settings,mix_lane,px,first);return;}
   if(first){body=true;muted=false;}
   if(!body)return;
   x=unsigned(px);y=unsigned(py-int(header))*height/(height-header);
-  const bool emergency=(id==0&&y>=208&&x>=288)||(id==1&&y>=200&&x>=256)||(id==2&&y>=220)||(id==3&&y>=220&&x>=280)||(id==4&&y>=208);
+  const bool emergency=(id==0&&y>=208&&x>=288)||(id==1&&y>=200&&x>=256)||(id==2&&y>=220)||(id==3&&y>=220&&x>=280)||(id==4&&y>=208)||(id==5&&y>=220&&x>=250);
   if(emergency){panic();return;}
   enqueue(first?1u:2u,x,y);
  }
@@ -74,7 +75,8 @@ struct App {
   switch(id){case 0:ps.touch(down,int(px),int(py));break;case 1:gs.touch(down,int(px),int(py));break;
   case 2:me.touch(true,down,int(px),int(py));break;
   case 3:if(!down)bio.release();else bio.touch(int(px),int(py),kind==1);break;
-  default:app_contact(spectral,unsigned(down),px,py);break;}
+  case 4:app_contact(spectral,unsigned(down),px,py);break;
+  default:poly.contact(down,px,py,kind==1);break;}
  }
  void render(int16_t* out){
   for(unsigned i=0;i<count;++i){dispatch(events[i].kind,events[i].x,events[i].y);}
@@ -84,24 +86,25 @@ struct App {
   case 1:++gs.c.seq;ge.render(gs.c,mono.data(),block,&gt);break;
   case 2:me.render(mono.data(),block);break;
   case 3:for(auto& v:mono)v=bio.sample();break;
-  default:app_block(spectral,mono.data());break;}
+  case 4:app_block(spectral,mono.data());break;
+  default:poly.render(mono.data());break;}
   peak=0;for(unsigned i=0;i<block;++i){if(muted){out[2*i]=out[2*i+1]=0;}else mix.process(mono[i],out+2*i);peak=std::max(peak,std::max(unsigned(std::abs(int(out[2*i]))),unsigned(std::abs(int(out[2*i+1])))));}samples+=block;
  }
  void frame(uint16_t* out){
   if(!mix_page&&id==2)mp.capture(me.snapshot());
   if(!mix_page&&id==4)app_frame(spectral,scratch.data());
-  static constexpr const char* labels[]={"PHASE","GRID","MEMB","BIO","SPEC","MIX","STOP"};
+  static constexpr const char* labels[]={"PHASE","GRID","MEMB","BIO","SPEC","POLY","MIX","STOP"};
   for(unsigned sy=0;sy<header;++sy){auto* row=out+sy*width;
-   for(unsigned n=0;n<7;++n){const unsigned start=n<5?n*48:240+(n-5)*40,tile=n<5?48u:40u;const bool selected=n==5?mix_page:n==id&&!mix_page;
-    std::fill(row+start,row+start+tile,uint16_t(n==6?0x7800:selected?(sy>=23?(n<5?colors[n]:uint16_t(0x67df)):uint16_t(0x3186)):uint16_t(0x1082)));row[start]=0x0841;
+   for(unsigned n=0;n<8;++n){const unsigned start=n*40,tile=40;const bool selected=n==6?mix_page:n==id&&!mix_page;
+    std::fill(row+start,row+start+tile,uint16_t(n==7?0x7800:selected?(sy>=23?(n<6?colors[n]:uint16_t(0x67df)):uint16_t(0x3186)):uint16_t(0x1082)));row[start]=0x0841;
     performance::label(row,sy,start+(tile-6u*unsigned(std::strlen(labels[n])))/2,6,labels[n],selected?0xffff:0xc618,1,2);}}
   if(mix_page){for(unsigned sy=header;sy<height;++sy)performance::deck(out+sy*width,sy,mix.settings,peak,muted);return;}
   for(unsigned sy=header;sy<height;++sy){unsigned yy=(sy-header)*height/(height-header);auto* row=out+sy*width;
-   switch(id){case 0:pt.row(ps.c,yy,row);break;case 1:gridseq::row(gs.c,gt.load(),yy,row);break;case 2:mp.row(int(yy),row);break;case 3:bio.render(int(yy),row);break;default:std::copy_n(scratch.data()+yy*width,width,row);break;}}
+   switch(id){case 0:pt.row(ps.c,yy,row);break;case 1:gridseq::row(gs.c,gt.load(),yy,row);break;case 2:mp.row(int(yy),row);break;case 3:bio.render(int(yy),row);break;case 4:std::copy_n(scratch.data()+yy*width,width,row);break;default:poly.row(yy,row);break;}}
  }
  void set_mode(unsigned m){if(id==4&&m<=2){mode=m;app_mode(spectral,m);}}
- unsigned preset()const{switch(id){case 0:return ps.c.preset;case 1:return gs.c.scene;case 2:return unsigned(me.snapshot().scene);case 3:return unsigned(bio.scene);default:return 0;}}
- bool set_preset(unsigned p){if(p>=6||id==4)return false;silence();muted=false;switch(id){case 0:ps.c.preset=p;break;case 1:gs.c=gridseq::Control{};gs.c.scene=p;gs.c.bpm=gridseq::scenes[p].bpm;gs.c.masks=gridseq::scenes[p].masks;break;case 2:me.select(p);break;case 3:bio.reset(int(p));break;default:break;}if(!physical)dispatch(0,x,y);return true;}
+ unsigned preset()const{switch(id){case 0:return ps.c.preset;case 1:return gs.c.scene;case 2:return unsigned(me.snapshot().scene);case 3:return unsigned(bio.scene);case 5:return poly.settings.patch;default:return 0;}}
+ bool set_preset(unsigned p){if(p>=6||id==4)return false;silence();muted=false;switch(id){case 0:ps.c.preset=p;break;case 1:gs.c=gridseq::Control{};gs.c.scene=p;gs.c.bpm=gridseq::scenes[p].bpm;gs.c.masks=gridseq::scenes[p].masks;break;case 2:me.select(p);break;case 3:bio.reset(int(p));break;case 5:poly.settings.patch=p;break;default:break;}if(!physical)dispatch(0,x,y);return true;}
  void save(uint32_t* a)const{
   std::fill_n(a,words,0u);a[0]=1;a[1]=id;a[2]=ps.c.preset;a[3]=ps.c.x;a[4]=ps.c.y;a[5]=ps.c.topology;a[6]=unsigned(ps.c.alt)|(unsigned(ps.c.quant)<<1);a[7]=gs.c.scene;a[8]=gs.c.bpm;a[9]=gs.c.mute;
   for(unsigned i=0;i<4;++i){a[10+i]=gs.c.masks[i];a[14+i]=gs.c.accents[i];a[18+i]=gs.c.divs[i];a[22+i]=gs.c.rules[i];a[26+i]=gs.c.timeField[i];}a[30]=unsigned(me.snapshot().scene);a[31]=unsigned(bio.scene);
@@ -128,3 +131,6 @@ API void vi_stats(void* p,uint32_t* a){auto& v=*static_cast<App*>(p);a[0]=v.id;a
 API void vi_mix_toggle(void* p){static_cast<App*>(p)->toggle_mix();}
 API void vi_mix_get(void* p,uint32_t* a){const auto& v=*static_cast<App*>(p);const auto& s=v.mix.settings;a[0]=s.volume;a[1]=s.mode;a[2]=s.wet;a[3]=s.feedback;a[4]=unsigned(v.mix_page);}
 API unsigned vi_mix_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->mix.set({a[0],a[1],a[2],a[3]}));}
+API void vi_poly_key(void* p,unsigned note,unsigned down){auto& a=*static_cast<App*>(p);if(a.poly.key(note,down!=0,a.id==5))a.muted=false;}
+API void vi_poly_get(void* p,uint32_t* a){const auto& v=static_cast<App*>(p)->poly;const auto& s=v.settings;a[0]=s.patch;a[1]=s.chord;a[2]=s.tone;a[3]=v.gates();a[4]=v.requested();a[5]=v.active_count();a[6]=unsigned(v.sustain());}
+API unsigned vi_poly_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->poly.set({a[0],a[1],a[2]}));}

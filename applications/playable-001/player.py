@@ -1,4 +1,4 @@
-"""Desktop owner evaluator; the five engines and RGB565 screens are native C++.
+"""Desktop owner evaluator; the six engines and RGB565 screens are native C++.
 One owner thread produces audio blocks, updates controls and presents frames.
 SDL queued audio is asynchronous; no Python or DSP callback is registered.
 """
@@ -16,9 +16,11 @@ import wave
 
 LATENCY = {'low': 3, 'balanced': 6, 'safe': 10}
 P, U, I, S = C.c_void_p, C.c_uint32, C.c_int, C.c_char_p
-NAMES = ('PHASESPACE', 'CHRONOGRID', 'MEMBRANE', 'XENOBIO', 'SPECTRAL')
+NAMES = ('PHASESPACE', 'CHRONOGRID', 'MEMBRANE', 'XENOBIO', 'SPECTRAL', 'POLYPHASE')
 GUIDES = ('Hold XY; bottom patch, quantize, morph, loop', 'Paint steps; bottom play, restart, tempo',
-          'Strike/rub; top material; edges stretch/pin', 'Feed/attract/disturb; top scene', 'XY pad; right pitch/level; R auxiliary B blackout')
+          'Strike/rub; top material; edges stretch/pin', 'Feed/attract/disturb; top scene', 'XY pad; right pitch/level; R auxiliary B blackout', 'A-L / Q-O note pads; CTRL shortcuts')
+# SDL scancodes in the same order as the native donor scale.
+NOTE_KEYS = {code: note for note, code in enumerate((4,22,7,9,10,11,13,14,15,20,26,8,21,23,28,24,12,18))}
 
 
 def bind(lib, name, restype, *args):
@@ -40,7 +42,9 @@ class Core:
                                 ('frame',None,(C.POINTER(C.c_uint16),)), ('stats',None,(C.POINTER(U),)),
                                 ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
                                 ('mix_toggle',None,()), ('mix_get',None,(C.POINTER(U),)),
-                                ('mix_set',U,(C.POINTER(U),))]:
+                                ('mix_set',U,(C.POINTER(U),)),
+                                ('poly_key',None,(U,U)), ('poly_get',None,(C.POINTER(U),)),
+                                ('poly_set',U,(C.POINTER(U),))]:
             f = bind(lib, 'vi_'+name, ret, P, *args)
             setattr(self, name, lambda *a, fn=f: fn(self.ptr,*a))
 
@@ -70,17 +74,33 @@ class Core:
         if not valid_mix(values): return False
         return bool(self.mix_set((U*4)(*values)))
 
+    def poly(self):
+        a = (U*7)(); self.poly_get(a); return list(a)
+
+    def set_poly(self, values):
+        return valid_poly(values) and bool(self.poly_set((U*3)(*values)))
+
     def document(self):
-        return {'version': 2, 'core': self.snapshot(), 'mix': self.mix()[:4]}
+        return {'version': 3, 'core': self.snapshot(), 'mix': self.mix()[:4], 'poly': self.poly()[:3]}
 
     def restore_document(self, doc):
+        poly = [0,0,55]
         if isinstance(doc, list):
             values, settings = doc, [100,0,35,35]
-        elif isinstance(doc, dict) and set(doc)=={'version','core','mix'} and type(doc['version']) is int and doc['version']==2:
-            values, settings = doc['core'], doc['mix']
+        elif isinstance(doc, dict) and type(doc.get('version')) is int:
+            if doc['version']==2 and set(doc)=={'version','core','mix'}:
+                values, settings = doc['core'], doc['mix']
+            elif doc['version']==3 and set(doc)=={'version','core','mix','poly'}:
+                values, settings, poly = doc['core'], doc['mix'], doc['poly']
+            else: return False
         else: return False
-        if not valid_mix(settings) or not self.restore(values): return False
-        return self.set_mix(settings)
+        if not valid_mix(settings) or not valid_poly(poly) or not self.restore(values): return False
+        return self.set_mix(settings) and self.set_poly(poly)
+
+
+def valid_poly(values):
+    return (isinstance(values,list) and len(values)==3 and
+            all(type(v) is int and 0<=v<=limit for v,limit in zip(values,(5,3,100))))
 
 
 def valid_mix(values):
@@ -104,6 +124,7 @@ class Player:
         self.destroy_window=f('DestroyWindow',None,P); self.destroy_renderer=f('DestroyRenderer',None,P); self.destroy_texture=f('DestroyTexture',None,P)
         self.close_audio=f('CloseAudioDevice',None,U); self.clear=f('ClearQueuedAudio',None,U)
         self.poll=f('PollEvent',I,P); self.mouse=f('GetMouseState',U,C.POINTER(I),C.POINTER(I))
+        self.keyboard=f('GetKeyboardState',C.POINTER(C.c_uint8),C.POINTER(I))
         self.flags=f('GetWindowFlags',U,P); self.title=f('SetWindowTitle',None,P,S)
         self.queue=f('QueueAudio',I,U,P,U); self.queued=f('GetQueuedAudioSize',U,U)
         self.update=f('UpdateTexture',I,P,P,P,I); self.copy=f('RenderCopy',I,P,P,P,P); self.present=f('RenderPresent',None,P)
@@ -111,6 +132,7 @@ class Player:
         self.target=LATENCY[latency]*512; self.latency=latency
         self.resets=0; self.expected_empty=True; self.slot=0; self.next_title=0
         self.frame_max_ms=0.0
+        self.key_fence=set(); self.key_ready=0.0
         self.held=False; self.recording=None; self.writer=None; self.capture_result=''; self.notice=''; self.focus=True
         self.require(f('Init',I,U)(0x30)==0)
         try:
@@ -173,7 +195,7 @@ class Player:
 
     def key(self, code):
         c=self.c; info=c.status()
-        if 30<=code<=34: c.select(code-30)
+        if 30<=code<=35: c.select(code-30)
         elif code==41 or code==16: self.panic()
         elif code==19: c.preset((info[1]+1)%6)
         elif code==27: c.mix_toggle()
@@ -229,7 +251,8 @@ class Player:
         self.frame_max_ms=max(self.frame_max_ms,(time.monotonic()-start)*1000)
         if start>=self.next_title:
             info=c.status(); mode=('LOCAL','MODELED AUX','MODELED BLACKOUT')[info[4]]; mix=c.mix()
-            self.title(self.win, f'{NAMES[info[0]]} | {GUIDES[info[0]]} | {mode} | {("DRY","WIDE","ECHO","SPACE")[mix[1]]} VOL {mix[0]} | X MIX F FX F1-F4 slot {self.slot+1} F5 {self.latency} S/L K record M panic | {self.notice}'.encode())
+            prefix='CTRL+' if info[0]==5 else ''
+            self.title(self.win, f'{NAMES[info[0]]} | {GUIDES[info[0]]} | {mode} | {("DRY","WIDE","ECHO","SPACE")[mix[1]]} VOL {mix[0]} | X MIX {prefix}F FX F1-F4 slot {self.slot+1} F5 {self.latency} {prefix}S/L {prefix}K record ESC panic | {self.notice}'.encode())
             self.next_title=start+.20
 
     def run(self, smoke=False, stall_ms=0):
@@ -241,10 +264,31 @@ class Player:
                 raw=bytes(event); kind=struct.unpack_from('=I',raw)[0]
                 if kind==0x100: return
                 if smoke: continue
-                if kind==0x200 and raw[12]==13: self.focus=False; self.panic()
-                elif kind==0x200 and raw[12]==12: self.focus=True
-                elif kind==0x300 and raw[13]==0:
+                if kind==0x200 and raw[12]==14:
+                    # SDL_WINDOWEVENT_CLOSE must be authoritative even when
+                    # SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE disables SDL_QUIT.
+                    self.panic(); return
+                if kind==0x200 and raw[12]==13:
+                    self.focus=False; self.key_fence=set(NOTE_KEYS); self.panic()
+                elif kind==0x200 and raw[12]==12:
+                    # SDL can emit synthetic key-up/down during focus resync.
+                    # Wait for a settled key-state snapshot; never rearm a held key.
+                    self.focus=True; self.key_fence=set(NOTE_KEYS); self.key_ready=time.monotonic()+.080
+                elif kind in (0x300,0x301):
                     code=struct.unpack_from('=i',raw,16)[0]
+                    down=kind==0x300
+                    ctrl=bool(struct.unpack_from('=H',raw,24)[0]&0xc0)
+                    if not down:
+                        if code in NOTE_KEYS:
+                            self.c.poly_key(NOTE_KEYS[code],0)
+                            if self.focus and time.monotonic()>=self.key_ready: self.key_fence.discard(code)
+                        continue
+                    if raw[13] or not self.focus: continue
+                    if code in NOTE_KEYS and (code in self.key_fence or time.monotonic()<self.key_ready): continue
+                    poly=self.c.status()[0]==5
+                    if code in NOTE_KEYS and not ctrl:
+                        self.c.poly_key(NOTE_KEYS[code],1)
+                        if poly: continue
                     if code==20: return
                     self.key(code)
                 elif kind in (0x401,0x402) and raw[16]==1:
@@ -254,15 +298,23 @@ class Player:
                     x,y=struct.unpack_from('=ii',raw,20); self.contact(True,x,y)
             now=time.monotonic()
             if smoke:
-                n=min(5,int((now-start)/0.75))
+                n=min(6,int((now-start)/0.75))
                 if n!=stage:
                     self.contact(False,0,0); self.c.cancel(); self.contact(False,0,0)
-                    if n==5: break
+                    if n==6: break
                     self.c.select(n); self.contact(False,0,0)
                     if n==1: self.contact(True,40,450); self.fill(); self.contact(False,0,0)
                     stage=n
-                if n!=1: self.contact(True,100+int((now-start)*80)%300,180)
+                if n==5: self.contact(True,100+int((now-start)*80)%300,350)
+                elif n!=1: self.contact(True,100+int((now-start)*80)%300,180)
             elif self.focus:
+                # Release-only reconciliation. Never generate a note from polling.
+                length=I(); keys=self.keyboard(C.byref(length))
+                if keys:
+                    for code,note in NOTE_KEYS.items():
+                        if code<length.value and not keys[code]:
+                            self.c.poly_key(note,0)
+                            if now>=self.key_ready: self.key_fence.discard(code)
                 x,y=I(),I(); down=bool(self.mouse(C.byref(x),C.byref(y))&1)
                 if not down: self.contact(False,0,0)
                 elif self.held: self.contact(True,x.value,y.value)
