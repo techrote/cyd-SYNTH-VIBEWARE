@@ -66,7 +66,7 @@ struct App {
   if(first){body=true;muted=false;}
   if(!body)return;
   x=unsigned(px);y=unsigned(py-int(header))*height/(height-header);
-  const bool emergency=(id==0&&y>=208&&x>=288)||(id==1&&y>=200&&x>=256)||(id==2&&y>=220)||(id==3&&y>=220&&x>=280)||(id==4&&y>=208)||(id==5&&y>=220&&x>=250);
+  const bool emergency=(id==0&&y>=208&&x>=288)||(id==1&&y>=200&&x>=256)||(id==2&&y>=220)||(id==3&&y>=220&&x>=280)||(id==4&&y>=208);
   if(emergency){panic();return;}
   enqueue(first?1u:2u,x,y);
  }
@@ -132,5 +132,5 @@ API void vi_mix_toggle(void* p){static_cast<App*>(p)->toggle_mix();}
 API void vi_mix_get(void* p,uint32_t* a){const auto& v=*static_cast<App*>(p);const auto& s=v.mix.settings;a[0]=s.volume;a[1]=s.mode;a[2]=s.wet;a[3]=s.feedback;a[4]=unsigned(v.mix_page);}
 API unsigned vi_mix_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->mix.set({a[0],a[1],a[2],a[3]}));}
 API void vi_poly_key(void* p,unsigned note,unsigned down){auto& a=*static_cast<App*>(p);if(a.poly.key(note,down!=0,a.id==5))a.muted=false;}
-API void vi_poly_get(void* p,uint32_t* a){const auto& v=static_cast<App*>(p)->poly;const auto& s=v.settings;a[0]=s.patch;a[1]=s.chord;a[2]=s.tone;a[3]=v.gates();a[4]=v.requested();a[5]=v.active_count();a[6]=unsigned(v.sustain());}
-API unsigned vi_poly_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->poly.set({a[0],a[1],a[2]}));}
+API void vi_poly_get(void* p,uint32_t* a){const auto& v=static_cast<App*>(p)->poly;const auto& s=v.settings;a[0]=s.patch;a[1]=s.chord;a[2]=s.tone;a[3]=v.gates();a[4]=v.requested();a[5]=v.active_count();a[6]=unsigned(v.sustain());a[7]=s.arp;a[8]=s.bpm;}
+API unsigned vi_poly_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->poly.set({a[0],a[1],a[2],a[3],a[4]}));}

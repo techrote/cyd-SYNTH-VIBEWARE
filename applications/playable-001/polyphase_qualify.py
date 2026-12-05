@@ -4,7 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import wave
-from player import Core, valid_poly
+from player import Core, valid_poly, valid_poly_v3
 from qualify import frame
 
 
@@ -12,13 +12,15 @@ def audition(library, patch, output=None):
     c=Core(library)
     try:
         c.select(5); c.contact(0,0,0)
-        assert c.set_poly([patch,1,65])
+        assert c.set_poly([patch,1,65,0,120])
         assert c.set_mix([90,3 if patch%2 else 0,50,35])
         saved=c.document(); assert c.restore_document(saved) and c.document()==saved
-        for bad in ([6,0,0],[0,4,0],[0,0,101],[False,0,0],None):
+        for bad in ([6,0,0,0,120],[0,4,0,0,120],[0,0,101,0,120],[0,0,55,4,120],[0,0,55,0,59],[False,0,0,0,120],None):
             assert not valid_poly(bad) and not c.restore_document(dict(saved,poly=bad)) and c.document()==saved
         v2={'version':2,'core':saved['core'],'mix':saved['mix']}
-        assert c.restore_document(v2) and c.poly()[:3]==[0,0,55]
+        assert c.restore_document(v2) and c.poly()[:3]==[0,0,55] and c.poly()[7:9]==[0,120]
+        v3={'version':3,'core':saved['core'],'mix':saved['mix'],'poly':saved['poly'][:3]}
+        assert valid_poly_v3(v3['poly']) and c.restore_document(v3) and c.poly()[7:9]==[0,120]
         assert c.restore_document(saved)
         audio=bytearray(); peak=0; nonzero=0; different=0; max_voices=0
         progression=((0,2,4,7),(3,5,7,10),(4,6,8,11),(1,3,5,8),(0,2,4,6,7,9,11,13))

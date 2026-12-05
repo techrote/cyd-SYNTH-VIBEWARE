@@ -1,7 +1,7 @@
-name: PLAYABLE-003 polyphase qualification
+name: PLAYABLE-004 arpeggiator qualification
 on:
   push:
-    branches: [integration/playable-polyphase-003]
+    branches: [integration/playable-polyphase-performance-004]
 permissions:
   contents: read
   actions: read
@@ -27,12 +27,13 @@ jobs:
       - run: python applications/playable-001/qualify.py build-playable/libplayable.so media
       - run: python applications/playable-001/performance_qualify.py build-playable/libplayable.so media/performance
       - run: python applications/playable-001/polyphase_qualify.py build-playable/libplayable.so media/polyphase
+      - run: python applications/playable-001/arpeggio_qualify.py build-playable/libplayable.so media/arpeggio
       - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke
       - run: python applications/playable-001/close_test.py build-playable/libplayable.so
       - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke --latency safe --stall-ms 20
       - uses: actions/upload-artifact@v4
         with:
-          name: playable-polyphase-003-linux-media-HOLD
+          name: playable-arpeggiator-004-linux-media-HOLD
           path: media/
   windows:
     runs-on: windows-latest
@@ -47,6 +48,7 @@ jobs:
       - run: python applications/playable-001/qualify.py build-playable/Release/playable.dll media
       - run: python applications/playable-001/performance_qualify.py build-playable/Release/playable.dll media/performance
       - run: python applications/playable-001/polyphase_qualify.py build-playable/Release/playable.dll media/polyphase
+      - run: python applications/playable-001/arpeggio_qualify.py build-playable/Release/playable.dll media/arpeggio
       - uses: actions/download-artifact@v4
         with:
           name: spectral-radio-windows
@@ -71,8 +73,8 @@ jobs:
           git archive --format=zip --output=package/native-source.zip HEAD applications/playable-001 instruments/phasespace/core.hpp instruments/chronogrid/core.hpp instruments/membrane/core.hpp instruments/membrane/numeric_table.hpp instruments/xenobio/core.hpp desktop/spectral-radio/bridge.cpp platform/radio/radio_surface_binding.hpp cluster/spectral/morph
           $entries=Get-ChildItem package -File -Recurse | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.FullName.Substring((Resolve-Path package).Path.Length+1).Replace('\','/'))" }
           $entries | Set-Content package/files.sha256
-          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-Polyphase-003-Windows-HOLD.zip'
-          Expand-Archive 'VIBEWARE-Polyphase-003-Windows-HOLD.zip' 'extracted owner evaluator'
+          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-Arpeggiator-004-Windows-HOLD.zip'
+          Expand-Archive 'VIBEWARE-Arpeggiator-004-Windows-HOLD.zip' 'extracted owner evaluator'
           Push-Location 'extracted owner evaluator'
           try {
             Get-Content files.sha256 | ForEach-Object {
@@ -86,10 +88,10 @@ jobs:
             & .\runtime\python.exe -I -B -S player.py --smoke --latency safe --stall-ms 20
             if ($LASTEXITCODE -ne 0) { throw 'extracted safe-profile evaluator failed' }
           } finally { Pop-Location }
-          (Get-FileHash 'VIBEWARE-Polyphase-003-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-Polyphase-003-Windows-HOLD.sha256'
+          (Get-FileHash 'VIBEWARE-Arpeggiator-004-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-Arpeggiator-004-Windows-HOLD.sha256'
       - uses: actions/upload-artifact@v4
         with:
-          name: playable-polyphase-003-windows-HOLD
+          name: playable-arpeggiator-004-windows-HOLD
           path: |
-            VIBEWARE-Polyphase-003-Windows-HOLD.zip
-            VIBEWARE-Polyphase-003-Windows-HOLD.sha256
+            VIBEWARE-Arpeggiator-004-Windows-HOLD.zip
+            VIBEWARE-Arpeggiator-004-Windows-HOLD.sha256
