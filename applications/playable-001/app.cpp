@@ -93,7 +93,7 @@ struct App {
   static constexpr const char* labels[]={"PHASE","GRID","MEMB","BIO","SPEC","MIX","STOP"};
   for(unsigned sy=0;sy<header;++sy){auto* row=out+sy*width;
    for(unsigned n=0;n<7;++n){const unsigned start=n<5?n*48:240+(n-5)*40,tile=n<5?48u:40u;const bool selected=n==5?mix_page:n==id&&!mix_page;
-    std::fill(row+start,row+start+tile,n==6?0x7800:selected?(sy>=23?(n<5?colors[n]:uint16_t(0x67df)):uint16_t(0x3186)):uint16_t(0x1082));row[start]=0x0841;
+    std::fill(row+start,row+start+tile,uint16_t(n==6?0x7800:selected?(sy>=23?(n<5?colors[n]:uint16_t(0x67df)):uint16_t(0x3186)):uint16_t(0x1082)));row[start]=0x0841;
     performance::label(row,sy,start+(tile-6u*unsigned(std::strlen(labels[n])))/2,6,labels[n],selected?0xffff:0xc618,1,2);}}
   if(mix_page){for(unsigned sy=header;sy<height;++sy)performance::deck(out+sy*width,sy,mix.settings,peak,muted);return;}
   for(unsigned sy=header;sy<height;++sy){unsigned yy=(sy-header)*height/(height-header);auto* row=out+sy*width;
