@@ -264,6 +264,10 @@ class Player:
                 raw=bytes(event); kind=struct.unpack_from('=I',raw)[0]
                 if kind==0x100: return
                 if smoke: continue
+                if kind==0x200 and raw[12]==14:
+                    # SDL_WINDOWEVENT_CLOSE must be authoritative even when
+                    # SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE disables SDL_QUIT.
+                    self.panic(); return
                 if kind==0x200 and raw[12]==13:
                     self.focus=False; self.key_fence=set(NOTE_KEYS); self.panic()
                 elif kind==0x200 and raw[12]==12:
