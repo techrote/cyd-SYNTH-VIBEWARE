@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.18)
 project(vibeware_playable LANGUAGES CXX)
 # Frozen MEMBRANE donor uses an implicit size_t narrowing for material selection.
 # MSVC /W4 /WX rejects it. Preserve the exact original expression, making only
@@ -12,10 +12,11 @@ file(READ "${MEMBRANE_DIR}/core.hpp" MEMBRANE_SOURCE)
 string(REPLACE "const unsigned next=unsigned(x)*materials.size()/width;"
                "const unsigned next=static_cast<unsigned>(unsigned(x)*materials.size()/width);"
                MEMBRANE_COMPAT "${MEMBRANE_SOURCE}")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/membrane_compat.hpp" "${MEMBRANE_COMPAT}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/membrane_compat.hpp"
+     CONTENT "${MEMBRANE_COMPAT}" @ONLY NEWLINE_STYLE UNIX)
 file(SHA256 "${CMAKE_CURRENT_BINARY_DIR}/membrane_compat.hpp" MEMBRANE_OUTPUT_SHA)
 if(NOT MEMBRANE_OUTPUT_SHA STREQUAL "0b3eed8fa8706cba744560172b1fdb7f9aee3400c19da30492e561710d02b8c5")
-  message(FATAL_ERROR "Unexpected MEMBRANE compatibility output bytes")
+  message(FATAL_ERROR "Unexpected MEMBRANE compatibility output bytes: ${MEMBRANE_OUTPUT_SHA}")
 endif()
 message(STATUS "MEMBRANE one-expression adaptation: ${MEMBRANE_INPUT_SHA} -> ${MEMBRANE_OUTPUT_SHA}")
 add_library(playable SHARED app.cpp ../../desktop/spectral-radio/bridge.cpp)
