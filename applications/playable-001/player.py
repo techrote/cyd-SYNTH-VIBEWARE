@@ -43,7 +43,7 @@ class Core:
                                 ('commit_controls',None,()), ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
                                 ('mix_toggle',None,()), ('mix_get',None,(C.POINTER(U),)),
                                 ('mix_set',U,(C.POINTER(U),)), ('ui_poll',U,()), ('ui_slot',U,(U,)), ('ui_page',U,()),
-                                ('runtime_set',U,(C.POINTER(U),)), ('runtime_get',None,(C.POINTER(U),)),
+                                ('runtime_set',U,(C.POINTER(U),)), ('runtime_get',None,(C.POINTER(U),)), ('gesture_get',None,(C.POINTER(U),)),
                                 ('poly_key',None,(U,U)), ('poly_get',None,(C.POINTER(U),)),
                                 ('poly_set',U,(C.POINTER(U),))]:
             f = bind(lib, 'vi_'+name, ret, P, *args)
@@ -80,6 +80,9 @@ class Core:
 
     def set_poly(self, values):
         return valid_poly(values) and bool(self.poly_set((U*5)(*values)))
+
+    def gesture(self):
+        a=(U*5)(); self.gesture_get(a); return list(a)
 
     def document(self):
         # Save is an ordering boundary: apply accepted queued touch controls
