@@ -79,3 +79,12 @@ The SYS bottom strip provides two large live controls: **LATENCY** cycles the sa
 SYSTEM numeric fields now render the full unsigned 32-bit decimal value rather than clamping at 999. Values are right-aligned inside the two-column layout with allocation-free fixed local buffers, so long-running FRAMES/EMPTY/RESETS/GEN/worker/event counters and peaks remain diagnostically meaningful through 4,294,967,295. Queue/target validation is unchanged.
 
 Relative POLYPHASE keyboard performance commands are now explicit control-ordering barriers. Ctrl+A and Ctrl+,/Ctrl+. first drain already accepted bounded native touch controls, then read and modify ARP/BPM. This matches preset SAVE ordering, advances no DSP/sample clock, and prevents a same-pump touch RATE followed by relative keyboard tempo from applying against stale state.
+
+
+## PLAYABLE FX PERFORMANCE 007
+
+The shared MIX header now cycles **instrument → MIX → SYS → XY → instrument**. The new XY page is a large live-performance macro surface for the existing stereo processor. Horizontal position controls EFFECT MIX (0–100% wet); vertical position controls FEEDBACK (0–60%, high at the top). The current WET and FEEDBACK values are shown directly on the pad. The lower row provides DRY / WIDE / ECHO / SPACE selection, and the existing four preset slots plus SAVE / LOAD remain available at the bottom.
+
+Touch ownership is explicit. A contact that begins in the XY pad owns wet/feedback until release, even if dragged over effect buttons or preset controls; values clamp at the pad edges. A contact that begins on an effect button may select that mode on press but cannot become an XY gesture when dragged upward. This prevents live cross-region surprises while retaining continuous two-dimensional gestures. The XY page changes only the already-qualified shared mixer settings; no new DSP algorithm or delay storage is introduced. Held keyboard-driven POLYPHASE voices and autonomous instruments continue through page navigation.
+
+The existing SYSTEM page remains the second MIX-header tap, preserving its control path and diagnostics; XY is the third tap. `performance_xy_test.py` exercises actual Core+Player navigation, held POLYPHASE stereo sound, XY macro ownership, effect-button ownership and preset-slot access, and can export the native 320×240 RGB565-derived performance surface. Existing 52 WAVs and 54 inherited PPMs remain byte-identical in author local qualification; the XY page adds one new screenshot only.

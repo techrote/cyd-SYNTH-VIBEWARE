@@ -41,7 +41,7 @@ struct App {
  uint64_t samples=0;bool physical=false,blocked=false,body=false;
  unsigned x=160,y=100;unsigned peak=0;unsigned generation=0;
  polyphase::Instrument poly;performance::Mix mix;systemview::Runtime runtime;
- bool mix_page=false,system_page=false,muted=false;unsigned mix_lane=0,preset_slot=0,ui_command=0;
+ bool mix_page=false,system_page=false,performance_page=false,muted=false;unsigned mix_lane=0,preset_slot=0,ui_command=0;
  App(){me.touch(true,false,0,0);bio.reset(0);bio.stop();}
  ~App(){if(spectral)app_delete(spectral);}
  void silence(){
@@ -49,10 +49,13 @@ struct App {
   gs.cancel();ge.render(gs.c,&zero,1,&gt);me.panic();bio.stop();app_cancel(spectral);poly.panic();
   count=0;body=false;blocked=physical;++generation;peak=0;mix.reset();
  }
- void select(unsigned n){if(n>=names)return;silence();id=n;mode=0;mix_page=system_page=false;muted=false;app_mode(spectral,0);if(id==3)bio.reset(bio.scene);if(!physical)dispatch(0,x,y);}
+ void select(unsigned n){if(n>=names)return;silence();id=n;mode=0;mix_page=system_page=performance_page=false;muted=false;app_mode(spectral,0);if(id==3)bio.reset(bio.scene);if(!physical)dispatch(0,x,y);}
  void panic(){silence();blocked=true;muted=true;}
  void toggle_mix(){enqueue(0,x,y);body=false;blocked=physical;mix_lane=0;
-  if(!mix_page&&!system_page)mix_page=true;else if(mix_page){mix_page=false;system_page=true;}else system_page=false;}
+  if(!mix_page&&!system_page&&!performance_page)mix_page=true;
+  else if(mix_page){mix_page=false;system_page=true;}
+  else if(system_page){system_page=false;performance_page=true;}
+  else performance_page=false;}
  bool enqueue(unsigned kind,unsigned px,unsigned py){
   if(kind==2&&count&&events[count-1].kind==2){events[count-1]={kind,px,py};return true;}
   if(count==events.size()){++overflows;panic();return false;}
@@ -68,6 +71,11 @@ struct App {
   if(system_page){
    if(first&&py>=218)ui_command=px<160?3u:4u;
    return;
+  }
+  if(performance_page){
+   if(first&&py>=218){mix_lane=0;if(px<160)preset_slot=std::min(3u,unsigned(px)/40u);else ui_command=px<240?1u:2u;return;}
+   if(first)mix_lane=performance::xy_lane(py);
+   performance::xy_touch(mix.settings,mix_lane,px,py,first);return;
   }
   if(mix_page){
    if(first&&py>=218){mix_lane=0;if(px<160)preset_slot=std::min(3u,unsigned(px)/40u);else ui_command=px<240?1u:2u;return;}
@@ -105,15 +113,16 @@ struct App {
   peak=0;for(unsigned i=0;i<block;++i){if(muted){out[2*i]=out[2*i+1]=0;}else mix.process(mono[i],out+2*i);peak=std::max(peak,std::max(unsigned(std::abs(int(out[2*i]))),unsigned(std::abs(int(out[2*i+1])))));}samples+=block;
  }
  void frame(uint16_t* out){
-  if(!mix_page&&id==2)mp.capture(me.snapshot());
-  if(!mix_page&&id==4)app_frame(spectral,scratch.data());
+  if(!mix_page&&!system_page&&!performance_page&&id==2)mp.capture(me.snapshot());
+  if(!mix_page&&!system_page&&!performance_page&&id==4)app_frame(spectral,scratch.data());
   static constexpr const char* labels[]={"PHASE","GRID","MEMB","BIO","SPEC","POLY","MIX","STOP"};
   for(unsigned sy=0;sy<header;++sy){auto* row=out+sy*width;
-   for(unsigned n=0;n<8;++n){const unsigned start=n*40,tile=40;const bool selected=n==6?(mix_page||system_page):n==id&&!mix_page&&!system_page;const char* name=n==6&&system_page?"SYS":labels[n];
+   for(unsigned n=0;n<8;++n){const unsigned start=n*40,tile=40;const bool selected=n==6?(mix_page||system_page||performance_page):n==id&&!mix_page&&!system_page&&!performance_page;const char* name=n==6?(system_page?"SYS":performance_page?"XY":labels[n]):labels[n];
     std::fill(row+start,row+start+tile,uint16_t(n==7?0x7800:selected?(sy>=23?(n<6?colors[n]:uint16_t(0x67df)):uint16_t(0x3186)):uint16_t(0x1082)));row[start]=0x0841;
     performance::label(row,sy,start+(tile-6u*unsigned(std::strlen(name)))/2,6,name,selected?0xffff:0xc618,1,2);}}
   if(mix_page){for(unsigned sy=header;sy<height;++sy)performance::deck(out+sy*width,sy,mix.settings,preset_slot);return;}
   if(system_page){uint32_t st[8]{};app_stats(spectral,st);for(unsigned sy=header;sy<height;++sy)systemview::page(out+sy*width,sy,id,peak,generation,overflows,mode,mix.settings.mode,st[0],st[1],st[3],st[4],runtime);return;}
+  if(performance_page){for(unsigned sy=header;sy<height;++sy)performance::xy_deck(out+sy*width,sy,mix.settings,preset_slot);return;}
   for(unsigned sy=header;sy<height;++sy){unsigned yy=(sy-header)*height/(height-header);auto* row=out+sy*width;
    switch(id){case 0:pt.row(ps.c,yy,row);break;case 1:gridseq::row(gs.c,gt.load(),yy,row);break;case 2:mp.row(int(yy),row);break;case 3:bio.render(int(yy),row);break;case 4:std::copy_n(scratch.data()+yy*width,width,row);break;default:poly.row(yy,row);break;}}
  }
@@ -127,7 +136,7 @@ struct App {
  bool load(const uint32_t* a){
   if(a[0]!=1||a[1]>=names||a[2]>=6||a[3]>319||a[4]>207||a[5]>3||a[6]>3||a[7]>=6||a[8]<50||a[8]>180||a[9]>15||a[30]>=6||a[31]>=6)return false;
   for(unsigned i=0;i<4;++i){const unsigned mask=(1u<<gridseq::lengths[i])-1;if((a[10+i]&~mask)||(a[14+i]&~mask)||gridseq::safeRatio(a[18+i])!=a[18+i]||a[22+i]>2||gridseq::safeTimeField(a[26+i])!=a[26+i])return false;}
-  silence();muted=false;mix_page=system_page=false;ps.c.preset=a[2];ps.c.x=a[3];ps.c.y=a[4];ps.c.topology=a[5];ps.c.alt=bool(a[6]&1);ps.c.quant=bool(a[6]&2);gs.c=gridseq::Control{};gs.c.scene=a[7];gs.c.bpm=a[8];gs.c.mute=a[9];for(unsigned i=0;i<4;++i){gs.c.masks[i]=uint16_t(a[10+i]);gs.c.accents[i]=uint16_t(a[14+i]);gs.c.divs[i]=a[18+i];gs.c.rules[i]=a[22+i];gs.c.timeField[i]=a[26+i];}me.select(a[30]);bio.reset(int(a[31]));bio.stop();id=a[1];mode=0;app_mode(spectral,0);if(!physical)dispatch(0,x,y);return true;
+  silence();muted=false;mix_page=system_page=performance_page=false;ps.c.preset=a[2];ps.c.x=a[3];ps.c.y=a[4];ps.c.topology=a[5];ps.c.alt=bool(a[6]&1);ps.c.quant=bool(a[6]&2);gs.c=gridseq::Control{};gs.c.scene=a[7];gs.c.bpm=a[8];gs.c.mute=a[9];for(unsigned i=0;i<4;++i){gs.c.masks[i]=uint16_t(a[10+i]);gs.c.accents[i]=uint16_t(a[14+i]);gs.c.divs[i]=a[18+i];gs.c.rules[i]=a[22+i];gs.c.timeField[i]=a[26+i];}me.select(a[30]);bio.reset(int(a[31]));bio.stop();id=a[1];mode=0;app_mode(spectral,0);if(!physical)dispatch(0,x,y);return true;
  }
 };
 }
@@ -147,7 +156,7 @@ API void vi_stats(void* p,uint32_t* a){auto& v=*static_cast<App*>(p);a[0]=v.id;a
 API void vi_mix_toggle(void* p){static_cast<App*>(p)->toggle_mix();}
 API unsigned vi_ui_poll(void* p){auto& a=*static_cast<App*>(p);const unsigned v=(a.ui_command<<8)|a.preset_slot;a.ui_command=0;return v;}
 API unsigned vi_ui_slot(void* p,unsigned slot){if(slot>3)return 0;static_cast<App*>(p)->preset_slot=slot;return 1;}
-API unsigned vi_ui_page(void* p){const auto& a=*static_cast<App*>(p);return a.system_page?2u:a.mix_page?1u:0u;}
+API unsigned vi_ui_page(void* p){const auto& a=*static_cast<App*>(p);return a.performance_page?3u:a.system_page?2u:a.mix_page?1u:0u;}
 API unsigned vi_runtime_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->runtime.set(a));}
 API void vi_runtime_get(void* p,uint32_t* a){const auto& r=static_cast<App*>(p)->runtime;a[0]=r.queued;a[1]=r.target;a[2]=r.empty;a[3]=r.resets;a[4]=r.profile;a[5]=r.recording;a[6]=r.writer;a[7]=r.frames;}
 API void vi_mix_get(void* p,uint32_t* a){const auto& v=*static_cast<App*>(p);const auto& s=v.mix.settings;a[0]=s.volume;a[1]=s.mode;a[2]=s.wet;a[3]=s.feedback;a[4]=unsigned(v.mix_page);}

@@ -295,7 +295,7 @@ class Player:
         if start>=self.next_title:
             info=c.status(); mode=('LOCAL','MODELED AUX','MODELED BLACKOUT')[info[4]]; mix=c.mix()
             prefix='CTRL+' if info[0]==5 else ''
-            self.title(self.win, f'{NAMES[info[0]]} | {GUIDES[info[0]]} | {mode} | {("DRY","WIDE","ECHO","SPACE")[mix[1]]} VOL {mix[0]} | X MIX {prefix}F FX F1-F4 slot {self.slot+1} F5 {self.latency} {prefix}S/L {prefix}K record CTRL+A arp CTRL+,/. bpm ESC panic | {self.notice}'.encode())
+            self.title(self.win, f'{NAMES[info[0]]} | {GUIDES[info[0]]} | {mode} | {("DRY","WIDE","ECHO","SPACE")[mix[1]]} VOL {mix[0]} | X PAGE {prefix}F FX F1-F4 slot {self.slot+1} F5 {self.latency} {prefix}S/L {prefix}K record CTRL+A arp CTRL+,/. bpm ESC panic | {self.notice}'.encode())
             self.next_title=start+.20
 
     def run(self, smoke=False, stall_ms=0):
