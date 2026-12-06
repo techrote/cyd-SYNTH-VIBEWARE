@@ -21,12 +21,20 @@ extern "C" unsigned vi_ui_page(void*);
 extern "C" unsigned vi_runtime_set(void*,const uint32_t*);
 extern "C" void vi_runtime_get(void*,uint32_t*);
 extern "C" void vi_gesture_get(void*,uint32_t*);
+extern "C" void vi_scene_get(void*,uint32_t*);
 extern "C" void vi_mix_get(void*,uint32_t*);
 extern "C" unsigned vi_mix_set(void*,const uint32_t*);
+extern "C" void vi_poly_get(void*,uint32_t*);
+extern "C" unsigned vi_poly_set(void*,const uint32_t*);
+extern "C" void vi_stats(void*,uint32_t*);
 int main(){
  performance::Mix m;int16_t out[2]{};
  for(int x=-32768;x<=32767;++x){m.process(int16_t(x),out);assert(out[0]==x&&out[1]==x);}
  assert(!m.set({101,0,0,0})&&!m.set({100,4,0,0})&&!m.set({100,0,101,0})&&!m.set({100,0,0,61}));
+ assert(sizeof(performance::Scenes)<=64);performance::Scenes sb;performance::Settings ss{};unsigned tone=55;
+ assert(!sb.select_a(0)&&!sb.select_b(1)&&!sb.apply(ss,tone,50));
+ sb.capture(0,{90,2,20,10},30);sb.capture(1,{70,3,80,50},90);assert(sb.select_a(0)&&sb.select_b(1));
+ assert(sb.apply(ss,tone,50)&&ss.volume==80&&ss.mode==3&&ss.wet==50&&ss.feedback==30&&tone==60);
  assert(m.set({0,0,35,35}));int prior=12000;
  for(unsigned i=0;i<260;++i){m.process(12000,out);assert(out[0]<=prior&&prior-out[0]<=48&&out[0]==out[1]);prior=out[0];}assert(!prior);
  for(unsigned mode=1;mode<=3;++mode){
@@ -53,8 +61,8 @@ int main(){
  vi_contact(a,1,95,230);assert((vi_ui_poll(a)&3u)==2u);vi_contact(a,0,0,0);
  vi_contact(a,1,190,230);assert((vi_ui_poll(a)>>8)==1u);vi_contact(a,0,0,0);assert((vi_ui_poll(a)>>8)==0u);
  vi_contact(a,1,280,230);assert((vi_ui_poll(a)>>8)==2u);vi_contact(a,0,0,0);
- vi_mix_toggle(a);vi_mix_get(a,settings);assert(!settings[4]&&vi_ui_page(a)==2);vi_mix_toggle(a);assert(vi_ui_page(a)==3);vi_mix_toggle(a);assert(vi_ui_page(a)==0);
- // MIX tab cycles instrument -> MIX -> SYSTEM -> XY -> instrument. Runtime/status input is validated.
+ vi_mix_toggle(a);vi_mix_get(a,settings);assert(!settings[4]&&vi_ui_page(a)==2);vi_mix_toggle(a);assert(vi_ui_page(a)==3);vi_mix_toggle(a);assert(vi_ui_page(a)==4);vi_mix_toggle(a);assert(vi_ui_page(a)==0);
+ // MIX tab cycles instrument -> MIX -> SYSTEM -> XY -> SCENE -> instrument. Runtime/status input is validated.
  assert(vi_ui_page(a)==0);vi_mix_toggle(a);assert(vi_ui_page(a)==1);vi_mix_toggle(a);assert(vi_ui_page(a)==2);
  const uint32_t runtime[]={4,6,3,7,1,1,0,99};assert(vi_runtime_set(a,runtime));uint32_t got[8]{};vi_runtime_get(a,got);for(unsigned i=0;i<8;++i)assert(got[i]==runtime[i]);
  const uint32_t bad_runtime[]={4,33,3,7,1,1,0,99};assert(!vi_runtime_set(a,bad_runtime));
@@ -76,6 +84,18 @@ int main(){
  vi_contact(a,1,190,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==2);vi_cancel(a);vi_gesture_get(a,gesture);assert(gesture[0]==0&&gesture[1]==loop_len);
  vi_contact(a,0,0,0); // release panic lock; XY page remains active
  vi_contact(a,1,270,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==0&&gesture[1]==0);
+ vi_mix_toggle(a);assert(vi_ui_page(a)==4);
+ // Live scene snapshots capture mixer + POLYPHASE tone and morph without DSP advance.
+ uint32_t scene[8]{},info[9]{},scene_stats0[15]{},scene_stats1[15]{};vi_stats(a,scene_stats0);const auto scene_samples0=scene_stats0[6];
+ const uint32_t ma[]={90,2,20,10};assert(vi_mix_set(a,ma));const uint32_t pa[]={2,1,30,0,120};assert(vi_poly_set(a,pa));
+ vi_contact(a,1,65,65);vi_contact(a,0,0,0); // CAP 1
+ const uint32_t mb[]={70,3,80,50};assert(vi_mix_set(a,mb));const uint32_t pb[]={2,1,90,0,120};assert(vi_poly_set(a,pb));
+ vi_contact(a,1,132,65);vi_contact(a,0,0,0); // CAP 2
+ vi_contact(a,1,65,108);vi_contact(a,0,0,0); // A1
+ vi_contact(a,1,132,151);vi_contact(a,0,0,0); // B2
+ vi_contact(a,1,160,200);vi_contact(a,0,0,0);vi_mix_get(a,settings);vi_poly_get(a,info);vi_scene_get(a,scene);
+ assert(scene[0]==3&&scene[1]==0&&scene[2]==1&&scene[3]>=49&&scene[3]<=50);assert(settings[0]==80&&settings[1]==3&&settings[2]==50&&settings[3]==30&&info[2]==60);
+ vi_stats(a,scene_stats1);assert(scene_stats1[6]==scene_samples0);
  vi_mix_toggle(a);assert(vi_ui_page(a)==0);
  for(unsigned id=0;id<5;++id)for(unsigned mode=1;mode<=3;++mode){
   vi_select(a,id);vi_contact(a,0,0,0);uint32_t s[]={100,mode,60,45};assert(vi_mix_set(a,s));

@@ -93,6 +93,29 @@ public:
   if(++phase_>=stride){phase_=0;pos_=next;}
  }
 };
+struct SceneSnapshot {
+ uint8_t volume=100, mode=0, wet=35, feedback=35, tone=55, valid=0;
+};
+class Scenes {
+ std::array<SceneSnapshot,4> slots{};
+ unsigned a_=0,b_=1,morph_=0;
+ static unsigned blend(unsigned a,unsigned b,unsigned n){return (a*(100u-n)+b*n+50u)/100u;}
+public:
+ unsigned valid_mask()const{unsigned m=0;for(unsigned i=0;i<slots.size();++i)if(slots[i].valid)m|=1u<<i;return m;}
+ unsigned a()const{return a_;}
+ unsigned b()const{return b_;}
+ unsigned morph()const{return morph_;}
+ const SceneSnapshot& slot(unsigned i)const{return slots[std::min(i,3u)];}
+ void capture(unsigned i,const Settings& s,unsigned tone){if(i>=4)return;slots[i]={uint8_t(s.volume),uint8_t(s.mode),uint8_t(s.wet),uint8_t(s.feedback),uint8_t(std::min(tone,100u)),1};}
+ bool select_a(unsigned i){if(i>=4||!slots[i].valid)return false;a_=i;return true;}
+ bool select_b(unsigned i){if(i>=4||!slots[i].valid)return false;b_=i;return true;}
+ bool apply(Settings& out,unsigned& tone,unsigned n){
+  if(!slots[a_].valid||!slots[b_].valid)return false;
+  morph_=std::min(n,100u);const auto& x=slots[a_];const auto& y=slots[b_];
+  out.volume=blend(x.volume,y.volume,morph_);out.mode=morph_<50?x.mode:y.mode;
+  out.wet=blend(x.wet,y.wet,morph_);out.feedback=blend(x.feedback,y.feedback,morph_);tone=blend(x.tone,y.tone,morph_);return true;
+ }
+};
 // Compact 5x7 glyphs, LSB at top. Rasterization is allocation-free.
 inline const uint8_t* glyph(char c){
  static constexpr uint8_t blank[5]={};
@@ -129,6 +152,25 @@ inline void deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot){
  }
 }
 
+inline void scene_deck(uint16_t* row,unsigned y,const Scenes& scenes,const Settings& mix,unsigned tone){
+ std::fill_n(row,320,uint16_t(0x0862));
+ label(row,y,14,33,"LIVE SCENES",0xffff,2);
+ const unsigned valid=scenes.valid_mask();
+ static constexpr const char* rows[]={"CAP","A","B"};
+ const unsigned tops[]={58,101,144};
+ for(unsigned r=0;r<3;++r){
+  label(row,y,8,tops[r]+9,rows[r],0xce59);
+  for(unsigned i=0;i<4;++i){const unsigned x0=46+i*67;bool selected=(r==1&&scenes.a()==i)||(r==2&&scenes.b()==i);bool ok=valid&(1u<<i);
+   if(y>=tops[r]&&y<tops[r]+29)std::fill(row+x0,row+x0+61,uint16_t(selected?0x3aab:ok?0x2945:0x1082));
+   const char n[]={char('1'+i),0};label(row,y,x0+27,tops[r]+10,n,selected?0xffff:ok?0xce59:0x630c);
+  }
+ }
+ label(row,y,14,184,"MORPH",0xce59);value(row,y,280,184,scenes.morph(),0xffff);
+ if(y>=196&&y<218){const unsigned end=14+292*scenes.morph()/100u;std::fill(row+14,row+306,uint16_t(0x2945));std::fill(row+14,row+end,uint16_t(0xb61f));if(end<306)row[end]=0xffff;}
+ label(row,y,14,225,"VOL",0x9cf3);value(row,y,38,225,mix.volume,0xffff);label(row,y,84,225,"WET",0x9cf3);value(row,y,108,225,mix.wet,0xffff);label(row,y,154,225,"FB",0x9cf3);value(row,y,172,225,mix.feedback,0xffff);label(row,y,218,225,"TONE",0x9cf3);value(row,y,254,225,tone,0xffff);
+}
+inline unsigned scene_lane(int y){return y>=58&&y<87?1u:y>=101&&y<130?2u:y>=144&&y<173?3u:y>=184&&y<218?4u:0u;}
+inline unsigned scene_slot(int x){return x>=46&&x<314?std::min(3u,unsigned(x-46)/67u):4u;}
 inline void xy_deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot,const Gesture& gesture,unsigned bpm){
  std::fill_n(row,320,uint16_t(0x0862));
  static constexpr const char* sync_names[]={"FREE","1 BEAT","2 BEAT","4 BEAT"};

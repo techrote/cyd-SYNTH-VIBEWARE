@@ -109,3 +109,12 @@ A new leftmost loop control cycles **FREE / 1 BEAT / 2 BEAT / 4 BEAT**. Beat-syn
 The left sync selector is explicitly the **NEXT capture length**. An existing retained loop carries immutable recorded-length metadata until it is cleared or replaced, so selecting NEXT 2 BEAT cannot relabel a retained LOOP 1 BEAT. The XY header displays the retained loop's own FREE/1/2/4-beat metadata separately from the next-capture button. REC is an ordering boundary: it drains already accepted native performance controls before sampling POLYPHASE BPM, without rendering or advancing the DSP sample clock.
 
 Recorded-path coordinates now use the inclusive rightmost pad pixel, so wet=100% remains visible. The live crosshair is drawn before the recorded path/playhead, preserving the highlighted playhead when the current live setting coincides with the recorded point. A one-point recording displays its first captured point immediately even though it is not yet a playable loop.
+
+
+## PLAYABLE LIVE SCENE MORPH 011
+
+The shared page cycle now adds **SCN** after XY: instrument → MIX → SYS → XY → SCN → instrument. SCN provides four fixed in-memory performance snapshots. Each snapshot captures the shared mixer MASTER LEVEL, effect mode, WET, FEEDBACK and POLYPHASE TONE only; it deliberately does not capture instrument selection, sounding notes, patch/chord/ARP/BPM, gesture automation, delay history or filesystem preset state.
+
+The CAP row records slots 1–4. A and B rows select two valid snapshots, and the MORPH fader continuously interpolates volume, wet, feedback and tone. Effect mode switches at the 50% midpoint and then uses the existing mixer mode-change fade/clear/fade behavior rather than inventing an interpolated effect. Morph gestures advance no DSP/sample clock and do not silence held notes. Starting a morph manually stops active XY gesture playback while retaining that gesture for later replay, avoiding two concurrent writers to wet/feedback.
+
+Scene snapshots use fixed native storage, are not serialized in preset JSON, and survive panic/instrument selection only for the current application process. Loading a preset does not silently apply or re-arm a scene. `scene_test.py` proves exact A/50%/B interpolation, invalid-slot refusal, zero control sample advance and continuing held POLYPHASE stereo audio.
