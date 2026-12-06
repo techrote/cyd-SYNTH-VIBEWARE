@@ -1,7 +1,7 @@
-name: PLAYABLE-010 gesture correction qualification
+name: PLAYABLE-011 live scene morph qualification
 on:
   push:
-    branches: [integration/playable-fx-gesture-correction-010]
+    branches: [integration/playable-live-scene-morph-011]
 permissions:
   contents: read
   actions: read
@@ -38,10 +38,11 @@ jobs:
       - run: python applications/playable-001/gesture_test.py build-playable/libplayable.so --media media/gesture
       - run: python applications/playable-001/gesture_sync_test.py build-playable/libplayable.so --media media/gesture-sync
       - run: python applications/playable-001/gesture_correction_test.py build-playable/libplayable.so --media media/gesture-correction
+      - run: python applications/playable-001/scene_test.py build-playable/libplayable.so --media media/scene
       - run: python applications/playable-001/player.py --library build-playable/libplayable.so --smoke --latency safe --stall-ms 20
       - uses: actions/upload-artifact@v4
         with:
-          name: playable-fx-gesture-correction-010-linux-media-HOLD
+          name: playable-live-scene-morph-011-linux-media-HOLD
           path: media/
   windows:
     runs-on: windows-latest
@@ -74,7 +75,7 @@ jobs:
           Copy-Item donor-runtime/runtime,donor-runtime/notices -Destination package -Recurse
           Copy-Item donor-runtime/SDL2.dll -Destination package
           Copy-Item build-playable/Release/playable.dll -Destination package
-          Copy-Item applications/playable-001/player.py,applications/playable-001/close_test.py,applications/playable-001/control_order_test.py,applications/playable-001/touch_preset_test.py,applications/playable-001/system_test.py,applications/playable-001/system_correction_test.py,applications/playable-001/performance_xy_test.py,applications/playable-001/gesture_test.py,applications/playable-001/gesture_sync_test.py,applications/playable-001/gesture_correction_test.py,applications/playable-001/README.md,applications/playable-001/DONORS.txt,'applications/playable-001/Start VIBEWARE.cmd' -Destination package
+          Copy-Item applications/playable-001/player.py,applications/playable-001/close_test.py,applications/playable-001/control_order_test.py,applications/playable-001/touch_preset_test.py,applications/playable-001/system_test.py,applications/playable-001/system_correction_test.py,applications/playable-001/performance_xy_test.py,applications/playable-001/gesture_test.py,applications/playable-001/gesture_sync_test.py,applications/playable-001/gesture_correction_test.py,applications/playable-001/scene_test.py,applications/playable-001/README.md,applications/playable-001/DONORS.txt,'applications/playable-001/Start VIBEWARE.cmd' -Destination package
           Copy-Item media -Destination package -Recurse
           git rev-parse HEAD | Set-Content package/source-commit.txt
           git rev-parse 'HEAD^{tree}' | Set-Content package/source-tree.txt
@@ -87,11 +88,13 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'packaged FX-gesture-sync qualification failed' }
             & .\runtime\python.exe -I -B -S gesture_correction_test.py .\playable.dll --media .\media\gesture-correction
             if ($LASTEXITCODE -ne 0) { throw 'packaged FX-gesture-correction qualification failed' }
+            & .\runtime\python.exe -I -B -S scene_test.py .\playable.dll --media .\media\scene
+            if ($LASTEXITCODE -ne 0) { throw 'packaged live-scene qualification failed' }
           } finally { Pop-Location }
           $entries=Get-ChildItem package -File -Recurse | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.FullName.Substring((Resolve-Path package).Path.Length+1).Replace('\','/'))" }
           $entries | Set-Content package/files.sha256
-          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-FX-Gesture-Correction-010-Windows-HOLD.zip'
-          Expand-Archive 'VIBEWARE-FX-Gesture-Correction-010-Windows-HOLD.zip' 'extracted owner evaluator'
+          Compress-Archive -Path package/* -DestinationPath 'VIBEWARE-Live-Scene-Morph-011-Windows-HOLD.zip'
+          Expand-Archive 'VIBEWARE-Live-Scene-Morph-011-Windows-HOLD.zip' 'extracted owner evaluator'
           Push-Location 'extracted owner evaluator'
           try {
             Get-Content files.sha256 | ForEach-Object {
@@ -118,13 +121,15 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'extracted FX-gesture-sync regression failed' }
             & .\runtime\python.exe -I -B -S gesture_correction_test.py .\playable.dll
             if ($LASTEXITCODE -ne 0) { throw 'extracted FX-gesture-correction regression failed' }
+            & .\runtime\python.exe -I -B -S scene_test.py .\playable.dll
+            if ($LASTEXITCODE -ne 0) { throw 'extracted live-scene regression failed' }
             & .\runtime\python.exe -I -B -S player.py --smoke --latency safe --stall-ms 20
             if ($LASTEXITCODE -ne 0) { throw 'extracted safe-profile evaluator failed' }
           } finally { Pop-Location }
-          (Get-FileHash 'VIBEWARE-FX-Gesture-Correction-010-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-FX-Gesture-Correction-010-Windows-HOLD.sha256'
+          (Get-FileHash 'VIBEWARE-Live-Scene-Morph-011-Windows-HOLD.zip' -Algorithm SHA256).Hash | Set-Content 'VIBEWARE-Live-Scene-Morph-011-Windows-HOLD.sha256'
       - uses: actions/upload-artifact@v4
         with:
-          name: playable-fx-gesture-correction-010-windows-HOLD
+          name: playable-live-scene-morph-011-windows-HOLD
           path: |
-            VIBEWARE-FX-Gesture-Correction-010-Windows-HOLD.zip
-            VIBEWARE-FX-Gesture-Correction-010-Windows-HOLD.sha256
+            VIBEWARE-Live-Scene-Morph-011-Windows-HOLD.zip
+            VIBEWARE-Live-Scene-Morph-011-Windows-HOLD.sha256
