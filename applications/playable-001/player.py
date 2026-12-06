@@ -82,7 +82,7 @@ class Core:
         return valid_poly(values) and bool(self.poly_set((U*5)(*values)))
 
     def gesture(self):
-        a=(U*5)(); self.gesture_get(a); return list(a)
+        a=(U*7)(); self.gesture_get(a); return list(a)
 
     def document(self):
         # Save is an ordering boundary: apply accepted queued touch controls
