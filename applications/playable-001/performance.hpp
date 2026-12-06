@@ -44,25 +44,38 @@ public:
  enum State : unsigned { idle=0, recording=1, playing=2 };
 private:
  std::array<GesturePoint,capacity> points{};
- unsigned length_=0,pos_=0,phase_=0,state_=idle;
+ unsigned length_=0,pos_=0,phase_=0,state_=idle,sync_=0,target_=capacity;
  static unsigned lerp(unsigned a,unsigned b,unsigned phase){return (a*(stride-phase)+b*phase)/stride;}
+ static unsigned beats_for(unsigned sync){return sync==1?1u:sync==2?2u:sync==3?4u:0u;}
  void capture(const Settings& s){
   if(length_<capacity)points[length_++]={uint8_t(s.wet),uint8_t(s.feedback)};
-  if(length_==capacity)finish();
+  if(length_>=target_||length_==capacity)finish();
  }
 public:
  unsigned state()const{return state_;}
  unsigned length()const{return length_;}
  unsigned position()const{return pos_;}
+ unsigned phase()const{return phase_;}
+ unsigned sync_mode()const{return sync_;}
+ unsigned sync_beats()const{return beats_for(sync_);}
+ unsigned target()const{return target_;}
+ const GesturePoint& point(unsigned i)const{return points[std::min(i,length_?length_-1:0u)];}
  bool recorded()const{return length_>1;}
- void record(const Settings& s){length_=pos_=phase_=0;state_=recording;capture(s);}
+ void cycle_sync(){if(state_==idle)sync_=(sync_+1)%4;}
+ void record(const Settings& s,unsigned bpm=120){
+  length_=pos_=phase_=0;state_=recording;
+  const unsigned beats=sync_beats();
+  if(beats){const uint64_t num=uint64_t(24000u)*60u*beats,den=uint64_t(std::clamp(bpm,60u,240u))*128u*stride;target_=std::min(capacity,unsigned((num+den-1)/den));}
+  else target_=capacity;
+  capture(s);
+ }
  void finish(){if(state_!=recording)return;state_=recorded()?playing:idle;pos_=phase_=0;}
  void toggle_play(){
   if(state_==recording){finish();return;}
   if(state_==playing){state_=idle;return;}
   if(recorded()){state_=playing;pos_=phase_=0;}
  }
- void clear(){state_=idle;length_=pos_=phase_=0;}
+ void clear(){state_=idle;length_=pos_=phase_=0;target_=capacity;}
  void stop(){state_=idle;pos_=phase_=0;}
  void manual(){if(state_==playing)stop();}
  void tick(Settings& s){
@@ -113,23 +126,37 @@ inline void deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot){
  }
 }
 
-inline void xy_deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot,unsigned loop_state,unsigned loop_length){
+inline void xy_deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot,const Gesture& gesture,unsigned bpm){
  std::fill_n(row,320,uint16_t(0x0862));
- label(row,y,10,33,"FX XY",0xffff);
+ label(row,y,10,23,"FX XY",0xffff);
  if(y>=29&&y<50){
-  std::fill(row+96,row+164,uint16_t(loop_state==Gesture::recording?0x7800:0x2945));
-  std::fill(row+168,row+236,uint16_t(loop_state==Gesture::playing?0x3aab:0x2945));
+  std::fill(row+8,row+92,uint16_t(gesture.sync_beats()?0x3186:0x18c5));
+  std::fill(row+96,row+164,uint16_t(gesture.state()==Gesture::recording?0x7800:0x2945));
+  std::fill(row+168,row+236,uint16_t(gesture.state()==Gesture::playing?0x3aab:0x2945));
   std::fill(row+240,row+316,uint16_t(0x2945));
-  label(row,y,116,36,loop_state==Gesture::recording?"STOP":"REC",0xffff);
-  label(row,y,186,36,loop_state==Gesture::playing?"STOP":"PLAY",0xffff);
+  static constexpr const char* sync_names[]={"FREE","1 BEAT","2 BEAT","4 BEAT"};
+  label(row,y,18,36,sync_names[gesture.sync_mode()],0xffff);
+  label(row,y,116,36,gesture.state()==Gesture::recording?"STOP":"REC",0xffff);
+  label(row,y,186,36,gesture.state()==Gesture::playing?"STOP":"PLAY",0xffff);
   label(row,y,260,36,"CLEAR",0xffff);
-  if(loop_length){label(row,y,10,45,"PTS",0x9cf3);value(row,y,34,45,loop_length,0xffff);}
+  if(gesture.length()){label(row,y,10,45,"PTS",0x9cf3);value(row,y,34,45,gesture.length(),0xffff);label(row,y,58,45,"BPM",0x9cf3);value(row,y,82,45,bpm,0xffff);}
  }
  constexpr unsigned left=14,right=306,top=52,bottom=176;
  if(y>=top&&y<bottom){
   std::fill(row+left,row+right,uint16_t(0x1082));
   if((y-top)%31==0)std::fill(row+left,row+right,uint16_t(0x2945));
   for(unsigned x=left;x<right;x+=73)row[x]=0x2945;
+  if(gesture.recorded()){
+   for(unsigned i=0;i<gesture.length();++i){const auto& a=gesture.point(i);const auto& b=gesture.point((i+1)%gesture.length());
+    const int x1=int(left+a.wet*(right-left)/100u),x2=int(left+b.wet*(right-left)/100u);
+    const int y1=int(top+(60u-a.feedback)*(bottom-top-1)/60u),y2=int(top+(60u-b.feedback)*(bottom-top-1)/60u);
+    if(y1==y2){if(int(y)==y1){const int lo=std::max(int(left),std::min(x1,x2)),hi=std::min(int(right)-1,std::max(x1,x2));for(int xx=lo;xx<=hi;++xx)row[unsigned(xx)]=0x7bef;}}
+    else if(int(y)>=std::min(y1,y2)&&int(y)<=std::max(y1,y2)){const int xx=x1+(x2-x1)*(int(y)-y1)/(y2-y1);if(xx>=int(left)&&xx<int(right))row[unsigned(xx)]=0x7bef;}
+   }
+   const unsigned pi=gesture.state()==Gesture::recording?gesture.length()-1:gesture.position();const auto& p=gesture.point(pi);
+   const int px=int(left+p.wet*(right-left)/100u),py=int(top+(60u-p.feedback)*(bottom-top-1)/60u);
+   if(std::abs(int(y)-py)<=2&&px>=int(left)&&px<int(right)){const int span=int(y)==py?4:1;for(int d=-span;d<=span;++d)if(px+d>=int(left)&&px+d<int(right))row[unsigned(px+d)]=0xffe0;}
+  }
   const unsigned cx=left+s.wet*(right-left)/100u;
   const unsigned cy=top+(60u-s.feedback)*(bottom-top-1)/60u;
   if(y+1>=cy&&y<=cy+1)std::fill(row+left,row+right,uint16_t(0x3186));

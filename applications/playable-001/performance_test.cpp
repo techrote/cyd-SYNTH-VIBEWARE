@@ -36,6 +36,11 @@ int main(){
   for(unsigned i=0;i<30000;++i){m.process(i==0?12000:0,out);differences+=unsigned(out[0]!=out[1]);if(i>0&&(out[0]||out[1]))delayed=true;}
   assert(differences&&delayed);m.reset();for(unsigned i=0;i<8192;++i){m.process(0,out);assert(!out[0]&&!out[1]);}
  }
+ // Tempo-relative gesture targets remain inside the fixed buffer at all BPM bounds.
+ performance::Gesture sync;performance::Settings psync{};
+ sync.cycle_sync();sync.record(psync,60);for(unsigned k=0;k<300&&sync.state()==performance::Gesture::recording;++k)for(unsigned j=0;j<performance::Gesture::stride;++j)sync.tick(psync);assert(sync.length()==47&&sync.state()==performance::Gesture::playing&&sync.sync_beats()==1);
+ sync.clear();sync.cycle_sync();sync.record(psync,137);for(unsigned k=0;k<300&&sync.state()==performance::Gesture::recording;++k)for(unsigned j=0;j<performance::Gesture::stride;++j)sync.tick(psync);assert(sync.length()==42&&sync.state()==performance::Gesture::playing&&sync.sync_beats()==2);
+ sync.clear();sync.cycle_sync();sync.record(psync,60);for(unsigned k=0;k<300&&sync.state()==performance::Gesture::recording;++k)for(unsigned j=0;j<performance::Gesture::stride;++j)sync.tick(psync);assert(sync.length()==188&&sync.state()==performance::Gesture::playing&&sync.sync_beats()==4&&sync.length()<=performance::Gesture::capacity);
  auto* a=vi_new();assert(a);std::array<int16_t,256> pcm{};std::array<uint16_t,76800> rgb{};
  uint32_t settings[5]{};vi_mix_get(a,settings);assert(settings[0]==100&&settings[1]==0&&!settings[4]);
  vi_contact(a,1,260,10);vi_contact(a,0,0,0);vi_mix_get(a,settings);assert(settings[4]);
@@ -62,7 +67,7 @@ int main(){
  const auto wet1=settings[2],fb1=settings[3];vi_contact(a,1,190,198);vi_mix_get(a,settings);assert(settings[1]==2);vi_contact(a,1,20,60);vi_mix_get(a,settings);assert(settings[1]==2&&settings[2]==wet1&&settings[3]==fb1);vi_contact(a,0,0,0);
  vi_contact(a,1,95,230);assert((vi_ui_poll(a)&3u)==2u);vi_contact(a,0,0,0);
  // Fixed-memory XY gesture record/play/clear.
- uint32_t gesture[5]{};
+ uint32_t gesture[7]{};
  vi_contact(a,1,110,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==1&&gesture[1]>=1&&gesture[3]==256&&gesture[4]==4);
  for(unsigned k=0;k<80;++k){if(k%8==0){vi_contact(a,1,30+int(k*3),60+int(k%50));vi_contact(a,0,0,0);}vi_block(a,pcm.data());}
  vi_contact(a,1,110,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==2&&gesture[1]>10);
