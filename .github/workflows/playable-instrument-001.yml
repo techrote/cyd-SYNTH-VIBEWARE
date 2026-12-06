@@ -82,6 +82,8 @@ jobs:
           try {
             & .\runtime\python.exe -I -B -S gesture_test.py .\playable.dll --media .\media\gesture
             if ($LASTEXITCODE -ne 0) { throw 'packaged FX-gesture qualification failed' }
+            & .\runtime\python.exe -I -B -S gesture_sync_test.py .\playable.dll --media .\media\gesture-sync
+            if ($LASTEXITCODE -ne 0) { throw 'packaged FX-gesture-sync qualification failed' }
           } finally { Pop-Location }
           $entries=Get-ChildItem package -File -Recurse | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.FullName.Substring((Resolve-Path package).Path.Length+1).Replace('\','/'))" }
           $entries | Set-Content package/files.sha256
