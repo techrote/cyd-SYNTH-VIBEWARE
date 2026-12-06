@@ -245,7 +245,9 @@ class Player:
         c=self.c; info=c.status()
         if 30<=code<=35: c.select(code-30)
         elif code==41 or code==16: self.panic()
-        elif code==19: c.preset((info[1]+1)%6)
+        elif code==19:
+            if info[0]!=4:
+                c.commit_controls(); info=c.status(); c.preset((info[1]+1)%6)
         elif code==27: c.mix_toggle()
         elif 58<=code<=61:
             self.slot=code-58; self.c.ui_slot(self.slot); self.notice=f'Preset slot {self.slot+1}'
