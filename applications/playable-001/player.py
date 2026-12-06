@@ -250,10 +250,14 @@ class Player:
             elif code in (45,46): settings[0]=max(0,min(100,settings[0]+(5 if code==46 else -5)))
             else: settings[2]=max(0,min(100,settings[2]+(5 if code==48 else -5)))
             c.set_mix(settings)
-        elif info[0]==5 and code==4:
-            poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]; settings[3]=(settings[3]+1)%4; c.set_poly(settings)
-        elif info[0]==5 and code in (54,55):
-            poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]; settings[4]=max(60,min(240,settings[4]+(-5 if code==54 else 5))); c.set_poly(settings)
+        elif info[0]==5 and code in (4,54,55):
+            # Relative commands are ordering barriers: incorporate any earlier
+            # accepted native touch events before reading the current value.
+            c.commit_controls()
+            poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]
+            if code==4: settings[3]=(settings[3]+1)%4
+            else: settings[4]=max(60,min(240,settings[4]+(-5 if code==54 else 5)))
+            c.set_poly(settings)
         elif code==21: c.mode(0 if info[4] else 1)
         elif code==5: c.mode(1 if info[4]==2 else 2)
         elif code==22: self.save_slot()
