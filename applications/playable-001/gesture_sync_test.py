@@ -32,7 +32,7 @@ def run_case(library,bpm,beats,cycles,media=None):
                     x=40+(blocks*17)%240;y=60+(blocks*11)%100;touch(player,x,y)
                 core.block(core.pcm);blocks+=1
             g=core.gesture();expected=math.ceil(24000*60*beats/(bpm*128*4))
-            assert g[0]==2 and g[1]==expected and g[6]==expected and g[1]<=256,(bpm,beats,g,expected)
+            assert g[0]==2 and g[1]==expected and g[6]==expected and g[7]==beats and g[8]==bpm and g[1]<=256,(bpm,beats,g,expected)
             error=abs(g[1]*4*128-24000*60*beats/bpm);assert error<512
             core.frame(core.rgb);path_hash=hash(bytes(core.rgb))
             # Playhead must advance and raster must change while the loop plays.
@@ -53,7 +53,22 @@ def main(library,media=None):
     rows=[]
     for bpm,beats,cycles in ((60,1,1),(137,2,2),(60,4,3),(240,4,3)):
         rows.append((bpm,beats,*run_case(library,bpm,beats,cycles,media)))
-    print('Gesture sync PASS:',rows)
+    with tempfile.TemporaryDirectory(prefix='vibeware gesture metadata ') as td:
+        core=Core(library);player=None
+        try:
+            player=Player(core,Path(td)/'preset.json',Path(td)/'capture.wav')
+            core.select(5);core.contact(0,0,0);assert core.set_poly([2,1,65,0,120])
+            for _ in range(3):touch(player,260,10)
+            touch(player,50,38);touch(player,110,38)
+            while core.gesture()[0]==1: core.block(core.pcm)
+            g1=core.gesture();assert g1[7]==1 and g1[5]==1 and g1[8]==120
+            touch(player,190,38);assert core.gesture()[0]==0
+            touch(player,50,38);g2=core.gesture();assert g2[5]==2 and g2[7]==1 and g2[8]==120
+            touch(player,190,38);g3=core.gesture();assert g3[0]==2 and g3[7]==1 and g3[8]==120
+        finally:
+            if player:player.close()
+            core.close()
+    print('Gesture sync PASS:',rows,'retained metadata PASS')
 
 if __name__=='__main__':
     import argparse

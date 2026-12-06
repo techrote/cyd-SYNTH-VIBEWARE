@@ -67,7 +67,7 @@ int main(){
  const auto wet1=settings[2],fb1=settings[3];vi_contact(a,1,190,198);vi_mix_get(a,settings);assert(settings[1]==2);vi_contact(a,1,20,60);vi_mix_get(a,settings);assert(settings[1]==2&&settings[2]==wet1&&settings[3]==fb1);vi_contact(a,0,0,0);
  vi_contact(a,1,95,230);assert((vi_ui_poll(a)&3u)==2u);vi_contact(a,0,0,0);
  // Fixed-memory XY gesture record/play/clear.
- uint32_t gesture[7]{};
+ uint32_t gesture[9]{};
  vi_contact(a,1,110,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==1&&gesture[1]>=1&&gesture[3]==256&&gesture[4]==4);
  for(unsigned k=0;k<80;++k){if(k%8==0){vi_contact(a,1,30+int(k*3),60+int(k%50));vi_contact(a,0,0,0);}vi_block(a,pcm.data());}
  vi_contact(a,1,110,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==2&&gesture[1]>10);
