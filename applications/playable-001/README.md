@@ -118,3 +118,8 @@ The shared page cycle now adds **SCN** after XY: instrument → MIX → SYS → 
 The CAP row records slots 1–4. A and B rows select two valid snapshots, and the MORPH fader continuously interpolates volume, wet, feedback and tone. Effect mode switches at the 50% midpoint and then uses the existing mixer mode-change fade/clear/fade behavior rather than inventing an interpolated effect. Morph gestures advance no DSP/sample clock and do not silence held notes. Starting a morph manually stops active XY gesture playback while retaining that gesture for later replay, avoiding two concurrent writers to wet/feedback.
 
 Scene snapshots use fixed native storage, are not serialized in preset JSON, and survive panic/instrument selection only for the current application process. Loading a preset does not silently apply or re-arm a scene. `scene_test.py` proves exact A/50%/B interpolation, invalid-slot refusal, zero control sample advance and continuing held POLYPHASE stereo audio.
+
+
+### PLAYABLE-011 finite ordering/ownership correction
+
+SCN CAP, A, B and MORPH are explicit native control-ordering boundaries: already accepted instrument touches are committed before scene state is captured or applied, without rendering an audio block or advancing the DSP sample clock. A valid scene application stops active XY automation only after the scene application succeeds; rejected A/B/MORPH operations leave retained gesture playback untouched. Relative factory-preset **P** likewise commits an earlier accepted touch selection before cycling the current preset on non-Spectral instruments.

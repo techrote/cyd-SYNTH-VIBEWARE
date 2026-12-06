@@ -89,10 +89,10 @@ struct App {
   if(scene_page){
    if(first)mix_lane=performance::scene_lane(py);
    const unsigned slot=performance::scene_slot(px);
-   if(mix_lane==1&&first&&slot<4)scenes.capture(slot,mix.settings,poly.settings.tone);
-   else if(mix_lane==2&&first&&slot<4){if(scenes.select_a(slot)){unsigned tone=poly.settings.tone;scenes.apply(mix.settings,tone,scenes.morph());poly.settings.tone=tone;}}
-   else if(mix_lane==3&&first&&slot<4){if(scenes.select_b(slot)){unsigned tone=poly.settings.tone;scenes.apply(mix.settings,tone,scenes.morph());poly.settings.tone=tone;}}
-   else if(mix_lane==4){if(first)gesture.manual();const unsigned v=unsigned(std::clamp(px-14,0,292))*100u/292u;unsigned tone=poly.settings.tone;if(scenes.apply(mix.settings,tone,v))poly.settings.tone=tone;}
+   if(mix_lane==1&&first&&slot<4){commit_controls();scenes.capture(slot,mix.settings,poly.settings.tone);}
+   else if(mix_lane==2&&first&&slot<4){commit_controls();if(scenes.select_a(slot)){auto next=mix.settings;unsigned tone=poly.settings.tone;if(scenes.apply(next,tone,scenes.morph())){gesture.manual();mix.settings=next;poly.settings.tone=tone;}}}
+   else if(mix_lane==3&&first&&slot<4){commit_controls();if(scenes.select_b(slot)){auto next=mix.settings;unsigned tone=poly.settings.tone;if(scenes.apply(next,tone,scenes.morph())){gesture.manual();mix.settings=next;poly.settings.tone=tone;}}}
+   else if(mix_lane==4){commit_controls();const unsigned v=unsigned(std::clamp(px-14,0,292))*100u/292u;auto next=mix.settings;unsigned tone=poly.settings.tone;if(scenes.apply(next,tone,v)){if(first)gesture.manual();mix.settings=next;poly.settings.tone=tone;}}
    return;
   }
   if(mix_page){
