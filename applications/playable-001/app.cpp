@@ -77,7 +77,7 @@ struct App {
    if(first)mix_lane=performance::xy_lane(py);
    if(mix_lane==3&&first){
     if(px<92)gesture.cycle_sync();
-    else if(px>=96&&px<164){if(gesture.state()==performance::Gesture::recording)gesture.finish();else gesture.record(mix.settings,poly.settings.bpm);}
+    else if(px>=96&&px<164){if(gesture.state()==performance::Gesture::recording)gesture.finish();else {commit_controls();gesture.record(mix.settings,poly.settings.bpm);}}
     else if(px>=168&&px<236)gesture.toggle_play();
     else if(px>=240){gesture.clear();}
     return;
@@ -166,7 +166,7 @@ API void vi_mix_toggle(void* p){static_cast<App*>(p)->toggle_mix();}
 API unsigned vi_ui_poll(void* p){auto& a=*static_cast<App*>(p);const unsigned v=(a.ui_command<<8)|a.preset_slot;a.ui_command=0;return v;}
 API unsigned vi_ui_slot(void* p,unsigned slot){if(slot>3)return 0;static_cast<App*>(p)->preset_slot=slot;return 1;}
 API unsigned vi_ui_page(void* p){const auto& a=*static_cast<App*>(p);return a.performance_page?3u:a.system_page?2u:a.mix_page?1u:0u;}
-API void vi_gesture_get(void* p,uint32_t* a){const auto& g=static_cast<App*>(p)->gesture;a[0]=g.state();a[1]=g.length();a[2]=g.position();a[3]=performance::Gesture::capacity;a[4]=performance::Gesture::stride;a[5]=g.sync_beats();a[6]=g.target();}
+API void vi_gesture_get(void* p,uint32_t* a){const auto& g=static_cast<App*>(p)->gesture;a[0]=g.state();a[1]=g.length();a[2]=g.position();a[3]=performance::Gesture::capacity;a[4]=performance::Gesture::stride;a[5]=g.sync_beats();a[6]=g.target();a[7]=g.recorded_sync_beats();a[8]=g.recorded_bpm();}
 API unsigned vi_runtime_set(void* p,const uint32_t* a){return unsigned(static_cast<App*>(p)->runtime.set(a));}
 API void vi_runtime_get(void* p,uint32_t* a){const auto& r=static_cast<App*>(p)->runtime;a[0]=r.queued;a[1]=r.target;a[2]=r.empty;a[3]=r.resets;a[4]=r.profile;a[5]=r.recording;a[6]=r.writer;a[7]=r.frames;}
 API void vi_mix_get(void* p,uint32_t* a){const auto& v=*static_cast<App*>(p);const auto& s=v.mix.settings;a[0]=s.volume;a[1]=s.mode;a[2]=s.wet;a[3]=s.feedback;a[4]=unsigned(v.mix_page);}
