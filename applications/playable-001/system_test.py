@@ -47,7 +47,8 @@ def main(library, media=None):
                 rgb=bytearray()
                 for v in core.rgb: rgb.extend(((v>>11)*255//31,((v>>5)&63)*255//63,(v&31)*255//31))
                 (out/'system-status.ppm').write_bytes(b'P6\n320 240\n255\n'+rgb)
-            # Tapping SYS header returns to instrument page without changing instrument.
+            # MIX header advances SYS -> XY -> instrument without changing instrument.
+            touch(player,260,10);assert core.ui_page()==3 and core.status()[0]==4
             touch(player,260,10);assert core.ui_page()==0 and core.status()[0]==4
             print(f'SYSTEM page PASS: queue {after[0]}/{after[1]}, profile safe, empties {after[2]}, resets {after[3]}, recording WAV frames >0, worker mode AUX')
         finally:

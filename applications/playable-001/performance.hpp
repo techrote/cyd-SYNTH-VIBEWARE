@@ -71,6 +71,38 @@ inline void deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot){
   std::fill(row+161,row+239,uint16_t(0x2945));std::fill(row+241,row+319,uint16_t(0x2945));label(row,y,183,225,"SAVE",0xffff);label(row,y,263,225,"LOAD",0xffff);
  }
 }
+
+inline void xy_deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot){
+ std::fill_n(row,320,uint16_t(0x0862));
+ label(row,y,14,33,"FX PERFORMANCE",0xffff,2);
+ constexpr unsigned left=14,right=306,top=52,bottom=176;
+ if(y>=top&&y<bottom){
+  std::fill(row+left,row+right,uint16_t(0x1082));
+  if((y-top)%31==0)std::fill(row+left,row+right,uint16_t(0x2945));
+  for(unsigned x=left;x<right;x+=73)row[x]=0x2945;
+  const unsigned cx=left+s.wet*(right-left)/100u;
+  const unsigned cy=top+(60u-s.feedback)*(bottom-top-1)/60u;
+  if(y+1>=cy&&y<=cy+1)std::fill(row+left,row+right,uint16_t(0x3186));
+  if(cx<320)for(int d=-2;d<=2;++d){int xx=int(cx)+d;if(xx>=int(left)&&xx<int(right))row[unsigned(xx)]=0xffff;}
+  label(row,y,20,58,"WET",0xce59);value(row,y,50,58,s.wet,0xffff);
+  label(row,y,220,58,"FEEDBACK",0xce59);value(row,y,286,58,s.feedback,0xffff);
+ }
+ static constexpr const char* names[]={"DRY","WIDE","ECHO","SPACE"};
+ if(y>=184&&y<214)for(unsigned i=0;i<4;++i){unsigned x0=12+i*75;std::fill(row+x0,row+x0+71,uint16_t(i==s.mode?0x3aab:0x18c5));label(row,y,x0+8,193,names[i],i==s.mode?0xffff:0xce59);}
+ if(y>=218){
+  std::fill_n(row,320,uint16_t(0x1082));
+  for(unsigned i=0;i<4;++i){unsigned a=i*40;std::fill(row+a+1,row+a+39,uint16_t(i==slot?0x3aab:0x18c5));const char n[]={char('1'+i),0};label(row,y,a+17,225,n,i==slot?0xffff:0xce59);}
+  std::fill(row+161,row+239,uint16_t(0x2945));std::fill(row+241,row+319,uint16_t(0x2945));label(row,y,183,225,"SAVE",0xffff);label(row,y,263,225,"LOAD",0xffff);
+ }
+}
+inline unsigned xy_lane(int y){return y>=52&&y<178?1u:y>=184&&y<214?2u:0u;}
+inline void xy_touch(Settings& s,unsigned control,int x,int y,bool first){
+ if(control==1){
+  const unsigned px=unsigned(std::clamp(x,14,306)),py=unsigned(std::clamp(y,52,176));
+  s.wet=(px-14u)*100u/292u;s.feedback=(176u-py)*60u/124u;
+ }
+ if(control==2&&first&&x>=12&&x<308&&unsigned(x-12)%75u<71u)s.mode=std::min(3u,unsigned(x-12)/75u);
+}
 inline unsigned lane(int y){return y>=55&&y<83?1u:y>=94&&y<128?2u:y>=139&&y<173?3u:y>=184&&y<218?4u:0u;}
 inline void touch(Settings& s,unsigned control,int x,bool first){
  if(control==1&&first&&x>=12&&x<308&&unsigned(x-12)%75u<71u)s.mode=std::min(3u,unsigned(x-12)/75u);

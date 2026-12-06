@@ -47,13 +47,19 @@ int main(){
  vi_contact(a,1,95,230);assert((vi_ui_poll(a)&3u)==2u);vi_contact(a,0,0,0);
  vi_contact(a,1,190,230);assert((vi_ui_poll(a)>>8)==1u);vi_contact(a,0,0,0);assert((vi_ui_poll(a)>>8)==0u);
  vi_contact(a,1,280,230);assert((vi_ui_poll(a)>>8)==2u);vi_contact(a,0,0,0);
- vi_mix_toggle(a);vi_mix_get(a,settings);assert(!settings[4]&&vi_ui_page(a)==2);vi_mix_toggle(a);assert(vi_ui_page(a)==0);
- // MIX tab cycles instrument -> MIX -> SYSTEM -> instrument. Runtime/status input is validated.
+ vi_mix_toggle(a);vi_mix_get(a,settings);assert(!settings[4]&&vi_ui_page(a)==2);vi_mix_toggle(a);assert(vi_ui_page(a)==3);vi_mix_toggle(a);assert(vi_ui_page(a)==0);
+ // MIX tab cycles instrument -> MIX -> SYSTEM -> XY -> instrument. Runtime/status input is validated.
  assert(vi_ui_page(a)==0);vi_mix_toggle(a);assert(vi_ui_page(a)==1);vi_mix_toggle(a);assert(vi_ui_page(a)==2);
  const uint32_t runtime[]={4,6,3,7,1,1,0,99};assert(vi_runtime_set(a,runtime));uint32_t got[8]{};vi_runtime_get(a,got);for(unsigned i=0;i<8;++i)assert(got[i]==runtime[i]);
  const uint32_t bad_runtime[]={4,33,3,7,1,1,0,99};assert(!vi_runtime_set(a,bad_runtime));
  vi_contact(a,1,70,230);assert((vi_ui_poll(a)>>8)==3u);vi_contact(a,0,0,0);
  vi_contact(a,1,240,230);assert((vi_ui_poll(a)>>8)==4u);vi_contact(a,0,0,0);
+ vi_mix_toggle(a);assert(vi_ui_page(a)==3);
+ // XY page: pad owns wet/feedback across drags; effect tap owns mode.
+ vi_contact(a,1,100,100);vi_mix_get(a,settings);const auto wet0=settings[2],fb0=settings[3],mode0=settings[1];
+ vi_contact(a,1,280,198);vi_mix_get(a,settings);assert(settings[1]==mode0&&settings[2]!=wet0&&settings[3]!=fb0);vi_contact(a,0,0,0);
+ const auto wet1=settings[2],fb1=settings[3];vi_contact(a,1,190,198);vi_mix_get(a,settings);assert(settings[1]==2);vi_contact(a,1,20,60);vi_mix_get(a,settings);assert(settings[1]==2&&settings[2]==wet1&&settings[3]==fb1);vi_contact(a,0,0,0);
+ vi_contact(a,1,95,230);assert((vi_ui_poll(a)&3u)==2u);vi_contact(a,0,0,0);
  vi_mix_toggle(a);assert(vi_ui_page(a)==0);
  for(unsigned id=0;id<5;++id)for(unsigned mode=1;mode<=3;++mode){
   vi_select(a,id);vi_contact(a,0,0,0);uint32_t s[]={100,mode,60,45};assert(vi_mix_set(a,s));
