@@ -20,6 +20,7 @@ extern "C" unsigned vi_ui_slot(void*,unsigned);
 extern "C" unsigned vi_ui_page(void*);
 extern "C" unsigned vi_runtime_set(void*,const uint32_t*);
 extern "C" void vi_runtime_get(void*,uint32_t*);
+extern "C" void vi_gesture_get(void*,uint32_t*);
 extern "C" void vi_mix_get(void*,uint32_t*);
 extern "C" unsigned vi_mix_set(void*,const uint32_t*);
 int main(){
@@ -60,6 +61,16 @@ int main(){
  vi_contact(a,1,280,198);vi_mix_get(a,settings);assert(settings[1]==mode0&&settings[2]!=wet0&&settings[3]!=fb0);vi_contact(a,0,0,0);
  const auto wet1=settings[2],fb1=settings[3];vi_contact(a,1,190,198);vi_mix_get(a,settings);assert(settings[1]==2);vi_contact(a,1,20,60);vi_mix_get(a,settings);assert(settings[1]==2&&settings[2]==wet1&&settings[3]==fb1);vi_contact(a,0,0,0);
  vi_contact(a,1,95,230);assert((vi_ui_poll(a)&3u)==2u);vi_contact(a,0,0,0);
+ // Fixed-memory XY gesture record/play/clear.
+ uint32_t gesture[5]{};
+ vi_contact(a,1,110,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==1&&gesture[1]>=1&&gesture[3]==256&&gesture[4]==4);
+ for(unsigned k=0;k<80;++k){if(k%8==0){vi_contact(a,1,30+int(k*3),60+int(k%50));vi_contact(a,0,0,0);}vi_block(a,pcm.data());}
+ vi_contact(a,1,110,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==2&&gesture[1]>10);
+ auto loop_len=gesture[1];uint32_t last_wet=0;unsigned changes=0;for(unsigned k=0;k<loop_len*4+8;++k){vi_block(a,pcm.data());vi_mix_get(a,settings);changes+=unsigned(k&&settings[2]!=last_wet);last_wet=settings[2];}assert(changes>4);
+ vi_contact(a,1,100,100);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==0&&gesture[1]==loop_len);
+ vi_contact(a,1,190,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==2);vi_cancel(a);vi_gesture_get(a,gesture);assert(gesture[0]==0&&gesture[1]==loop_len);
+ vi_contact(a,0,0,0); // release panic lock; XY page remains active
+ vi_contact(a,1,270,38);vi_contact(a,0,0,0);vi_gesture_get(a,gesture);assert(gesture[0]==0&&gesture[1]==0);
  vi_mix_toggle(a);assert(vi_ui_page(a)==0);
  for(unsigned id=0;id<5;++id)for(unsigned mode=1;mode<=3;++mode){
   vi_select(a,id);vi_contact(a,0,0,0);uint32_t s[]={100,mode,60,45};assert(vi_mix_set(a,s));

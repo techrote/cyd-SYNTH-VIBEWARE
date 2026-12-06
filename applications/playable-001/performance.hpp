@@ -36,6 +36,47 @@ public:
   out[1]=clip(scale((int(x)*(32768-amount)+r*amount)/32768,gain));
  }
 };
+
+struct GesturePoint { uint8_t wet=0, feedback=0; };
+class Gesture {
+public:
+ static constexpr unsigned capacity=256, stride=4;
+ enum State : unsigned { idle=0, recording=1, playing=2 };
+private:
+ std::array<GesturePoint,capacity> points{};
+ unsigned length_=0,pos_=0,phase_=0,state_=idle;
+ static unsigned lerp(unsigned a,unsigned b,unsigned phase){return (a*(stride-phase)+b*phase)/stride;}
+ void capture(const Settings& s){
+  if(length_<capacity)points[length_++]={uint8_t(s.wet),uint8_t(s.feedback)};
+  if(length_==capacity)finish();
+ }
+public:
+ unsigned state()const{return state_;}
+ unsigned length()const{return length_;}
+ unsigned position()const{return pos_;}
+ bool recorded()const{return length_>1;}
+ void record(const Settings& s){length_=pos_=phase_=0;state_=recording;capture(s);}
+ void finish(){if(state_!=recording)return;state_=recorded()?playing:idle;pos_=phase_=0;}
+ void toggle_play(){
+  if(state_==recording){finish();return;}
+  if(state_==playing){state_=idle;return;}
+  if(recorded()){state_=playing;pos_=phase_=0;}
+ }
+ void clear(){state_=idle;length_=pos_=phase_=0;}
+ void stop(){state_=idle;pos_=phase_=0;}
+ void manual(){if(state_==playing)stop();}
+ void tick(Settings& s){
+  if(state_==recording){
+   if(++phase_>=stride){phase_=0;capture(s);}
+   return;
+  }
+  if(state_!=playing||!recorded())return;
+  const unsigned next=(pos_+1)%length_;
+  s.wet=lerp(points[pos_].wet,points[next].wet,phase_);
+  s.feedback=lerp(points[pos_].feedback,points[next].feedback,phase_);
+  if(++phase_>=stride){phase_=0;pos_=next;}
+ }
+};
 // Compact 5x7 glyphs, LSB at top. Rasterization is allocation-free.
 inline const uint8_t* glyph(char c){
  static constexpr uint8_t blank[5]={};
@@ -72,9 +113,18 @@ inline void deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot){
  }
 }
 
-inline void xy_deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot){
+inline void xy_deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot,unsigned loop_state,unsigned loop_length){
  std::fill_n(row,320,uint16_t(0x0862));
- label(row,y,14,33,"FX PERFORMANCE",0xffff,2);
+ label(row,y,10,33,"FX XY",0xffff);
+ if(y>=29&&y<50){
+  std::fill(row+96,row+164,uint16_t(loop_state==Gesture::recording?0x7800:0x2945));
+  std::fill(row+168,row+236,uint16_t(loop_state==Gesture::playing?0x3aab:0x2945));
+  std::fill(row+240,row+316,uint16_t(0x2945));
+  label(row,y,116,36,loop_state==Gesture::recording?"STOP":"REC",0xffff);
+  label(row,y,186,36,loop_state==Gesture::playing?"STOP":"PLAY",0xffff);
+  label(row,y,260,36,"CLEAR",0xffff);
+  if(loop_length){label(row,y,10,45,"PTS",0x9cf3);value(row,y,34,45,loop_length,0xffff);}
+ }
  constexpr unsigned left=14,right=306,top=52,bottom=176;
  if(y>=top&&y<bottom){
   std::fill(row+left,row+right,uint16_t(0x1082));
@@ -95,7 +145,7 @@ inline void xy_deck(uint16_t* row,unsigned y,const Settings& s,unsigned slot){
   std::fill(row+161,row+239,uint16_t(0x2945));std::fill(row+241,row+319,uint16_t(0x2945));label(row,y,183,225,"SAVE",0xffff);label(row,y,263,225,"LOAD",0xffff);
  }
 }
-inline unsigned xy_lane(int y){return y>=52&&y<178?1u:y>=184&&y<214?2u:0u;}
+inline unsigned xy_lane(int y){return y>=29&&y<50?3u:y>=52&&y<178?1u:y>=184&&y<214?2u:0u;}
 inline void xy_touch(Settings& s,unsigned control,int x,int y,bool first){
  if(control==1){
   const unsigned px=unsigned(std::clamp(x,14,306)),py=unsigned(std::clamp(y,52,176));
