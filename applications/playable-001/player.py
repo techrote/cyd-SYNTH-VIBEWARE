@@ -42,7 +42,8 @@ class Core:
                                 ('frame',None,(C.POINTER(C.c_uint16),)), ('stats',None,(C.POINTER(U),)),
                                 ('commit_controls',None,()), ('save',None,(C.POINTER(U),)), ('load',U,(C.POINTER(U),)),
                                 ('mix_toggle',None,()), ('mix_get',None,(C.POINTER(U),)),
-                                ('mix_set',U,(C.POINTER(U),)), ('ui_poll',U,()), ('ui_slot',U,(U,)),
+                                ('mix_set',U,(C.POINTER(U),)), ('ui_poll',U,()), ('ui_slot',U,(U,)), ('ui_page',U,()),
+                                ('runtime_set',U,(C.POINTER(U),)), ('runtime_get',None,(C.POINTER(U),)),
                                 ('poly_key',None,(U,U)), ('poly_get',None,(C.POINTER(U),)),
                                 ('poly_set',U,(C.POINTER(U),))]:
             f = bind(lib, 'vi_'+name, ret, P, *args)
@@ -213,11 +214,21 @@ class Player:
             self.notice=f'Preset {self.slot+1} loaded' if self.c.restore_document(json.loads(path.read_text(encoding='utf-8'))) else 'Invalid preset refused'
         except (OSError,ValueError) as e: self.notice=str(e)
 
+    def cycle_latency(self):
+        modes=tuple(LATENCY); self.latency=modes[(modes.index(self.latency)+1)%len(modes)]; self.target=LATENCY[self.latency]*512; self.notice=f'Latency {self.latency}'
+
+    def toggle_recording(self):
+        if self.recording is not None: self.finish_capture()
+        elif self.writer: self.notice='WAV writer busy'
+        else: self.recording=bytearray(); self.notice='Recording digital mix'
+
     def consume_ui(self):
         event=self.c.ui_poll(); self.slot=event&3
         action=event>>8
         if action==1: self.save_slot()
         elif action==2: self.load_slot()
+        elif action==3: self.cycle_latency()
+        elif action==4: self.toggle_recording()
 
     def contact(self, down, x, y):
         self.c.contact(int(down),x//2,y//2)
@@ -232,26 +243,26 @@ class Player:
         elif code==27: c.mix_toggle()
         elif 58<=code<=61:
             self.slot=code-58; self.c.ui_slot(self.slot); self.notice=f'Preset slot {self.slot+1}'
-        elif code==62:
-            modes=tuple(LATENCY); self.latency=modes[(modes.index(self.latency)+1)%len(modes)]; self.target=LATENCY[self.latency]*512; self.notice=f'Latency {self.latency}'
+        elif code==62: self.cycle_latency()
         elif code in (9,45,46,47,48):
             settings=c.mix()[:4]
             if code==9: settings[1]=(settings[1]+1)%4
             elif code in (45,46): settings[0]=max(0,min(100,settings[0]+(5 if code==46 else -5)))
             else: settings[2]=max(0,min(100,settings[2]+(5 if code==48 else -5)))
             c.set_mix(settings)
-        elif info[0]==5 and code==4:
-            poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]; settings[3]=(settings[3]+1)%4; c.set_poly(settings)
-        elif info[0]==5 and code in (54,55):
-            poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]; settings[4]=max(60,min(240,settings[4]+(-5 if code==54 else 5))); c.set_poly(settings)
+        elif info[0]==5 and code in (4,54,55):
+            # Relative commands are ordering barriers: incorporate any earlier
+            # accepted native touch events before reading the current value.
+            c.commit_controls()
+            poly=c.poly(); settings=poly[:3]+[poly[7],poly[8]]
+            if code==4: settings[3]=(settings[3]+1)%4
+            else: settings[4]=max(60,min(240,settings[4]+(-5 if code==54 else 5)))
+            c.set_poly(settings)
         elif code==21: c.mode(0 if info[4] else 1)
         elif code==5: c.mode(1 if info[4]==2 else 2)
         elif code==22: self.save_slot()
         elif code==15: self.load_slot()
-        elif code==14:
-            if self.recording is not None: self.finish_capture()
-            elif self.writer: self.notice='WAV writer busy'
-            else: self.recording=bytearray(); self.notice='Recording digital mix'
+        elif code==14: self.toggle_recording()
 
     def fill(self):
         c=self.c; g=c.status()[3]
@@ -271,7 +282,12 @@ class Player:
             n=self.queued(self.device); self.blocks+=1; self.highwater=max(self.highwater,n)
 
     def render(self):
-        start=time.monotonic(); c=self.c; c.frame(c.rgb)
+        start=time.monotonic(); c=self.c
+        profile=tuple(LATENCY).index(self.latency)
+        queued=self.queued(self.device)//512 if self.device else 0
+        runtime=(U*8)(queued,self.target//512,self.empty,self.resets,profile,int(self.recording is not None),int(self.writer is not None),self.frames)
+        self.require(c.runtime_set(runtime))
+        c.frame(c.rgb)
         self.require(self.update(self.texture,None,c.rgb,640)==0)
         self.require(self.copy(self.renderer,self.texture,None,None)==0); self.present(self.renderer)
         self.frames+=1

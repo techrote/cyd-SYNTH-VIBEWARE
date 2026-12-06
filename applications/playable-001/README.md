@@ -65,3 +65,17 @@ Performance-strip touch ownership now persists until release/panic/selection. A 
 The MIX page now exposes the four existing preset slots directly on the 320×240 surface. The bottom strip contains **1 / 2 / 3 / 4 / SAVE / LOAD** with the active slot highlighted. Slot selection is native application state. SAVE and LOAD are bounded one-shot UI commands emitted by the native surface and consumed by the desktop owner loop; target integrations can bind the same commands to an approved persistence backend later. Keyboard F1–F4 and S/L remain equivalent; F1–F4 updates the same native slot state used by the touchscreen highlight. The native layer never performs file I/O.
 
 SAVE uses the existing explicit control-ordering boundary before serialization, so immediately preceding accepted touch controls are included without rendering an audio block or advancing sample time. LOAD retains existing validation, starts from a safe silent lifecycle, and never restores sounding voices, effect history or arpeggiator phase. Holding a preset-strip touch cannot drift into the mixer sliders because the native MIX-page lane is cleared on initial strip contact.
+
+
+## PLAYABLE SYSTEM STATUS 006
+
+The shared MIX tab now has a second touch page. Tap **MIX** once to open the mixer, tap the selected **MIX** tab again to open **SYS**, and tap **SYS** again to return to the current instrument. SYS is a compact 320×240 status surface, not a debug console: it shows the current instrument, output effect/peak, queued versus target audio blocks, selected LOW/BALANCED/SAFE host profile, unplanned empty-queue observations, intentional queue resets, native generation/event-overflow counters, modeled Spectral worker mode and local/remote/drop/refusal counters, plus recording state. Host counters are published to the native page at display cadence only and never participate in DSP decisions.
+
+The SYS bottom strip provides two large live controls: **LATENCY** cycles the same low/balanced/safe queue profile as F5; **RECORD / STOP REC** controls the same bounded two-minute digital-mix WAV capture as Ctrl+K/K. Touch and keyboard use the same Player helpers. Recording remains off the audio producer when serialized: stopping capture hands one bounded buffer to the existing detached writer, and another recording is refused while that writer is busy. The status page does not claim actual device-buffer latency or underrun detection; queued blocks and empty observations have the same host-only meaning documented above. No system page state is persisted in presets and no target backend is activated.
+
+
+### PLAYABLE-SYSTEM-006 corrective successor
+
+SYSTEM numeric fields now render the full unsigned 32-bit decimal value rather than clamping at 999. Values are right-aligned inside the two-column layout with allocation-free fixed local buffers, so long-running FRAMES/EMPTY/RESETS/GEN/worker/event counters and peaks remain diagnostically meaningful through 4,294,967,295. Queue/target validation is unchanged.
+
+Relative POLYPHASE keyboard performance commands are now explicit control-ordering barriers. Ctrl+A and Ctrl+,/Ctrl+. first drain already accepted bounded native touch controls, then read and modify ARP/BPM. This matches preset SAVE ordering, advances no DSP/sample clock, and prevents a same-pump touch RATE followed by relative keyboard tempo from applying against stale state.
