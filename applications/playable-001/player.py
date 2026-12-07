@@ -160,6 +160,8 @@ class Player:
             want=AudioSpec(24000,0x8010 if sys.byteorder=='little' else 0x9010,2,0,256,0,0,None,None); got=AudioSpec()
             self.device=f('OpenAudioDevice',U,S,I,C.POINTER(AudioSpec),C.POINTER(AudioSpec),I)(None,0,C.byref(want),C.byref(got),0); self.require(self.device)
             if (got.freq,got.format,got.channels)!=(want.freq,want.format,want.channels): raise RuntimeError('audio format mismatch')
+            # Present the initial frame while the audio device is still paused.
+            self.render()
             self.fill(); f('PauseAudioDevice',None,U,I)(self.device,0)
         except BaseException:
             self.close(); raise
@@ -194,10 +196,21 @@ class Player:
                     w.setparams((2,2,24000,0,'NONE','not compressed')); w.writeframes(data)
                 os.replace(tmp,path); self.capture_result='WAV saved'
             except (OSError,wave.Error) as e: self.capture_result=f'WAV save failed: {e}'
-        self.notice='Saving WAV'; self.writer=threading.Thread(target=write,name='vibeware-wav-writer')
-        self.writer.start()
+        self.notice='Saving WAV'
+        try:
+            writer=threading.Thread(target=write,name='vibeware-wav-writer')
+            writer.start()
+        except (RuntimeError,OSError,MemoryError) as e:
+            self.capture_result=self.notice=f'WAV save failed: {e}'
+            if not self.device: print(self.notice, file=sys.stderr)
+            return
+        self.writer=writer
 
     def clear_audio(self):
+        # Inspect the old queue before clearing it. A preceding producer stall
+        # must not disappear from diagnostics merely because a reset follows.
+        if self.blocks and not self.expected_empty and not self.queued(self.device):
+            self.empty+=1
         self.clear(self.device); self.resets+=1; self.expected_empty=True
 
     def panic(self):
@@ -216,8 +229,11 @@ class Player:
     def load_slot(self):
         try:
             path=self.slot_path()
-            if path.stat().st_size>4096: raise ValueError('oversized preset')
-            self.notice=f'Preset {self.slot+1} loaded' if self.c.restore_document(json.loads(path.read_text(encoding='utf-8'))) else 'Invalid preset refused'
+            # Bound the bytes actually read, not a separate pre-read stat.
+            with path.open('rb') as f: data=f.read(4097)
+            if len(data)>4096: raise ValueError('oversized preset')
+            self.notice=f'Preset {self.slot+1} loaded' if self.c.restore_document(json.loads(data.decode('utf-8'))) else 'Invalid preset refused'
+        except RecursionError: self.notice='Invalid preset refused: nesting too deep'
         except (OSError,ValueError) as e: self.notice=str(e)
 
     def cycle_latency(self):
